@@ -163,10 +163,9 @@ backup, an upgrade's rollback) needs neither.
    up to 20 more. The console never asks the engine for sensitive values.
 4. Register each governed publication as a system, and its entitlements.
 
-!!! note "Coming in 0.7.1, not released yet: setup wired to the engine"
-    In 0.7.1 (on `ldap-sync-merge-view`'s branch `claude/modest-mayer-onyb29`), the
-    settings page reads the engine's running configuration instead of taking every name as
-    typed:
+!!! note "New in 0.7.1: setup wired to the engine"
+    From 0.7.1 the settings page reads the engine's running configuration instead of
+    taking every name as typed:
 
     - **The view** is picked from the engine's views. Each attribute field suggests the
       view's attributes and says what the name is: where its values come from (a source's
@@ -192,7 +191,7 @@ backup, an upgrade's rollback) needs neither.
       **Examples**.
 
     When the engine's configuration cannot be read (the engine is down, or runs none),
-    the fields take names as typed, as before, and say so.
+    the fields take names as typed, as in 0.7.0, and say so.
 5. On the **Assignments** page, find a person (the search matches the start of a login,
    name or mail address) and give them an entitlement, with a reason. Its state follows the engine: `pending`, then `active`, or `failed` with the
    engine's reason. Ending it has the engine remove what it added. An assignment (or a role
@@ -749,8 +748,8 @@ own; one person in two sources is two people.
 |---|---|---|
 | `GET /api/v1/governance/settings` | governance readers, `governance:read` | The identity source |
 | `PUT /api/v1/governance/settings` | admins | Change it |
-| `POST /api/v1/governance/settings/check` | admins | From 0.7.1 (not released yet). Check identity-source settings against the engine and preview five people: `findings` (`field`, `level`, `message`) and `sample`. Nothing is saved |
-| `GET /api/v1/governance/engines/{id}/schema` | governance administrators, `governance:write`; not one scoped to part of the people (403) | From 0.7.1 (not released yet). What the engine's running configuration offers: its views and their attributes (`origin`, `sources`, `sensitive`, `multi_valued`, `reference`), and its publications (`target`, `target_type`, `attributes`, `grants`). Names only, never a value; 503 when the engine cannot be reached or runs no configuration |
+| `POST /api/v1/governance/settings/check` | admins | New in 0.7.1. Check identity-source settings against the engine and preview five people: `findings` (`field`, `level`, `message`) and `sample`. Nothing is saved |
+| `GET /api/v1/governance/engines/{id}/schema` | governance administrators, `governance:write`; not one scoped to part of the people (403) | New in 0.7.1. What the engine's running configuration offers: its views and their attributes (`origin`, `sources`, `sensitive`, `multi_valued`, `reference`), and its publications (`target`, `target_type`, `attributes`, `grants`). Names only, never a value; 503 when the engine cannot be reached or runs no configuration |
 | `GET /api/v1/governance/identities`, `/identities/{gid}` | governance readers | People (`q`: the start of a login, name or mail; `status`, `min_risk`, `after`: the opaque `next_after` of the page before, `limit` up to 500), with their risk score and its parts |
 | `GET`, `POST /api/v1/governance/systems` | readers; writers, `governance:write` | Systems |
 | `GET`, `POST /api/v1/governance/entitlements` | readers; writers | Entitlements. `GET` answers a page, `{entitlements, next_after}` (`system`, `q`, `ids` up to 500, `requestable`, `after`, `limit` 1 to 500, 100 by default), not a list |

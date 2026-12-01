@@ -10,7 +10,7 @@ Installing, upgrading and backing up are in the [Install guide](install.md) and 
 [Operator guide](operator-guide.md); the screens designers and operators use every day are in the
 [User guide](user-guide.md).
 
-This page describes syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`). The biggest change for
+This page describes syncd 0.7.1 (tag `v0.7.1`, commit `89aed0e`). The biggest change for
 administrators since 0.4.1: roles are held as **assignments** that can be limited to an environment or an engine,
 and role maps add up (see [Roles](#roles)); sign-in gains a policy of its own
 ([Sign-in policy](#sign-in-policy)) and the product a [license](#the-license). 0.5.0 also brought a
@@ -36,6 +36,14 @@ agents** page; and `syncd-console governance` commands
 refuses one thing 0.6.1 allowed: a configuration version that changes the `passwords` settings
 is published by an admin only ([Permissions matrix](#permissions-matrix)). Governance records go
 in the audit trail under `governance.*` ([What is recorded](#what-is-recorded)).
+
+0.7.1 sets governance up against what the engine runs. **Governance settings** read the
+engine's running configuration: the identity source's view and attributes are picked from the
+engine's and explained, **Check and preview** checks them and shows five people as governance
+would keep them, and **Add a system** picks the publication and reports its `grants` (see
+[Governance](governance.md)). It adds two API routes, in
+[Governance permissions](#governance-permissions). Nothing else changes for administrators:
+roles, scopes, token scopes, settings and the console's database schema (52) are 0.7.0's.
 
 ## Becoming an administrator
 
@@ -253,10 +261,14 @@ New in 0.7.0. Governance has permissions of its own; an admin on everything has 
 | Change governance: systems, entitlements, assignments, campaigns, workflows, policies and exceptions, roles, lifecycle rules, workgroups and scopes, imports (`govern`; scopes `governance:write`, `governance:request`, `governance:delegate`) | ✓ | ✓ | | | |
 | Send a person a password reset link (`reset_passwords`; a manager may for a direct report without it) | ✓ | ✓ | | | |
 | Schedule governance reports on **Reports** (their own; an admin anyone's) | ✓ | ✓ | ✓ | | |
+| Read what an engine offers governance, its views, attributes and publications, for the settings and **Add a system** (`GET /api/v1/governance/engines/{id}/schema`; `govern`, scope `governance:write`; new in 0.7.1) | ✓ | ✓ | | | |
+| **Check and preview** the identity source on **Governance settings** (`POST /api/v1/governance/settings/check`, as changing the settings; new in 0.7.1) | ✓ | | | | |
 
 The table holds for roles on everything. `participate` and `view_governance` come with roles on
 everything only; `govern` and `reset_passwords` also with `governance_admin` on a governance
-scope, within it (see [Scopes](#scopes)). A role version is approved by someone other than the
+scope, within it (see [Scopes](#scopes)), except reading an engine's views and publications,
+which a `governance_admin` limited to a governance scope is refused (`403`): engines and their
+configurations are in no governance scope. A role version is approved by someone other than the
 person who proposed it, or who created the token that did (`a version is approved by someone
 other than its proposer`), and nobody approves or claims a request they made or that is for
 them. How governance works is in [Governance](governance.md).
