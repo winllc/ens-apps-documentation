@@ -1,10 +1,12 @@
 # Service-desk integration
 
-This page describes syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`), the first release with the
-request API for tools, with the rest of [Governance](governance.md). The review before the
-release changed nothing in this flow; it held the same routes to the scope of a scoped
-governance administrator who calls them (see
-[Delegated administration](governance.md#delegated-administration)).
+This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`). The request API for tools is
+new in 0.7.0, with the rest of [Governance](governance.md). The review before 0.7.0 changed
+nothing in this flow; it held the same routes to the scope of a scoped governance
+administrator who calls them (see
+[Delegated administration](governance.md#delegated-administration)). 0.8.0 changes three
+things for a tool: the ticket is required, an item can fail at its last approval, and the
+request read back names people and approvers (below).
 
 A service-desk tool can take access requests in its own forms and hand them to syncd, which
 runs the approvals, the policy checks and the provisioning, and tells the tool when it is
@@ -38,10 +40,18 @@ reading a request back does not.
     `on_behalf_of` is the person asking, by login: the request is theirs, with their rights
     (a manager may ask for a direct report). It records both the person and the token
     (`via_token`), and the audit trail's `governance.request.created` names the token. The
-    answer is the request, with its `id`.
+    answer is the request, with its `id`. From 0.8.0 the `ticket` is required: a request
+    without one is refused (400). The request's `source` is recorded from who calls (`api`);
+    `source: "dsp"` is refused (400), as only the Directory Services Portal's
+    `governance:delegate` token may send it. The person who submits a request on someone's
+    behalf is never asked to approve it.
 3. **Follow it.** Either poll `GET /api/v1/governance/requests/{id}` (its `state`; each
    item's `approvals` so far and `policy_hits`; a request token reads only the requests it
-   made) or subscribe a [webhook](webhooks.md) to the governance events. Each event carries
+   made) or subscribe a [webhook](webhooks.md) to the governance events. From 0.8.0 the
+   request has `requester_name` and `beneficiary_name`, and each approval `approver_name`,
+   `workgroup` (when a team decides) and `due_at`. An item can fail at its last approval when
+   its end date has passed, the person has left, or a policy now refuses it; its `detail`
+   says why. Each event carries
    the request id, the ticket reference and logins, so the tool can find its ticket:
 
     | Event | The tool might |

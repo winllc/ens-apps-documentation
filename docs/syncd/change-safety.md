@@ -4,7 +4,7 @@ A publication can say **when** its changes are applied, **how many** may go at o
 go first**. It can also run in a mode that writes nothing. Changes that wait are **held**. The
 engine can also act at a set time: an attribute that applies from a start date, a leaver who is
 disabled at once and deleted ninety days later, a group that expires. All of this is new in syncd
-0.4.0. This page describes syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`). 0.5.0 added group
+0.4.0. This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.7.1 and 0.8.0 change nothing on it. 0.5.0 added group
 reviews that reach a person, `placeholder_member`, leavers stripped of groups syncd does not
 manage, unique `sAMAccountName`s, and held changes kept in the store; 0.5.1 checks deletion
 thresholds as strictly as the others, follows `effective()` dates in group filters and join

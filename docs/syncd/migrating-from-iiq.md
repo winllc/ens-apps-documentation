@@ -1,9 +1,11 @@
 # Migrating from IdentityIQ
 
-This page describes syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`), the first release with the
-import, with the rest of [Governance](governance.md). The review before the release changed
-nothing in the import itself; it held the parallel run to a scoped governance
-administrator's people (see [Delegated administration](governance.md#delegated-administration)).
+This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`). The import is new in 0.7.0,
+with the rest of [Governance](governance.md). The review before 0.7.0 changed nothing in the
+import itself; it held the parallel run to a scoped governance administrator's people (see
+[Delegated administration](governance.md#delegated-administration)). 0.8.0 fixes two things
+in the import: a role assignment imported for a role already approved now gives its access,
+and objects without an id or a name no longer stop it (below).
 
 !!! warning "Tested on hand-written exports only"
     The import has been tested on hand-written exports, written to IdentityIQ 8.x's
@@ -51,10 +53,10 @@ and makes nothing twice.
 | IIQ | syncd | Left for a person |
 |---|---|---|
 | Applications | The mapped governance systems (owner), or manual systems | Connector settings and aggregation rules: configure the engine's sources and publications |
-| Managed attributes | Entitlements matched by system and value: description, owner, requestable | Values the catalog does not hold yet: run the system's inventory, then import again |
+| Managed attributes | Entitlements matched by system and value: description, owner, requestable. From 0.8.0 one without an id is known by its application, attribute and value | Values the catalog does not hold yet: run the system's inventory, then import again |
 | IT roles | Roles with a **proposed** version of the values their profiles list | Profiles with compound filters |
 | Business roles | Roles with their required roles included, and a membership rule from a selector of attribute values | Selectors written as rules, scripts or filters |
-| Role assignments | Role assignments, held once the role's version is approved | People or roles not found |
+| Role assignments | Role assignments, held once the role's version is approved; from 0.8.0 at once when the role is approved already, as giving the role by hand does | People or roles not found; assignments that end before they start, or whose role gives access in a system of another engine than the person's (not stored) |
 | Links | Compared with the catalog's account links (`--apply-links` to follow IIQ) | Accounts not in the catalog |
 | SOD policies | Separation-of-duties policies (warn at request) | Advanced and rule-based policies |
 | Certification definitions | Campaign definitions: manager, application owner, entitlement owner | Other types |
@@ -63,7 +65,8 @@ and makes nothing twice.
 
 Every imported role version waits for a person to approve it on the **Roles** page (its
 proposer is recorded as `iiq-import`); a business role is approved after the IT roles it
-includes. The import is recorded in the audit trail as `governance.iiq.imported`, with the
+includes. An application, role, policy or certification definition without a name is reported
+as skipped (from 0.8.0; before, it stopped the import). The import is recorded in the audit trail as `governance.iiq.imported`, with the
 counts per class.
 
 ## The parallel run
@@ -80,7 +83,8 @@ shows, per system:
 - **Totals**: holdings, unexplained, imported assignments, missing.
 
 Each list shows up to 500 rows; the totals count them all. A governance administrator scoped
-to some people sees only theirs.
+to some people sees only theirs, and from 0.8.0 only in the systems of the same scope (see
+[Delegated administration](governance.md#delegated-administration)).
 
 ## Cutover
 

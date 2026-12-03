@@ -15,7 +15,7 @@ In syncd 0.4.1 the golden tests from Git gate every publish (the API, Git auto-p
 promotion, not only the editor), `syncd config promote` prints each engine's diff summary, and
 `syncd test` finds golden files one directory level down, as the console does.
 
-This page describes syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`). 0.5.0 added:
+This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.7.1 and 0.8.0 change nothing on it. 0.5.0 added:
 
 - **Each version's own Git commit.** The console keeps the commit a version came from, and reads
   its golden tests and package files there, not at the branch head (see

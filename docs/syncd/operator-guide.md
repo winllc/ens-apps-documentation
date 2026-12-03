@@ -3,8 +3,8 @@
 This guide covers running syncd day to day: the services, starting and stopping them, checking
 health, reading logs, the `syncd` and `syncdctl` commands, who may use the control API, held
 changes, unmanaged entries, backups, the support bundle, an active/passive pair, the files of an
-air gap, monitoring, certificates, the master key and the password keys. It describes syncd 0.7.0
-(tag `v0.7.0`, commit `6de2fa1`). [Running on Kubernetes](#running-on-kubernetes) covers the same for the Helm chart.
+air gap, monitoring, certificates, the master key and the password keys. It describes syncd 0.8.0
+(tag `v0.8.0`, commit `5fc0d9f`). [Running on Kubernetes](#running-on-kubernetes) covers the same for the Helm chart.
 Installing and upgrading are in [Installation](install.md); the license is in
 [Licensing](licensing.md); what to do when something goes wrong is in
 [Troubleshooting](troubleshooting.md).
@@ -36,6 +36,17 @@ Kubernetes the 0.7.0 images are published, but not chart 0.7.0 ([Upgrades](#upgr
 engine's governance work was tested end to end against OpenLDAP 2.6, Samba Active Directory (reset
 and unlock) and the project's stand-ins, not yet against a real Active Directory, Entra tenant,
 hosted SCIM application, ServiceNow or Jira.
+
+0.7.1 changes nothing for operators. 0.8.0 fixes the defects a review of governance found and
+reworks the governance pages ([Upgrading from 0.7.1 to 0.8.0](install.md#upgrading-from-071-to-080)).
+For an operator: the console's database goes from schema 52 to 58; the engine answers every
+removal of a grant, so upgrade the console and the engines together; `syncd-console governance
+redeliver` and a redelivery after a new store generation send a revocation the engine has
+already carried out as a remove, not again ([The console and the engine at different
+points](#the-console-and-the-engine-at-different-points)); the governance clock logs a step
+that fails and goes on with the others ([Logs](#logs)); and removing an engine that governance
+has records for is refused unless forced, which leaves the engine's grants in its store (see
+[Governance](governance.md#removing-an-engine)).
 
 ## What runs where
 
@@ -301,6 +312,9 @@ Useful console log messages:
 | `webhooks cannot be sent: their TLS configuration does not load; trying again in a minute` | `CONSOLE_WEBHOOKS_CA_FILE` does not load. Events queue meanwhile (new in 0.5.5; before, webhooks stopped until a restart) |
 | `governance delivery pass failed` | New in 0.7.0: sending grants to the engines, or reading back their states, failed; it is tried again within 10 seconds, and nothing is skipped |
 | `the engine's store was replaced; its grants are sent again` (with `engine`, `upserts`, `removes`) | New in 0.7.0: an engine reported a new store generation (a restore, a takeover), and every grant the console holds for it was queued again. Audited as `governance.delivery.redelivered` |
+| `a governance clock step failed` (with `step`), then `governance clock pass failed` | New in 0.8.0: one step of the governance clock's pass (campaigns, approvals' timeouts, end dates, tickets, and the rest) failed; the later steps still ran, and the pass is tried again. Before 0.8.0 one failing step stopped the rest of the pass |
+| `a campaign could not be closed` (with `campaign`) | New in 0.8.0: one campaign due to close could not be; the others still close |
+| `a ticket adapter could not be loaded` (with `adapter`) | New in 0.8.0: a ticket system's credentials do not open (the master key changed, say); its own tasks keep the error, and the other ticket systems go on |
 
 **The console's own limits** (from 0.5.5). A page's request is given up after ten minutes: the page
 says `The console did not answer within 10 minutes. What was asked may still be under way: look
@@ -1004,7 +1018,9 @@ store), and so does an upgrade's rollback. An off-host engine backup (`syncd bac
   --from`), the usual case: the restored engine's first start gives its store a new generation,
   the console sees it at its next read of the grants' states (within about 10 seconds), and
   sends that engine every grant it holds for it again, each standing one as an upsert and each
-  ended one as a remove. The engine takes what it holds already as no change. The console logs
+  ended one as a remove; from 0.8.0 a revocation the engine has already carried out is sent as a
+  remove, so it is not carried out a second time. The engine takes what it holds already as no
+  change. The console logs
   `the engine's store was replaced; its grants are sent again` and audits
   `governance.delivery.redelivered`. Nothing needs doing.
 - **The engine's files put back another way** (a copy of the data directory, a volume snapshot)
@@ -1702,15 +1718,17 @@ set one, caps the CPUs the console shows the engine may use.
 ### Upgrades
 
 `helm upgrade` with the new chart version (see [Upgrade with Helm](install.md#helm-upgrade)).
-Where 0.7.0 stands:
+Charts 0.7.1 and 0.8.0 have the same templates and values as chart 0.6.0; what 0.8.0's release
+run published is in [Getting the release](install.md#getting-the-release). Where 0.7.0 stands:
 
 - **The images are published**, signed with cosign, each with its SBOM attestations:
   `ghcr.io/winllc/syncd:0.7.0`, `ghcr.io/winllc/syncd-console:0.7.0` and their `-fips` tags,
   for amd64 and arm64. The image SBOMs were not attached to the GitHub release this time: the
   attestations are the copies there are.
 - **Chart 0.7.0 is not published.** The job that pushes and signs ran into GitHub's Actions
-  storage quota just before the chart step, so the newest published chart is still 0.6.0 (0.6.1
-  published no images or chart: its Container workflow failed building the amd64 binaries).
+  storage quota just before the chart step (0.6.1 published no images or chart: its Container
+  workflow failed building the amd64 binaries). Chart 0.7.1 is published, and runs 0.7.0 with
+  the image tags set to `0.7.0`.
   Chart 0.7.0 differs from 0.6.0 only in its `version` and `appVersion`: their templates and
   values are the same. Until it is published, either install the chart from the source
   repository at tag `v0.7.0` (`deploy/helm/syncd`), whose images default to 0.7.0, or upgrade
@@ -1726,8 +1744,8 @@ Where 0.7.0 stands:
     0.7.0`). CI has not run that combination: its kind tests install the chart from the checkout.
 
 Back up first: the chart takes no backup. The engine migrates its store when it starts, if the new
-release changed its format (0.7.0 does not), and the console migrates its database (0.7.0: schema
-33 to 52, which an older console refuses). `helm rollback` restores no data
+release changed its format (0.7.0 to 0.8.0 do not), and the console migrates its database (0.7.0:
+schema 33 to 52; 0.8.0: 52 to 58), which an older console refuses. `helm rollback` restores no data
 (see [Rollback](install.md#on-kubernetes)).
 
 ### Certificates on Kubernetes

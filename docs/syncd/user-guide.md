@@ -11,7 +11,7 @@ from 0.7.0, people who forgot it use [My password](#my-password-mypassword). The
 administrators use are in [Governance](governance.md); the pages everyone uses under **My
 access** are here.
 
-It describes syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`). New screens since 0.4.1 are
+It describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`). New screens since 0.4.1 are
 [Unmanaged entries](#unmanaged-entries-enginesidunmanaged),
 [Custom functions](#custom-functions-enginesidfunctions), the **Promote** dialog and the
 **License** page; 0.5.0 also added a message of the day and your previous sign-in on the
@@ -32,7 +32,12 @@ with the roles `governance_admin` and `participant`, who see no engines
 campaigns start as **preparing**; the **Password agents** page of an engine, for administrators;
 new connector types for SQL, JDBC and REST targets and connectors written with the SDK
 ([Visual: forms](#visual-forms)). A version that changes the `passwords` settings is now
-published by an administrator only (see [Errors you may see](#errors-you-may-see)).
+published by an administrator only (see [Errors you may see](#errors-you-may-see)). 0.7.1
+changes only the governance settings page. 0.8.0 reworks the pages under **My access**: a
+navigation of their own, why you hold each item, what still stops you submitting a request,
+approvals grouped by request, a request's steps as a timeline (see
+[Requesting access](#requesting-access-myrequest)); and the header shows your roles in words,
+in an account menu ([The page layout](#the-page-layout)). The other screens do not change.
 
 ## Roles at a glance
 
@@ -44,7 +49,7 @@ published by an administrator only (see [Errors you may see](#errors-you-may-see
 | See the scheduled reports | **operator**, **auditor** or **admin** |
 | Reveal sensitive attribute values | A role listed in `CONSOLE_REVEAL_ROLES` (by default **admin** only) |
 | Publish a version that changes the `passwords` settings; manage an engine's **Password agents** | **admin**, signed in (new in 0.7.0) |
-| Use **My access**: your own access, requests, approvals, reviews, tasks and **My password** | Any role on everything (new in 0.7.0) |
+| Use **My access**: your own access, requests, approvals, reviews, tasks and **My password** | Any role on everything (new in 0.7.0). From 0.8.0 it is offered to accounts that are people of the governance identity source, and to `participant` |
 | The **Governance** pages | **governance_admin** or **admin**; **auditor** on everything to read them (new in 0.7.0). See [Governance](governance.md) |
 
 Since 0.5.0 an account can hold several roles, and each can be limited to one environment or one
@@ -186,12 +191,20 @@ a page that needs no console account.
 
 - **Header**: the syncd logo (back to **Engines**), the navigation (**Engines** for roles that see
   engines; from 0.7.0 **Governance** for governance administrators, administrators and auditors on
-  everything, and **My access** for every role on everything; **Users** and
+  everything, and from 0.8.0 for governance administrators on a scope; **My access** for every role
+  on everything, from 0.8.0 when your account is a person of the governance identity source or has
+  nothing else; **Users** and
   **License** for administrators of everything; **Audit log** for administrators and auditors;
   **Reports** for administrators, operators and auditors, and from 0.7.0 governance administrators;
-  **Integrations** for administrators and auditors), a **FIPS** badge when the console runs in FIPS mode, your name and your role (or
-  how many roles you hold, listed on hover), and **Sign out**. On a narrow window the header wraps
-  onto several lines.
+  **Integrations** for administrators and auditors), a **FIPS** badge when the console runs in FIPS
+  mode, and your name. From 0.8.0 your name opens an account menu with your user name, your roles
+  in words ("Operator on prod", "Governance administrator for scope sales", or "2 roles: ..."),
+  and **Sign out**; before, the header showed the role ids, or how many roles you hold, listed on
+  hover. On a narrow window the navigation folds into a **Menu** button.
+- **Section navigation** (from 0.8.0): the **Governance** and **My access** pages have a
+  navigation of their own beside the page (on a narrow window, a button above it that opens
+  it), grouped by task, listing only the pages that apply to you, with the page you are on
+  marked.
 - **License banner**: while the license needs attention, a banner under the header says so on every
   page (red once it blocks publishing configuration changes: sync keeps running). See
   [Licensing](licensing.md).
@@ -1020,27 +1033,61 @@ suggestions shown, before you accept. How scoring and hints work is in
 
 ## Requesting access (`/my/request`)
 
-New in 0.7.0, with [governance](governance.md). **My access** (`/my`) shows what you hold and
-why, and links to **Request access**, **My requests**, **My approvals**, **My team**, **My
-reviews**, **My policy violations**, **My password**, **My tasks** and **While I am away**.
-Notices at the top say when requests wait for your approval, access waits for you to give or
-remove, or reviews wait for you.
+New in 0.7.0, with [governance](governance.md). **My access** (`/my`) is your own page. From
+0.8.0 its navigation lists **My access**, **Request access** and **My requests**; under
+**Asked of you**, **My approvals**, **My reviews**, **My tasks** and **My policy violations**,
+each with how many are open; and under **You**, **My team**, **While I am away** and **My
+password**. A page is listed once it applies to you: My team when you have direct reports, My
+approvals once something was asked of you, and so on. **Asked of you** at the top of My access
+says what waits for you (items to approve, access reviews, tasks to carry out by hand), each
+with a link.
 
-1. **Request access**, from My access. A manager chooses whom it is for: themselves or a
-   direct report.
+**My access** lists what you hold through governance, with its state, since when and until
+when, and from 0.8.0 **why** you hold each item: **Through the role** with the role's name,
+**Requested** (a link to the request), **Kept in the access review** with the campaign, **Given
+by a lifecycle rule**, or how else it came. An account that is not a person of the identity
+source (an administrator, an auditor) is told so on My access and Request access.
+
+1. **Request access**. A manager chooses whom it is for (**For**): **Myself** or a direct
+   report.
 2. Search for what you need; **Add** each item. Items you hold, or asked for already, say so.
 3. Give an end date where the item needs one (some access is given for a limited time), a
-   reason, and a ticket if you have one. **Submit.**
-4. **My requests** shows each request, each item's state and its approvers' decisions.
-   **Cancel what waits** withdraws items not decided yet.
+   reason, and a ticket if you have one. **Submit.** From 0.8.0, until the request can be
+   sent, Submit says beside it what still stops it, in the order of the form ("Add access from
+   the list.", "Choose an end date for ...", "Say why it is needed."). On a phone, a bar at the
+   bottom says how many items are in your request.
+4. **My requests** lists your requests, **Under way** and **Finished**, with whom each waits
+   for. A request's page reads, for each item, as a timeline of named steps: "Step 1 · Manager:
+   Waiting for ... , to decide by ...", "Waiting for a member of Identity team", "Approved by
+   ... on ...", "Not needed: ..." (from 0.8.0, instead of "skipped, pending"). An item that
+   failed says why: for example its end date passed while it waited, or a policy now refuses
+   it. **Cancel waiting items** withdraws items not decided yet.
 
-Approvers find their work on **My approvals**: **Approve**, **Reject** (a comment is
-required), or **Hand to someone else**. Nobody is asked to approve a request they made or
-benefit from. An approval that goes to a team (a workgroup) shows to every member until one
-claims it; a member cannot claim one of a request they made or that is for them ("you asked for
-this access or it is for you: another member of the team takes it"). Managers see their reports'
-access on **My team**, and can send each a password reset link there (see
+**My approvals** (from 0.8.0) shows one card per request: whom it is for, who asked, the
+reason and ticket, their risk score, then each item with its system, its step ("Step 2 of
+2"), its end date, when to decide by, and any policy warning. **Approve**, **Reject** (a
+comment is required) or **Hand to someone else** each item, or **Approve all** and **Reject
+all** for a request of several. When you approved an earlier step of the same item, it says so.
+Below, **Decided** lists what you decided, with **Your decision** and where the item stands
+**Now** ("At step 2 of 2", Approved, Failed, ...). An approval that cannot give the access any
+more (the end date passed, the person left, a policy refuses it) tells you that the access was
+not given, and why.
+
+Nobody is asked to approve a request they made, submitted on someone's behalf or benefit from.
+An approval that goes to a team (a workgroup) shows to every member until one claims it; a
+member cannot claim one of a request they made or that is for them ("you asked for this access
+or it is for you: another member of the team takes it"). Managers see their reports' access,
+roles included, on **My team**, and can send each a password reset link there (see
 [My password](#my-password-mypassword)).
+
+### While I am away (`/my/delegation`)
+
+**Forward** your new tasks to someone until a date (at most a year): approvals, fulfilment
+and violation tasks made meanwhile go to them, and show they were yours. A task about their
+own access stays with you, tasks you already have stay yours, and review tasks are not
+forwarded. From 0.8.0 the page says what is in place ("Your new tasks go to ... from ...
+until ..."); **Stop forwarding** asks first. **My teams' tasks, and tasks for me** lists the
+tasks of the workgroups you are in, until one of you claims them, and the tasks handed to you.
 
 ## Access reviews (`/my/reviews`)
 
@@ -1058,13 +1105,16 @@ your tasks, one per campaign, with how many items you have decided and when they
    left.
 3. Select items (the box in the header selects every item shown) and choose **Keep**,
    **Revoke** or **Flag**. A revocation needs a reason, and so does keeping a privileged
-   entitlement. Computed groups can be kept or flagged, not revoked.
+   entitlement. Computed groups can be kept or flagged, not revoked. From 0.8.0 the dialog says
+   when a revocation takes the access away: now, or when the campaign closes, by its due date at
+   the latest.
 4. To let someone else decide, select items and choose **Hand to someone else**. Nobody can
    be handed their own access.
 5. When every item is decided, choose **Done**.
 
 Until the campaign closes you can change a decision, unless the revocation was already
-carried out. Everything works from the keyboard: Tab to the boxes, Space to tick them.
+carried out. An item about your own access cannot be decided by you, whatever task it is in.
+Everything works from the keyboard: Tab to the boxes, Space to tick them.
 
 ## Reports
 

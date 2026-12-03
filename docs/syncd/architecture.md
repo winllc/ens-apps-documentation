@@ -918,7 +918,9 @@ time it starts. 0.4.0 takes the schema from 8 to 17; 0.4.1 keeps it at 17, so a 
 backed up before the upgrade: a console does not start on a database with migrations it does not
 know. 0.6.0 and 0.6.1 keep it at 33. **0.7.0 takes it from 33 to 52** (`0034_governance_roles` to
 `0052_governance_store_generation`), so a rollback to 0.6.1 restores the database, governance's
-records with it.
+records with it. 0.7.1 keeps it at 52. **0.8.0 takes it from 52 to 58** (`0053_review_roles` to
+`0058_review_decisions_d2`, from the governance review whose notes are 0.7.2's), so a rollback
+to 0.7.1 restores the database too.
 
 | Table | Holds | Migration |
 |---|---|---|

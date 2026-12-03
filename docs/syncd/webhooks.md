@@ -6,10 +6,13 @@ PagerDuty. Webhooks are managed on **Integrations** (`/integrations`): administr
 test and delete them; auditors can look. Webhooks belong to the whole console: from 0.5.0, when
 roles can be limited to an environment or an engine, managing them takes `admin` on everything
 and seeing them `auditor` (or `admin`) on everything. They are for people with a session only: no
-[API token](api-reference.md#api-tokens) can see or change them. This page describes syncd 0.7.0
-(tag `v0.7.0`, commit `6de2fa1`). 0.7.0 adds twelve `governance.*` events, raised by the
-console's [governance](governance.md) layer (see the table below), with their PagerDuty
-severities; a manual system's [ticket adapter](governance.md#ticket-systems) of the webhook
+[API token](api-reference.md#api-tokens) can see or change them. This page describes syncd 0.8.0
+(tag `v0.8.0`, commit `5fc0d9f`). 0.7.1 and 0.8.0 add no event and change no event's data.
+From 0.8.0 a webhook [ticket adapter](governance.md#ticket-systems) with no signing secret
+sends nothing, and the post of a task tried again after a failure is marked (`task.retry`).
+0.8.0's new governance audit actions are in the [audit trail](governance.md#audit); they are not
+webhook events. 0.7.0 adds twelve `governance.*` events, raised by the console's
+[governance](governance.md) layer (see the table below), with their PagerDuty severities; a manual system's [ticket adapter](governance.md#ticket-systems) of the webhook
 kind posts its tasks (`type` `governance.fulfilment-task`) signed as webhooks are and under
 the same address rules, from its own settings, not from **Integrations**. Nothing changes for
 the other events. 0.5.5 sends a webhook's events in order across a retry, pins a

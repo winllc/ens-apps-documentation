@@ -6,7 +6,7 @@
 |---|---|---|
 | [Offline bundle](#install-from-the-bundle) | Any Linux distribution with systemd (glibc 2.34 or newer), x86_64 or aarch64, including hosts with no internet access | `install.sh`, then `syncdctl` |
 | [Package](#install-from-a-package) | Debian and Ubuntu (`.deb`); RHEL, Rocky, Alma 9 and newer and Fedora (`.rpm`); RHEL, Rocky, Alma 8 (`.el8.rpm`). Downloaded from the ENS licensing portal; the signed apt and dnf repositories are not published yet | `apt` or `dnf`, then `syncdctl install` |
-| [Helm chart](#install-with-helm) | Kubernetes, from the container images (amd64 and arm64, and FIPS images for both), with chart 0.7.1 from ghcr.io | `helm install` |
+| [Helm chart](#install-with-helm) | Kubernetes, from the container images (amd64 and arm64, and FIPS images for both), with the release's chart from ghcr.io | `helm install` |
 
 syncd has two parts:
 
@@ -60,8 +60,8 @@ The requirements for the [Helm chart](#install-with-helm) are listed with it.
 | **The source and target systems** | Network access from the engine's host to the databases and directories it reads and writes, and the accounts it uses. See [Connectors](connectors.md). |
 
 **Supported platforms.** The source repository's `docs/SUPPORT.md` ("Supported platforms at
-0.7.1") gives, for each platform, the release file, where it is built and what CI tests; 0.7.1
-changes none of it from 0.7.0, nor 0.7.0 from 0.6.1. Tested: the bundle and the `.deb` on Ubuntu 24.04 x86_64 (install,
+0.8.0") gives, for each platform, the release file, where it is built and what CI tests; 0.8.0
+changes none of it from 0.7.1, nor 0.7.1 from 0.7.0, nor 0.7.0 from 0.6.1. Tested: the bundle and the `.deb` on Ubuntu 24.04 x86_64 (install,
 and the upgrade from the previous release, under systemd), the `.rpm` on Rocky Linux 9 x86_64 and
 aarch64 and the `.el8.rpm` on Rocky Linux 8 (the package's install, upgrade and removal, in a
 container without systemd), and PostgreSQL 16 and 13 for the console. Ubuntu 22.04, Debian 12,
@@ -87,6 +87,16 @@ lifecycle on each, checks the tag against the version in the source, and only th
 files, with `SHA256SUMS`, to the portal's release bucket (`syncd/<version>/`), from which the
 **Downloads** page serves them. With the release signing key set, it also signs `SHA256SUMS` and
 the `.rpm` files and publishes the apt and dnf repositories.
+
+!!! note "0.8.0"
+    **0.8.0** (tag `v0.8.0`, commit `5fc0d9f`) brings the fixes of a review of the governance
+    layer and reworks the governance pages; the console's database goes from schema 52 to 58
+    (see [Upgrading from 0.7.1 to 0.8.0](#upgrading-from-071-to-080)). Its notes,
+    `docs/releases/0.8.0.md`, go with those of **0.7.2** (`docs/releases/0.7.2.md`), which was
+    never tagged or published: its changes are in 0.8.0. This page was brought up to 0.8.0
+    before its release run, and does not yet say which of its files, images and chart were
+    published, or whether it was signed: see its GitHub release and the **Downloads** page.
+    The source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.8.0.
 
 !!! warning "0.5.0 to 0.7.1: unsigned, and no package repositories yet"
     0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0 and 0.7.1 are tagged (14, 15, 18, 19, 20, 20
@@ -195,7 +205,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 - **A release without `SHA256SUMS.asc`** was published without the signing key (the release
   workflow's summary says so), as 0.5.0 to 0.7.1 were. Its checksums still show that a file is
   complete, not who built it.
-- **The bundle alone:** `sha256sum -c syncd-0.7.1-linux-x86_64.tar.gz.sha256`. Inside the bundle,
+- **The bundle alone:** `sha256sum -c syncd-0.8.0-linux-x86_64.tar.gz.sha256`. Inside the bundle,
   every file is listed in `MANIFEST.sha256`, and the installer checks the release against it
   before it copies anything, so a damaged archive is refused even without these steps.
 - **SBOMs.** The two CycloneDX files list the crates and the web console's packages each
@@ -214,8 +224,9 @@ tags pushed and signed those releases' images, their FIPS variants and the chart
 installer). Its run for `v0.7.0` pushed and signed the 0.7.0 images and their FIPS variants, with
 their SBOM attestations, but stopped on GitHub's Actions storage quota before the chart. Its run
 for `v0.7.1` pushed and signed the 0.7.1 images, their FIPS variants and the chart, taking the
-binaries that the run for the same commit on `main` had built and tested: the newest images and
-chart are 0.7.1's:
+binaries that the run for the same commit on `main` had built and tested. (What the run for
+`v0.8.0` published is not recorded here yet; see the note on 0.8.0 in
+[Getting the release](#getting-the-release).)
 
 | What | Where |
 |---|---|
@@ -223,8 +234,8 @@ chart are 0.7.1's:
 | The console's image | `ghcr.io/winllc/syncd-console:<version>` (with the web UI, `git` and `ssh`), and `<version>-fips` |
 | The Helm chart | `oci://ghcr.io/winllc/charts/syncd`, version `<version>` |
 
-- **Tags.** Each release is tagged with its version, for example `0.7.1`, and its FIPS variant
-  `0.7.1-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
+- **Tags.** Each release is tagged with its version, for example `0.8.0`, and its FIPS variant
+  `0.8.0-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
 - **Platforms.** A tag holds `linux/amd64` and `linux/arm64`, unless the release was built with
   `ARM64_RUNNERS` set to `false`. `docker buildx imagetools inspect
   ghcr.io/winllc/syncd:<version>` lists a tag's platforms. From 0.5.0 the `-fips` tags are built
@@ -248,7 +259,7 @@ chart are 0.7.1's:
 
 ```bash
 # A tag's digest (the image index: every platform)
-docker buildx imagetools inspect ghcr.io/winllc/syncd:0.7.1
+docker buildx imagetools inspect ghcr.io/winllc/syncd:0.8.0
 
 # The image's signature, and its SBOM attestations
 cosign verify ghcr.io/winllc/syncd@<digest> \
@@ -272,10 +283,10 @@ the images (see [Air-gapped clusters](#air-gapped-clusters)).
 **Images you build yourself**, from the source repository:
 
 ```bash
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.7.1 .
-docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.7.1 .
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.8.0 .
+docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.8.0 .
 # The FIPS variant
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.7.1-fips \
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.8.0-fips \
   --build-arg FEATURES=syncd/fips,syncd-console/fips .
 ```
 
@@ -306,13 +317,13 @@ production.
 ## Install from the bundle
 
 ```bash
-sha256sum -c syncd-0.7.1-linux-x86_64.tar.gz.sha256
-tar -xzf syncd-0.7.1-linux-x86_64.tar.gz
-sudo ./syncd-0.7.1-linux-x86_64/install.sh --local-database
+sha256sum -c syncd-0.8.0-linux-x86_64.tar.gz.sha256
+tar -xzf syncd-0.8.0-linux-x86_64.tar.gz
+sudo ./syncd-0.8.0-linux-x86_64/install.sh --local-database
 ```
 
-On aarch64, use `syncd-0.7.1-linux-aarch64.tar.gz`. For FIPS mode, use
-`syncd-0.7.1-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.7.1-linux-aarch64-fips.tar.gz`)
+On aarch64, use `syncd-0.8.0-linux-aarch64.tar.gz`. For FIPS mode, use
+`syncd-0.8.0-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.8.0-linux-aarch64-fips.tar.gz`)
 and add `--fips`.
 
 `install.sh` runs `bin/syncdctl install` with the options you give it. On a host where syncd is
@@ -401,9 +412,9 @@ left as they are.
 ## Install from a package
 
 ```bash
-sudo apt install ./syncd_0.7.1_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.7.1_arm64.deb)
-sudo dnf install ./syncd-0.7.1-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.7.1-1.aarch64.rpm)
-sudo dnf install ./syncd-0.7.1-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
+sudo apt install ./syncd_0.8.0_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.8.0_arm64.deb)
+sudo dnf install ./syncd-0.8.0-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.8.0-1.aarch64.rpm)
+sudo dnf install ./syncd-0.8.0-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
 sudo syncdctl install --local-database              # or --database-url ...
 ```
 
@@ -472,9 +483,9 @@ servers people change their passwords in (OpenLDAP, 389 Directory Server). It is
 engine's host, and the bundle's `install.sh` is not for a directory server:
 
 ```bash
-sudo apt install ./syncd-capture_0.7.1_amd64.deb       # from the repositories, once published: apt install syncd-capture
-sudo dnf install ./syncd-capture-0.7.1-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
-                                                       # RHEL 8: ./syncd-capture-0.7.1-1.el8.x86_64.rpm
+sudo apt install ./syncd-capture_0.8.0_amd64.deb       # from the repositories, once published: apt install syncd-capture
+sudo dnf install ./syncd-capture-0.8.0-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
+                                                       # RHEL 8: ./syncd-capture-0.8.0-1.el8.x86_64.rpm
 ```
 
 It installs the agent (`/usr/bin/syncd-capture`), a sample `/etc/syncd-capture/capture.conf`
@@ -987,7 +998,7 @@ changes it. On Kubernetes, `engine.ha.enabled` does all of this (see
 ## Install with Helm
 
 The chart (`deploy/helm/syncd` in the source repository, published as
-`oci://ghcr.io/winllc/charts/syncd`; 0.7.1 is the newest there, and 0.6.1's and 0.7.0's were
+`oci://ghcr.io/winllc/charts/syncd`, under the release's version; 0.6.1's and 0.7.0's were
 not published) runs the two
 [container images](#container-images-and-the-helm-chart):
 
@@ -1054,13 +1065,13 @@ console:
 Then install:
 
 ```bash
-helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.7.1 \
+helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.8.0 \
   --namespace syncd -f syncd-values.yaml --wait
 ```
 
-Chart 0.7.1 changes nothing in chart 0.6.0 but its version and `appVersion`: the templates and
-values are the same (`git diff v0.6.0 v0.7.1 -- deploy/helm`), and the image tags default to
-the `appVersion`, so it runs the 0.7.1 images. Chart 0.7.0 was not published: to run 0.7.0
+Chart 0.8.0 changes nothing in chart 0.7.1, nor chart 0.7.1 in chart 0.6.0, but its version and
+`appVersion`: the templates and values are the same (`git diff v0.6.0 5fc0d9f -- deploy/helm`),
+and the image tags default to the `appVersion`, so it runs the 0.8.0 images. Chart 0.7.0 was not published: to run 0.7.0
 itself, install the chart from a checkout of the source repository at the tag `v0.7.0`, or chart
 0.6.0 with `--set image.engine.tag=0.7.0 --set image.console.tag=0.7.0`, which renders the
 same resources except for their `app.kubernetes.io/version` label.
@@ -1764,8 +1775,8 @@ kubectl -n syncd get lease syncd -o yaml     # holderIdentity, renewTime, leaseT
 
 ```yaml
 image:
-  engine: { tag: 0.7.1-fips }
-  console: { tag: 0.7.1-fips }
+  engine: { tag: 0.8.0-fips }
+  console: { tag: 0.8.0-fips }
 engine:
   env:
     - { name: SYNCD_FIPS_MODE, value: "true" }
@@ -1806,7 +1817,8 @@ again. The engine pod has 10 minutes to open its store and listen (its startup p
 Kubernetes restarts it (from 0.5.5 `engine.startupProbe` sets this: raise `failureThreshold` for
 a large store and a release whose notes say it migrates the store; `engine.minReadySeconds` makes
 a new engine pod stay ready that long before it counts as available). `helm rollback` and its limits are in [Rollback](#rollback). What changes
-from 0.7.0 (the chart from the tag, or chart 0.6.0 with the 0.7.0 images) to chart 0.7.1 is in
+from chart 0.7.1 to chart 0.8.0 is in
+[Upgrading from 0.7.1 to 0.8.0](#upgrading-from-071-to-080), from 0.7.0 (the chart from the tag, or chart 0.6.0 with the 0.7.0 images) to chart 0.7.1 in
 [Upgrading from 0.7.0 to 0.7.1](#upgrading-from-070-to-071), from chart 0.6.0 to 0.7.0 or 0.7.1
 in [Upgrading from 0.6.1 to 0.7.0](#upgrading-from-061-to-070), from
 chart 0.5.4 to 0.6.0 (0.6.1's chart was not published) in
@@ -1844,15 +1856,15 @@ the console Secret alone loses the master key (see
 ### Air-gapped clusters
 
 1. On a connected host, get the chart: `helm pull oci://ghcr.io/winllc/charts/syncd --version
-   0.7.1` gives `syncd-0.7.1.tgz`. Verify it and the images with cosign there (see
+   0.8.0` gives `syncd-0.8.0.tgz`. Verify it and the images with cosign there (see
    [Verifying the images and the chart](#verifying-the-images-and-the-chart)).
-2. Copy `ghcr.io/winllc/syncd:0.7.1` and `ghcr.io/winllc/syncd-console:0.7.1` (or the `-fips`
+2. Copy `ghcr.io/winllc/syncd:0.8.0` and `ghcr.io/winllc/syncd-console:0.8.0` (or the `-fips`
    tags) into your registry, for example with `skopeo copy --all` (every platform) or `docker
    pull`, `docker tag` and `docker push`. The chart uses no other image.
 3. Install from the file, with your registry:
 
 ```bash
-helm install syncd ./syncd-0.7.1.tgz --namespace syncd -f syncd-values.yaml \
+helm install syncd ./syncd-0.8.0.tgz --namespace syncd -f syncd-values.yaml \
   --set image.engine.repository=registry.example.gov/winllc/syncd \
   --set image.console.repository=registry.example.gov/winllc/syncd-console
 ```
@@ -1930,6 +1942,94 @@ Run it with a restart policy (systemd `Restart=always`, or a container with
 On Kubernetes, upgrade with `helm upgrade` (see [Upgrade with Helm](#helm-upgrade)). On a host,
 upgrade as in [Bundle installs](#bundle-installs) or [Package installs](#package-installs). Read
 what changes first.
+
+### Upgrading from 0.7.1 to 0.8.0
+
+Upgrade as usual, with `syncdctl upgrade`, `apt` or `dnf` (with the downloaded files: the
+repositories are not published), or `helm upgrade` with chart 0.8.0. 0.8.0 brings the fixes of
+a review of the governance layer, about 130 defects, with some behaviour changed on purpose,
+and reworks the governance pages. Its notes are `docs/releases/0.8.0.md` and
+`docs/releases/0.7.2.md` in the source repository: 0.7.2 was never tagged or published, and
+its changes are in 0.8.0. Read [Governance](governance.md) for what changes there.
+
+**On Kubernetes**, upgrade from chart 0.7.1 to chart 0.8.0: the templates and values are the
+same, and the image tags follow the chart's `appVersion` (set `image.engine.tag` and
+`image.console.tag` to `0.8.0-fips` for the [FIPS images](#fips-images)). The chart takes no
+backup: dump the console's database first.
+
+- **The console's database: schema 52 to 58.** The console applies migrations 53 to 58 when it
+  first starts. They are safe on a populated database, and some also correct data left by the
+  defects 0.8.0 fixes: revoke assignments the engine carried out are ended; open fulfilment
+  tasks assigned to the person they are about move to the governance administrators;
+  violations of disabled policies are closed; access removed from one holder of a role is
+  recorded as excluded for that holder; people already left without an enabled identity
+  source are marked, with one task. A rollback to 0.7.1 restores the database backup taken
+  before the upgrade, and what was done in the console since is lost (see
+  [Rolling back 0.8.0 to 0.7.1](#rolling-back-080-to-071)).
+- **The store's format stays 2**, and the configuration does not change: nothing is added,
+  renamed or removed.
+- **The engine changes in one way:** it answers every removal of a grant, with `failed` and
+  what stays in the target when it cannot carry one out. Upgrade the console and the engines
+  together, as always; while an engine is still at 0.7.1, the console marks a removal it
+  leaves unanswered `failed`, with the reason.
+- **Behaviour changes** in governance, each described in [Governance](governance.md):
+    - removing an engine that governance has records for is refused (409) unless forced with
+      its name typed out ([Removing an engine](governance.md#removing-an-engine));
+    - an emergency termination is ended only by **Reinstate**, ends the person's console
+      sessions, moves their tasks and reaches every publication of their engine; sign-in and
+      API tokens are still revoked at the identity provider or directory, and the connected
+      products' offboarding still starts when the person leaves
+      ([Emergency termination](governance.md#emergency-termination));
+    - the administrator who submitted a request on someone's behalf never approves it, and an
+      approval for someone who has gone, after the end date, or that a blocking policy now
+      refuses fails the item ([Access requests](governance.md#access-requests));
+    - the preventive policy check counts what other requests ask for and what is assigned but
+      has not started, and runs again at the last approval; disabling a policy closes its
+      violations ([Policies](governance.md#policies));
+    - access taken from one holder of a role is not given back by its next version; a version
+      that would make holders violate a blocking policy is refused; a role's rule skips a
+      person a blocking policy would refuse, with a task ([Roles](governance.md#roles));
+    - an identity source that changes, is disabled or is deleted leaves its people marked
+      unsourced, to relink or mark gone
+      ([When an identity source changes](governance.md#when-an-identity-source-changes));
+    - a governance administrator on two scopes needs the person and the system in the same
+      scope; a scoped one cannot add a portal that reports changes (403)
+      ([Delegated administration](governance.md#delegated-administration));
+    - a `governance:request` token must name its ticket (400), and only the portal's token may
+      say `source: "dsp"` ([Service-desk integration](service-desk.md));
+    - ServiceNow's done and not-done states depend on the table, and a ticket closed without
+      the work done no longer completes its task; a ticket system or connected product whose
+      address changes needs its credentials again
+      ([Ticket systems](governance.md#ticket-systems));
+    - a revocation on a manual system whose removal task was done, but which a later import
+      still lists, fails with a task instead of holding up the sign-off
+      ([Access certifications](governance.md#access-certifications)).
+- **API clients:** the changes are additions (new routes and fields; see the
+  [API reference](api-reference.md#governance)), apart from the answers above and four from
+  0.8.0's pages: a proposed role version that changes nothing is refused (409); role mining
+  asked to group by an attribute nobody has answers 400 and names the attributes people have;
+  the dashboard of a governance administrator on a scope counts that scope only; an empty
+  status attribute in the identity source is accepted, and means that everyone in the view is
+  active.
+- **The pages:** one section navigation for `/governance` and `/my`, one set of status words
+  and colours, a setup checklist on the Overview, a page per person, an entitlement's workflow
+  and limits in the Catalog, workflow approvers chosen from a list, and four settings that
+  needed the API (see [Getting around](governance.md#getting-around)). The header names the
+  account's roles in words, in an account menu.
+- **Helm.** No new values.
+- **Files.** Nothing new on the host. The custom-functions example module's bytes follow the
+  release's version: 0.8.0 pins `66671f41…` again, as 0.7.0 did (0.7.1 pinned `732b8651…`), so
+  a package file of your own that pins the example module needs that SHA-256.
+- **Known limitations:** 0.7.1's still apply. An emergency termination does not start the
+  connected products' offboarding; leaving does. A relink moves grants to the person's new
+  entry, and the account links the inventory made by the old entry follow at the next
+  inventory. The assignments list has no cursor and no state filter, and an entitlement's
+  members stop at 10,000. See [Governance](governance.md#tested-and-not-yet).
+
+**From 0.7.0**, upgrade straight to 0.8.0: everything in
+[Upgrading from 0.7.0 to 0.7.1](#upgrading-from-070-to-071) applies, and this section on top.
+**From 0.6.1 or 0.6.0**, read [Upgrading from 0.6.1 to 0.7.0](#upgrading-from-061-to-070) as
+well: the schema then goes from 33 to 58.
 
 ### Upgrading from 0.7.0 to 0.7.1
 
@@ -2589,8 +2689,8 @@ Upgrade as below, with `syncdctl upgrade`, `apt` or `dnf`. What to know first:
 Either command upgrades:
 
 ```bash
-sudo syncdctl upgrade syncd-0.7.1-linux-x86_64.tar.gz
-sudo ./syncd-0.7.1-linux-x86_64/install.sh        # on a host that runs syncd
+sudo syncdctl upgrade syncd-0.8.0-linux-x86_64.tar.gz
+sudo ./syncd-0.8.0-linux-x86_64/install.sh        # on a host that runs syncd
 ```
 
 The new release's own `syncdctl` runs the upgrade:
@@ -2650,8 +2750,8 @@ strict pair that delivers passwords to 0.5.1, list the passive engine's certific
 Upgrade with the package manager:
 
 ```bash
-sudo apt install ./syncd_0.7.1_amd64.deb
-sudo dnf upgrade ./syncd-0.7.1-1.x86_64.rpm          # RHEL 8: ./syncd-0.7.1-1.el8.x86_64.rpm
+sudo apt install ./syncd_0.8.0_amd64.deb
+sudo dnf upgrade ./syncd-0.8.0-1.x86_64.rpm          # RHEL 8: ./syncd-0.8.0-1.el8.x86_64.rpm
 # From the package repositories, once they are published:
 sudo apt update && sudo apt install syncd
 sudo dnf upgrade syncd
@@ -2668,7 +2768,7 @@ itself: a failed health check fails the package's configuration step and names t
   package's script does this, whatever the installed release).
 - **Without a working `pg_dump`**, leave the database out of the backup with
   `SYNCD_SKIP_DB_BACKUP=1` in the package manager's environment:
-  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.7.1_amd64.deb`, or the same with `dnf`.
+  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.8.0_amd64.deb`, or the same with `dnf`.
   0.5.0's `syncdctl`, which takes the backup when you upgrade from 0.5.0, honours it only when
   `pg_dump` is not installed at all.
 - **To go back,** install the previous package version (`sudo apt install syncd=<version>`,
@@ -2745,6 +2845,21 @@ restored:
   or restore the engine to match.
 
 See [Security, backups](security.md#backups).
+
+### Rolling back 0.8.0 to 0.7.1
+
+- **The console's database is restored**, since 0.8.0 changed its schema (52 to 58): `syncdctl
+  rollback` does this from the backup taken before the upgrade, and everything done in the
+  console since is lost, governance's records included (see
+  [Rolling back once governance is in use](#rolling-back-once-governance-is-in-use)).
+  `syncdctl rollback --keep-data` is refused, and 0.7.1's console does not start on the newer
+  database, so a package downgrade needs `syncdctl restore` of that backup too.
+- **The engine store** comes back from the same backup, so the store and the database agree.
+  Its format is the same (2), and the configuration did not change: there is nothing to take
+  out of it first.
+- **On Kubernetes**, restore the console's database dump taken before the upgrade and the
+  engine's volume from the same time, then `helm rollback` to chart 0.7.1 (see
+  [On Kubernetes](#on-kubernetes)).
 
 ### Rolling back 0.7.1 to 0.7.0
 
@@ -2890,6 +3005,11 @@ newer release changed neither the store's format nor the console's schema. Other
 backups taken before the upgrade first: the older engine refuses a store format it cannot read.
 See [Backups on Kubernetes](availability-and-sizing.md#backups-on-kubernetes).
 
+From chart 0.8.0 to 0.7.1, the console's schema changed (52 to 58): restore the console's
+database dump taken before the upgrade into an empty database (drop and create it first), and
+the engine's volume from the same time, then `helm rollback` (see
+[Rolling back 0.8.0 to 0.7.1](#rolling-back-080-to-071)).
+
 From chart 0.7.1 to 0.7.0 (the chart from the tag, or chart 0.6.0 with the 0.7.0 images),
 neither changed: `helm rollback` is enough (see
 [Rolling back 0.7.1 to 0.7.0](#rolling-back-071-to-070)).
@@ -2945,7 +3065,7 @@ and `syncd store-format` prints it (`--supported`: the newest format this `syncd
 Stores written by 0.2.1 and older record no format: they are format 1. 0.3.0 started recording
 it. **0.5.0 moved it to format 2**, which keeps a link from each source record to its entity for
 every view that reads it, where format 1 kept one for all views; 0.5.0 and newer migrate a
-format-1 store at their first start, and 0.4.1 and older refuse a format-2 one. 0.5.1 to 0.7.1
+format-1 store at their first start, and 0.4.1 and older refuse a format-2 one. 0.5.1 to 0.8.0
 keep format 2. New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>` and
 0.7.0's grants, are not a format change.
 
