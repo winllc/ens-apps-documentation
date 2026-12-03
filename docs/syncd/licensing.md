@@ -167,7 +167,7 @@ each connector's pack.
 | Password Sync | | Capture agents, self-service, password delivery, initial passwords, password key and agent CA rotation |
 | High Availability | | Active/passive pairs, with the PostgreSQL, file and Kubernetes Lease backends |
 | Extensibility | [External connectors](connector-sdk.md) (`external`, from 0.7.0) | [Custom functions in WebAssembly](rules.md#custom-functions-in-webassembly) |
-| Governance (`governance`, from 0.7.0) | | [Grants from the governance layer](governance.md) (`grants` on a publication); the console's governance changes: the catalog, assignments, requests and approvals, certifications, policies, roles, lifecycle rules, manual systems, delegation |
+| Governance (`governance`, from 0.7.0) | | [Grants from the governance layer](governance.md) (`grants` on a publication) and the console's governance: the entitlement catalog, access requests and workflows, access reviews, roles, separation-of-duties policies, lifecycle rules and emergency termination, fulfilment and ticket systems, connected products, delegated administration and the IdentityIQ migration tools |
 
 REST targets need no pack of their own: the `rest` connector is in Cloud and SaaS, as a source
 and as a target.
@@ -181,13 +181,16 @@ to it needs the pack, or the locked parts removed.
 
 ### The Governance pack
 
-New in 0.7.0, a seventh pack, id `governance`. It covers two things:
+New in 0.7.0, a seventh pack, id `governance`. The ENS licensing portal issues it with
+enterprise licenses, evaluations and pilots, as it does syncd's other packs. It covers the entitlement
+catalog, access requests and workflows, access reviews, roles, separation-of-duties policies,
+lifecycle rules and emergency termination, fulfilment and ticket systems, connected products,
+delegated administration and the IdentityIQ migration tools, in two places:
 
 - **On the engine,** `grants` on a publication. A configuration with a `grants` section is locked
   without the pack like any other feature (above), and an engine refuses every grant for a
   publication without `grants`, so the console cannot deliver access to it either.
-- **In the console,** governance changes (the catalog, assignments, certifications, requests,
-  policies, roles, lifecycle rules, manual systems, connected products, delegation): the console
+- **In the console,** governance changes (all of the above): without the pack the console
   refuses them, with `409` and a message naming the pack (`not done: this needs the Governance
   pack, which the license does not include`), and likewise once the license blocks changes (its
   grace period over). **Reads are never refused**: what governance recorded stays visible, its

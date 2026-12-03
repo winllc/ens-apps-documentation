@@ -26,6 +26,13 @@ moves `url` to 2.5.9 (RUSTSEC-2026-0592) and `wasmi` to 2.0.3 ([Supply chain](#s
 review of the governance code before the release found defects, among them scoped
 administrators acting outside their scope, one person proposing and approving a role version, and
 a password reset accepting a silent single sign-on; 0.7.0 ships with them fixed, each with a test.
+0.7.1 changes no security control. 0.8.0 brings the fixes of a second review of governance
+(about 130 defects; its notes are 0.7.2's): among them, the person who submits a request on
+someone's behalf can no longer approve it, a scope is its people and its systems together, a
+replayed portal or RSA event is refused under any event id, stored credentials never follow a
+changed address, removing an engine no longer erases governance's records without saying so,
+and an emergency termination ends the person's console sessions (see
+[Authorization](#authorization)). This page has not otherwise been read through again for 0.8.0.
 
 The source repository's `SECURITY.md` says how to report a vulnerability (GitHub's private
 vulnerability reporting) and that fixes go to the latest minor version only; its
@@ -274,13 +281,20 @@ list of systems. Every governance route then filters by the caller's scopes in t
 a person, an account, an entitlement, a system or a request outside them answers `404`, as for
 one that does not exist, and what has no scope of its own answers `403`: campaigns (reading them
 included), changes to roles, policies, workflows and lifecycle rules, governance reports and the
-risk settings. Workgroups, scopes and the identity source are changed only at scope `all`.
+risk settings. Workgroups, scopes and the identity source are changed only at scope `all`, and
+from 0.8.0 so are the portals whose reports of group changes are taken for whoever they name.
+From 0.8.0 a scope is its people and its systems together: what is about a person and a system
+needs both in one and the same scope, so two scopes do not combine into one scope's people in
+the other's systems, and a person named by login outside the scope is answered as a login
+nobody has.
 
 Four eyes in governance: a role version is approved by someone other than the person who
-proposed it; the requester and the beneficiary of a request are never chosen to approve it, and
-claiming a workgroup's approval of it is refused to them (`403`); forwarding never gives a
-delegate a task about their own access; a reviewer is never the subject of a certification item;
-and the person in violation of a policy does not approve their own exception. An administrator's
+proposed it (and, from 0.8.0, other than a reviewer whose decision narrowed it); the requester,
+the beneficiary and, from 0.8.0, the administrator who submitted a request on someone's behalf
+are never chosen to approve it, and are refused (`403`) whenever they decide, claim or hand on
+its approval, also after a hand-over was given back; forwarding never gives a delegate a task
+about their own access; nobody decides a certification item about their own access, whatever
+task holds it; and the person in violation of a policy does not approve their own exception. An administrator's
 override of an approval is allowed and audited (`governance.request.overridden`). See
 [Governance](governance.md#delegated-administration).
 
@@ -291,7 +305,14 @@ to the engines' `ApplyGrants`, the ingest endpoints, the participant role, deleg
 outbound products) and the abuse cases with the code that controls each: self-approval, a
 hostile inventory causing mass revocation (an inventory that would mark more than
 `max_gone_percent` of a system's accounts gone is suspect and changes nothing), replayed
-webhooks and a compromised service-desk token.
+webhooks and a compromised service-desk token. 0.8.0 adds to it: a captured portal or RSA
+delivery sent again under a new event id is taken as a repeat; a stored credential of a ticket
+system or a connected product is never sent to a changed address; changing an identity source
+marks nobody gone; a console administrator's forced removal of an engine is audited before it
+erases governance's records for it; and a person terminated in an emergency has their console
+sessions ended and is refused on their own pages, while their sign-in and API tokens are
+revoked where the account lives (at the identity provider or directory, or on **Users** and
+**Integrations** for an account kept in the console).
 
 | Role | Can |
 |---|---|

@@ -18,26 +18,41 @@ It has two parts:
 
 !!! info "Source of truth"
     Everything in this section comes from the `ldap-sync-merge-view` source repository
-    (version 0.7.0, the tag `v0.7.0` at commit `6de2fa1`): the engine and console code, the packaging under `deploy/packaging/`, the
+    (version 0.8.0, the tag `v0.8.0` at commit `5fc0d9f`): the engine and console code, the packaging under `deploy/packaging/`, the
     container images and Helm chart under `deploy/container/` and `deploy/helm/`, and
     the repository's `docs/`. Where the code and a README disagree, these pages follow the
-    code and say so.
+    code and say so. Each page names the release it describes. A few long pages (security,
+    sizing and availability, reports) still name 0.7.0: 0.8.0's changes are noted where they
+    apply, but those pages have not been read through again for 0.8.0.
 
 !!! info "Releases"
-    The latest release is 0.7.0 (26 November 2026). Its bundles and packages, with their SBOMs
-    and `SHA256SUMS`, are on the ENS licensing portal's **Downloads** page and on the GitHub
-    release, and its container images (`0.7.0` and `0.7.0-fips`, amd64 and arm64) are on
-    `ghcr.io`, signed with cosign. **Its Helm chart was not published** (the release run stopped
-    on GitHub's storage quota before the chart): until it is, use chart 0.6.0 with
-    `image.engine.tag` and `image.console.tag` set to `0.7.0` (chart 0.7.0 changes only its
-    version), or the chart from the source repository at the tag `v0.7.0` (`deploy/helm/syncd`);
-    see [Install the chart](install.md#1-install-the-chart). The newest
-    published chart is 0.6.0. 0.6.1's images and chart were not published either (0.6.1 changed
-    only the host installer). 0.6.0 and 0.5.5 are published in full, images and charts included,
-    signed with cosign. 0.5.2 was published as images and a chart only, and nothing was published
-    as 0.5.3. The release files are not yet GPG-signed (no `SHA256SUMS.asc`), so the signed apt and
-    dnf repositories are not published yet: install from the files. See
+    The latest release is 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`). It brings the fixes of a
+    review of the governance layer, whose notes are those of 0.7.2 (never tagged or published:
+    its changes are in 0.8.0), and reworks the governance pages. Which of its files, images and
+    chart its release run published is on its GitHub release and the ENS licensing portal's
+    **Downloads** page; [Getting the release](install.md#getting-the-release) does not record it
+    yet. 0.7.1 (1 December 2026) set governance up against what the engine runs; its bundles,
+    packages, images and chart 0.7.1 are published. 0.7.0's images are published but not its
+    chart: chart 0.7.1, whose templates and values are the same, runs it with the 0.7.0 image
+    tags. 0.6.1's images and chart were not published either (0.6.1 changed only the host
+    installer). 0.6.0 and 0.5.5 are published in full, images and charts included, signed with
+    cosign. 0.5.2 was published as images and a chart only, and nothing was published as 0.5.3.
+    No release so far has been GPG-signed (no `SHA256SUMS.asc`), so the signed apt and dnf
+    repositories are not published yet: install from the files. See
     [Getting the release](install.md#getting-the-release).
+
+!!! tip "New in 0.8.0: governance reviewed and reworked"
+    A review of the governance layer fixed about 130 defects. The most serious: a revocation of
+    access revoked once before is no longer dropped; the leaver rule no longer undoes an
+    emergency termination; nobody approves their own request after a team hand-over; a blocking
+    separation-of-duties policy can no longer be bypassed by splitting the conflict across
+    requests or dates; and removing an engine no longer erases its governance records without
+    saying so. The governance pages were reworked: a section navigation, one set of status
+    words and colours, a setup checklist, a page for each person, an entitlement's workflow and
+    limits in the Catalog, and settings that needed the API. The engine changes in one way: it
+    answers every removal of a grant. See [Governance](governance.md), and read
+    [Upgrading from 0.7.1 to 0.8.0](install.md#upgrading-from-071-to-080) first: the console's
+    schema goes from 52 to 58, and a rollback loses what was done in the console since.
 
 !!! tip "New in 0.7.0: identity governance"
     The console gains a governance layer, made to replace an IdentityIQ deployment: who holds
@@ -202,7 +217,7 @@ flowchart LR
 | Console UI | React 19, TypeScript, Vite, TanStack Router and Query, Tailwind CSS, Monaco editor |
 | Cryptography | rustls with aws-lc-rs; the AWS-LC FIPS module in a FIPS build |
 | JDBC bridge (optional) | Java 17+, run separately, with your databases' JDBC drivers |
-| Delivery | Bundles for x86_64 and aarch64, each also as a FIPS bundle, `.deb` and `.rpm` packages (RHEL 8 and 9+) and, once releases are signed, apt and dnf repositories, the `syncd-capture` agent package for directory servers, CycloneDX SBOMs, and `SHA256SUMS` (GPG-signed once the release key is set); systemd units `syncd` and `syncd-console`. arm64 builds need the release workflow's arm64 runners, on by default. Container images `ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console` (amd64 and arm64, with `-fips` variants; distroless, Trivy-scanned, cosign-signed with SPDX attestations) and the Helm chart `oci://ghcr.io/winllc/charts/syncd`. Published on a release tag: the files to the ENS licensing portal's release bucket, the images and chart to `ghcr.io`. From 0.5.4 the GitHub release carries the same files. The GPG signature and the apt and dnf repositories need the release key, which every release so far (0.5.0 to 0.7.0) was built without. 0.7.0's chart was not published (above) |
+| Delivery | Bundles for x86_64 and aarch64, each also as a FIPS bundle, `.deb` and `.rpm` packages (RHEL 8 and 9+) and, once releases are signed, apt and dnf repositories, the `syncd-capture` agent package for directory servers, CycloneDX SBOMs, and `SHA256SUMS` (GPG-signed once the release key is set); systemd units `syncd` and `syncd-console`. arm64 builds need the release workflow's arm64 runners, on by default. Container images `ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console` (amd64 and arm64, with `-fips` variants; distroless, Trivy-scanned, cosign-signed with SPDX attestations) and the Helm chart `oci://ghcr.io/winllc/charts/syncd`. Published on a release tag: the files to the ENS licensing portal's release bucket, the images and chart to `ghcr.io`. From 0.5.4 the GitHub release carries the same files. The GPG signature and the apt and dnf repositories need the release key, which every release so far (0.5.0 to 0.7.1) was built without. 0.7.0's chart was not published (above) |
 
 ## Roles
 
@@ -233,11 +248,11 @@ exact permissions.
 | [Configuration guide](configuration.md) | Designers, whoever deploys it | The engine's YAML configuration, secrets, and every console environment variable |
 | [Operator guide](operator-guide.md) | Whoever keeps it running | Services, health, logs, the `syncd` and `syncdctl` commands, backups, monitoring, certificates |
 | [Admin guide](admin-guide.md) | Console administrators | Users and roles, local and break-glass sign-in, configuration approval, the pre-publish hook, API tokens, webhooks, environments, Git sync, banners, engines, the audit log |
-| [User guide](user-guide.md) | Designers and operators | Every console screen: engines, the configuration editor, the Computed Attribute Studio, the object explorer |
+| [User guide](user-guide.md) | Designers and operators, everyone who uses My access | Every console screen: engines, the configuration editor, the Computed Attribute Studio, the object explorer, and the self-service pages under My access |
 | [Connectors](connectors.md) | Designers | Each source and target type, what it needs on the other side, and its settings |
 | [Computed attributes and rules](rules.md) | Designers | The rule language, the function library, transforms, lookups, references, computing memberOf from groups, effective dates, rule packages, test cases |
 | [Password synchronisation](password-sync.md) | Designers, security reviewers | Initial passwords, self-service changes, capture on directory servers, password agents, key rotation, delivery |
-| [Governance](governance.md) | Governance administrators, designers | From 0.7.0: grants, the entitlement catalog, certifications, requests, roles, policies, lifecycle, manual systems, reports, delegated administration |
+| [Governance](governance.md) | Governance administrators, designers | From 0.7.0: grants, the entitlement catalog, certifications, requests, roles, policies, lifecycle, manual systems, reports, delegated administration; from 0.8.0 the setup checklist, people's pages, identity source changes and removing an engine |
 | [Service-desk integration](service-desk.md) | Integrators | From 0.7.0: access requests taken by a service-desk tool and handed to syncd |
 | [Migrating from IdentityIQ](migrating-from-iiq.md) | Whoever moves from IdentityIQ | From 0.7.0: the import, its report and a parallel run |
 | [Connector SDK](connector-sdk.md) | Integrators | From 0.7.0: writing a connector for a system syncd has none for |

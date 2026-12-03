@@ -729,11 +729,14 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     New in 0.7.0, on purpose. An administrator holding `governance_admin` on a governance scope
     (`governance_admin@governance:<scope>`) reaches only the people and systems of that scope: on
     every route, a person, account, entitlement, system or request outside it answers 404, as one
-    that does not exist. What has no scope of its own answers 403: campaigns and their definitions
-    (reads included), changes to roles, policies, workflows and lifecycle rules, the governance
-    reports, the risk score's settings, workgroups, scopes, registering systems, imports and
-    connected products. Give the work to an administrator on everything, or the role on
-    everything. See [Scopes](admin-guide.md#scopes).
+    that does not exist. From 0.8.0 the person and the system must be in one and the same scope:
+    an administrator of two scopes gets 404 for one scope's person in the other scope's system.
+    What has no scope of its own answers 403: campaigns and their definitions (reads included),
+    changes to roles, policies, workflows and lifecycle rules, the governance reports, the risk
+    score's settings, workgroups, scopes, registering systems (and listing the engines for it),
+    imports, adding a portal that reports changes, relinking people and connected products. Give
+    the work to an administrator on everything, or the role on everything. See
+    [Scopes](admin-guide.md#scopes).
 
 ??? failure "Publishing is refused: `this version changes password synchronization's settings (a passwords block): publishing it needs manage_passwords on the engine (an admin), with a session`"
     New in 0.7.0. A version whose `passwords` settings differ from the version published before
@@ -745,8 +748,9 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
 ??? failure "A role version cannot be approved: `a version is approved by someone other than its proposer`, or claiming an approval: `you asked for this access or it is for you: another member of the team takes it` (403)"
     New in 0.7.0 (four eyes on roles, and approvals by a workgroup). The person who proposed a
     role's version, or who created the API token that proposed it, cannot approve it: another
-    governance administrator does. A member of a workgroup cannot claim an approval of a request
-    they made or that is for them; another member takes it.
+    governance administrator does; from 0.8.0 nor can a reviewer whose decision narrowed it. A
+    member of a workgroup cannot claim an approval of a request they made, submitted on
+    someone's behalf or that is for them; another member takes it.
 
 ??? warning "A campaign stays **preparing** (state `draft`)"
     New in 0.7.0. Starting a campaign answers at once (202) with the campaign as a `draft`, while
@@ -778,7 +782,31 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
 
 ??? warning "The governance dashboard's counts are a few minutes old"
     New in 0.7.0: they are served from the last measurement, at most about five minutes old, and
-    the page shows its time. They are counted across every scope.
+    the page shows its time. From 0.8.0 a governance administrator on a scope sees the counts of
+    their scope only, and no trends (0.7.0 counted across every scope).
+
+??? failure "Removing an engine is refused (409): governance acts through it or keeps records for it"
+    New in 0.8.0, on purpose. An engine whose people, systems, assignments, grants, requests,
+    reviews, tasks or violations governance holds is not removed; the message names them. End
+    what governance does through it first, or, if its records may go, type the engine's name and
+    choose **Remove anyway** (`?force=true&confirm=<name>`, an administrator of everything, with a
+    session). The records are erased, the removal is audited first, and the grants already at the
+    engine stay there: take them away at the engine (`syncd grants`). See
+    [Removing an engine](governance.md#removing-an-engine).
+
+??? warning "People without an identity source"
+    New in 0.8.0. An identity source pointed at another engine or view, disabled or deleted
+    leaves the people it read marked unsourced, with a task and a notice on the governance
+    Overview: nothing is taken from them, and nothing notices when they leave. Relink them to
+    their new source, or mark those who left gone, under **People without an identity source**
+    on the settings page. A relink to another engine is refused (409): mark them gone instead.
+    See [When an identity source changes](governance.md#when-an-identity-source-changes).
+
+??? warning "A terminated person can still sign in"
+    On purpose: an emergency termination ends the person's console sessions (from 0.8.0) and
+    refuses them on their own pages, but does not revoke their sign-in or API tokens. Disable the
+    account at the identity provider or directory, or, for an account kept in the console, on
+    **Users**, and revoke its tokens. See [Emergency termination](governance.md#emergency-termination).
 
 ??? warning "Time-limited access ended, and its assignment shows ended with a removal queued"
     New in 0.7.0, on purpose: an assignment or role assignment ends in the console at its end

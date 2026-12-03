@@ -12,7 +12,8 @@ configurations. The YAML keys are listed in
 [Configuration](configuration.md#views-views); where the values come from is in
 [Connectors](connectors.md).
 
-It describes syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`). 0.7.0 adds two functions,
+It describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.7.1 and 0.8.0 change nothing in
+the rule language. 0.7.0 adds two functions,
 `granted()` and `grants()`, which read the access the console's governance layer granted (see
 [Governance](#governance)), and moves the custom-function runtime to `wasmi` 2.0.3; the
 example module's bytes, and so its pin, are 0.6.1's. Nothing else in the rule language
@@ -1193,7 +1194,7 @@ views:
 - **Pinned.** `wasm` needs `sha256`; a module whose bytes differ is refused when the
   configuration is read (`syncd validate`, `syncd run`, the console's check and publish). The
   example module's bytes follow syncd's version, so its pin changes with releases: the one above
-  is 0.6.1's and 0.7.0's (0.5.5 and 0.6.0 pinned `732b8651…`), and a package file of your own that pins the
+  is 0.6.1's, 0.7.0's and 0.8.0's (0.5.5, 0.6.0 and 0.7.1 pinned `732b8651…`), and a package file of your own that pins the
   example module needs the value of the release it was built with.
   `from` is relative to the package file (to the configuration for an inline package).
   Without `from`, the console fills the module in from its module store by its hash (see

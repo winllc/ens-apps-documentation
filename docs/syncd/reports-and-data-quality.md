@@ -255,7 +255,7 @@ items and PDF above 20,000.
 | Service accounts (`service_accounts`) | service account, with its owner | System, Account, State, Owner, Owner name, Owner status, Entitlements, Last seen |
 | Certification status (`certification_status`) | campaign (reviewer `(all)`), and campaign and reviewer | Campaign, State, Started, Due, Reviewer, Items, Kept, Revoked, Flagged, Undecided, Decided % |
 | Violations and exceptions (`violations_and_exceptions`) | policy violation, with its latest exception | Policy, Severity, Login, Name, State, First detected, Last detected, Resolved, Exception by, Exception reason, Exception expires |
-| Request history (`request_history`) | approval of a request item (or the item, before any approval) | Request, Created, Requester, Beneficiary, Action, Entitlement, Item state, Step, Approver, Approval, Decided by, Decided at, Comment |
+| Request history (`request_history`) | approval of a request item (or the item, before any approval) | Request, Created, Requester, Beneficiary, Action, Entitlement, Item state, Step, Approver, Approval, Decided by, Decided at, Comment. From 0.8.0 requests for roles are listed too, with `role <name>` as the Entitlement (0.7.0 left them out) |
 | Provisioning history (`provisioning_history`) | grant sent to an engine | Instructed, Login, Engine, Publication, Kind, Target, Value, Effect, Origin, State, Applied, Failed, Detail |
 
 - **Origin** is what explains a holding: the assignment's origin (`manual`, `request`,

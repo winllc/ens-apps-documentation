@@ -836,6 +836,13 @@ sudo syncdctl rollback
   back, so a rollback whose restore fails can be run again. The automatic rollback of a failed
   upgrade removes the failed release's store first, and needs no more room than the backup took.
 
+**From 0.8.0 to 0.7.1**, the console's schema changed (52 to 58, migrations 53 to 58, from the
+governance review), so the rollback restores the console's database from the backup taken
+before the upgrade, and with it the governance records as they were then; `--keep-data` is
+refused. The store's format (2) and the configuration did not change, and the store comes
+back from the same backup. See
+[Rolling back 0.8.0 to 0.7.1](install.md#rolling-back-080-to-071).
+
 **From 0.7.0 to 0.6.1**, the console's schema changed (33 to 52, migrations 34 to 52: the
 governance tables, and those of the integration API, roles, delegation, the IdentityIQ import and
 connected products), so the rollback restores the console's database from the backup taken

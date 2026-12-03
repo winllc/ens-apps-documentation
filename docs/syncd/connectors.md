@@ -12,7 +12,9 @@ PostgreSQL, MySQL, SQL Server, Oracle and Db2 tables are targets too: see
 templates: see [REST services as targets](#rest-services-as-targets). For anything else, a
 connector can be written with the [connector SDK](connector-sdk.md) (since 0.7.0).
 
-This page describes syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`). Besides those targets,
+This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.7.1 and 0.8.0 change no
+connector (0.8.0's engine only answers every removal of a grant, see
+[Governance](governance.md#what-the-engine-does-with-a-grant)). Besides those targets,
 0.7.0 has the LDAP, Active Directory, SCIM, Entra ID, table, REST and SDK targets take the
 access the console's governance layer grants (`grants` on a publication; see
 [Governance](governance.md)), and list their accounts and groups for the console's
