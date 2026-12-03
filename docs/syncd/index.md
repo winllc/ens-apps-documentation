@@ -28,10 +28,9 @@ It has two parts:
 !!! info "Releases"
     The latest release is 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`). It brings the fixes of a
     review of the governance layer, whose notes are those of 0.7.2 (never tagged or published:
-    its changes are in 0.8.0), and reworks the governance pages. Which of its files, images and
-    chart its release run published is on its GitHub release and the ENS licensing portal's
-    **Downloads** page; [Getting the release](install.md#getting-the-release) does not record it
-    yet. 0.7.1 (1 December 2026) set governance up against what the engine runs; its bundles,
+    its changes are in 0.8.0), and reworks the governance pages. It was published on 3 December
+    2026: its bundles, packages, SBOMs, images and chart 0.8.0, the images and chart signed with
+    cosign (see [Getting the release](install.md#getting-the-release)). 0.7.1 (1 December 2026) set governance up against what the engine runs; its bundles,
     packages, images and chart 0.7.1 are published. 0.7.0's images are published but not its
     chart: chart 0.7.1, whose templates and values are the same, runs it with the 0.7.0 image
     tags. 0.6.1's images and chart were not published either (0.6.1 changed only the host

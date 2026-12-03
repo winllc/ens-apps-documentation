@@ -93,14 +93,14 @@ the `.rpm` files and publishes the apt and dnf repositories.
     layer and reworks the governance pages; the console's database goes from schema 52 to 58
     (see [Upgrading from 0.7.1 to 0.8.0](#upgrading-from-071-to-080)). Its notes,
     `docs/releases/0.8.0.md`, go with those of **0.7.2** (`docs/releases/0.7.2.md`), which was
-    never tagged or published: its changes are in 0.8.0. This page was brought up to 0.8.0
-    before its release run, and does not yet say which of its files, images and chart were
-    published, or whether it was signed: see its GitHub release and the **Downloads** page.
+    never tagged or published: its changes are in 0.8.0. It was tagged on 3 December 2026 and
+    published from `main`'s builds of the commit, without building again. Like the releases
+    before it, it is not GPG-signed (see below); its images and chart are signed with cosign.
     The source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.8.0.
 
-!!! warning "0.5.0 to 0.7.1: unsigned, and no package repositories yet"
-    0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0 and 0.7.1 are tagged (14, 15, 18, 19, 20, 20
-    and 26 November, and 1 December 2026), and their files are on the portal's **Downloads** page and on the source
+!!! warning "0.5.0 to 0.8.0: unsigned, and no package repositories yet"
+    0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1 and 0.8.0 are tagged (14, 15, 18, 19,
+    20, 20 and 26 November, and 1 and 3 December 2026), and their files are on the portal's **Downloads** page and on the source
     repository's GitHub releases. They were built without the release signing key: there is no
     `SHA256SUMS.asc`, the `.rpm` files are not signed, and the apt and dnf repositories were not
     published (`https://winllc.github.io/ldap-sync-merge-view` has none). Install and upgrade
@@ -108,7 +108,18 @@ the `.rpm` files and publishes the apt and dnf repositories.
     [Verifying a release](#verifying-a-release)), which shows that a file is complete, not who
     built it. From 0.5.5 the release job refuses to publish without the signing key unless the
     maintainers set the repository variable `ALLOW_UNSIGNED_RELEASE`; they did, for 0.5.5, 0.6.0,
-    0.6.1, 0.7.0 and 0.7.1.
+    0.6.1, 0.7.0, 0.7.1 and 0.8.0.
+
+    - **0.8.0** (3 December, tag `v0.8.0`, commit `5fc0d9f`) brings the fixes of the governance
+      review and reworks the governance pages; the console's database goes from schema 52 to 58.
+      Its bundles (standard and FIPS, x86_64 and aarch64), packages (the RHEL 8 `.rpm`
+      included), the `syncd-capture` packages, the CycloneDX SBOMs, `SHA256SUMS` and
+      `TESTED-0.8.0.md` are published, with its notes on the GitHub release. Its container
+      images, `0.8.0` and `0.8.0-fips` for amd64 and arm64, and its Helm chart, 0.8.0, are on
+      ghcr.io, signed with cosign, the images with their SPDX SBOM attestations per platform.
+      **The images' SPDX SBOM files were not attached to the GitHub release**: the job that
+      attaches them was skipped when the release reused `main`'s build. The same SBOMs are
+      attached to each image as signed attestations (`cosign download attestation`).
 
     - **0.7.1** (1 December, tag `v0.7.1`, commit `89aed0e`) sets governance up against what the
       engine runs, and changes nothing in the engine, its configuration or the console's
@@ -144,8 +155,8 @@ the `.rpm` files and publishes the apt and dnf repositories.
     - **0.5.0 and 0.5.1.** Their GitHub releases, marked pre-release, were made by hand; 0.5.1's
       holds only the images' SPDX SBOMs, not the bundles or the packages.
 
-    The 0.7.1, 0.6.0, 0.5.5, 0.5.4, 0.5.2 and 0.5.1 images and charts, and the 0.7.0 images, are
-    on ghcr.io, signed with cosign.
+    The 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4, 0.5.2 and 0.5.1 images and charts, and the 0.7.0
+    images, are on ghcr.io, signed with cosign.
 
 | File | For |
 |---|---|
