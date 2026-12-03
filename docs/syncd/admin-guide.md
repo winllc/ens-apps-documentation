@@ -10,7 +10,7 @@ Installing, upgrading and backing up are in the [Install guide](install.md) and 
 [Operator guide](operator-guide.md); the screens designers and operators use every day are in the
 [User guide](user-guide.md).
 
-This page describes syncd 0.7.1 (tag `v0.7.1`, commit `89aed0e`). The biggest change for
+This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`). The biggest change for
 administrators since 0.4.1: roles are held as **assignments** that can be limited to an environment or an engine,
 and role maps add up (see [Roles](#roles)); sign-in gains a policy of its own
 ([Sign-in policy](#sign-in-policy)) and the product a [license](#the-license). 0.5.0 also brought a
@@ -45,6 +45,27 @@ would keep them, and **Add a system** picks the publication and reports its `gra
 [Governance permissions](#governance-permissions). Nothing else changes for administrators:
 roles, scopes, token scopes, settings and the console's database schema (52) are 0.7.0's.
 
+0.8.0 brings the fixes of a review of governance (its notes are 0.7.2's, a version never
+released on its own) and reworks the governance pages. For administrators:
+
+- **The header** names your roles in words in an account menu under your name ("Governance
+  administrator for scope sales"), with **Sign out**; on a phone the navigation folds into a
+  **Menu** button. **Governance** and **My access** have a navigation of their own (see
+  [The navigation](#the-navigation)). A governance administrator on a scope now has
+  **Governance** in the navigation, and **My access** is offered to accounts that are people
+  of the identity source.
+- **Removing an engine** that governance has records for is refused unless forced, with the
+  engine's name typed out ([Removing an engine](#removing-an-engine)).
+- **Governance**: new routes and the answers that changed are in
+  [Governance permissions](#governance-permissions); a `governance:request` token must name
+  its ticket ([API tokens](#api-tokens)); a governance administrator on two scopes needs the
+  person and the system in the same scope ([Scopes](#scopes)). Emergency termination ends the
+  person's console sessions but does not revoke their sign-in or API tokens: do that where
+  the account lives (see [Governance](governance.md#emergency-termination)).
+- **The console's database** goes from schema 52 to 58 (see
+  [Upgrading from 0.7.1 to 0.8.0](install.md#upgrading-from-071-to-080)). Roles, the console
+  settings and the token scopes do not change.
+
 ## Becoming an administrator
 
 The console keeps its own accounts in its PostgreSQL database. A **console administrator** is an
@@ -74,27 +95,41 @@ in the audit trail as `bootstrap.password_file_removed`). Unlike a one-time pass
 administrator issues, the initial password does not expire after 7 days. Creating the account is recorded as
 `user.bootstrap`, with whether the password was generated, supplied or the development default.
 
-You can tell your roles from the header, which shows your name and your role (for example
-`Administrator · admin`, or `operator on prod` for a role limited to an environment), or how many
-roles you hold (`2 roles`, with the list on hover). The navigation depends on the roles:
+### The navigation
+
+You can tell your roles from the header. From 0.8.0 it shows your name, which opens an
+account menu with your user name, your roles in words ("Administrator", "Operator on prod",
+"Designer on engine hr-1", "Governance administrator for scope sales", or "2 roles: ..." with
+the list) and **Sign out**. `participant` is left out beside another role. On a narrow window
+the navigation folds into a **Menu** button; the account menu stays. (0.7.1 showed the role ids
+beside the name, such as `operator on prod`, or `2 roles` with the list on hover.) The
+navigation depends on the roles:
 
 | Role | Navigation |
 |---|---|
-| admin on everything | **Engines**, **Governance**, **My access**, **Users**, **Audit log**, **Reports**, **Integrations**, **License** |
+| admin on everything | **Engines**, **Governance**, **My access** (see below), **Users**, **Audit log**, **Reports**, **Integrations**, **License** |
 | admin of an environment or an engine | **Engines**, **Audit log**, **Reports**, **Integrations** |
 | auditor on everything | **Engines**, **Governance** (read-only), **My access**, **Audit log**, **Reports**, **Integrations** (read-only) |
 | auditor of an environment or an engine | **Engines**, **Audit log**, **Reports**, **Integrations** (read-only) |
 | operator | **Engines**, **Reports**; **My access** on everything |
 | designer, viewer | **Engines**; **My access** on everything |
 | governance_admin on everything (new in 0.7.0) | **Governance**, **My access**, **Reports** |
+| governance_admin on a governance scope | **Governance** (from 0.8.0) |
 | participant (new in 0.7.0) | **My access** |
 
 An account holding several roles gets every entry any of them gives. From 0.7.0 **Engines** is
 shown only to roles that see engines; an account that sees none starts on **Governance** (with a
-governance role on everything) or **My access**. **My access** and **Governance** come with
-roles on everything: an account whose roles are all limited to an environment, an engine or a
-governance scope does not have them in its navigation. A `governance_admin` limited to a
-governance scope opens `/governance` directly; give it `participant` too for **My access**.
+governance role) or **My access**. **My access** and **Governance** come with roles on
+everything, except that from 0.8.0 a `governance_admin` limited to a governance scope has
+**Governance** too (0.7.1 locked such an administrator out of the governance pages); give it
+`participant` as well for **My access**. From 0.8.0 **My access** is offered to an account that
+is a person of the governance identity source (its login matches one), or that has nothing
+else; an administrator or auditor who is not one does not get it, and its pages say so when
+opened.
+
+**Governance** and **My access** have a navigation of their own beside the page, grouped by
+task, which lists only the pages the account may use (see
+[Governance](governance.md#getting-around)).
 
 ## Roles
 
@@ -147,11 +182,16 @@ Each assignment has a scope, written after the role in role maps and settings:
   and follow [`rename-engine`](#syncd-console-admin-rename-engine).
 - **A governance scope** (new in 0.7.0) limits a `governance_admin` to the people its filter
   selects and the systems it names. On every route, a person, account, entitlement, system or
-  request outside it answers `404`, as one that does not exist. What has no scope of its own
-  answers `403` (`<what> needs a governance role on everything, not on a scope`): campaigns and
-  their definitions, reads included; changes to roles, policies, workflows and lifecycle rules;
-  the governance reports; the risk score's settings; workgroups and scopes; registering systems,
-  imports and connected products. The governance dashboard's counts are across every scope. Such
+  request outside it answers `404`, as one that does not exist. From 0.8.0 a scope is its people
+  and its systems together: what is about a person and a system (an assignment, a holding, a
+  request's item, a role given) needs both in one and the same scope, so an administrator of
+  two scopes does not reach one scope's people in the other's systems. What has no scope of its
+  own answers `403` (`<what> needs a governance role on everything, not on a scope`): campaigns
+  and their definitions, reads included; changes to roles, policies, workflows and lifecycle
+  rules; the governance reports; the risk score's settings; workgroups and scopes; registering
+  systems (and the list of engines to register one for), imports, adding a portal that reports
+  changes (from 0.8.0), relinking people without a source, and connected products. From 0.8.0
+  the governance dashboard counts the administrator's scopes only (before, every scope). Such
   an assignment reaches no engine.
 - **Who counts as an administrator.** Only accounts with `admin` on everything manage accounts and
   settings, count for "the last admin cannot be demoted, limited to a scope or disabled" and for
@@ -212,7 +252,7 @@ environment) the role's assignment reaches; rows marked *everything* need the ro
 | Create, change, disable, unlock and reset accounts (*everything*) | ✓ | | | | |
 | Local sign-in, configuration approval, banners (*everything*) | ✓ | | | | |
 | The **License** page: install, replace, remove the license, export usage (*everything*) | ✓ | | | | |
-| Register and remove engines; move an engine to another environment (API) (*everything*) | ✓ | | | | |
+| Register and remove engines; move an engine to another environment (API) (*everything*). From 0.8.0 removing one that governance has records for needs `force`, with a session ([Removing an engine](#removing-an-engine)) | ✓ | | | | |
 | Download the console's support bundle (**Users** page, API) (*everything*) | ✓ | | | | |
 | The engine's **Password agents** page: add, bind and revoke capture agents (new in 0.7.0; with a session) | ✓ | | | | |
 | Reveal sensitive attributes | Roles listed in `CONSOLE_REVEAL_ROLES` (default: `admin` only), on the engines their assignment reaches; see below | | | | |
@@ -263,15 +303,33 @@ New in 0.7.0. Governance has permissions of its own; an admin on everything has 
 | Schedule governance reports on **Reports** (their own; an admin anyone's) | ✓ | ✓ | ✓ | | |
 | Read what an engine offers governance, its views, attributes and publications, for the settings and **Add a system** (`GET /api/v1/governance/engines/{id}/schema`; `govern`, scope `governance:write`; new in 0.7.1) | ✓ | ✓ | | | |
 | **Check and preview** the identity source on **Governance settings** (`POST /api/v1/governance/settings/check`, as changing the settings; new in 0.7.1) | ✓ | | | | |
+| Read the identity source's status and the violations' counts (`GET /api/v1/governance/settings/status`, `GET /api/v1/governance/violations/summary`; `view_governance`, scope `governance:read`; new in 0.8.0) | ✓ | ✓ | ✓ | | |
+| List the registered engines, by id and name, to register a system for (`GET /api/v1/governance/engines`; `govern`, scope `governance:write`; new in 0.8.0) | ✓ | ✓ | | | |
+| See the people no identity source reads any more (`GET /api/v1/governance/unsourced`; new in 0.8.0) | ✓ | ✓ | ✓ | | |
+| Relink them to a source, previewed first (`POST /api/v1/governance/identity-sources/{isid}/relink-preview`, `.../relink`; `govern`; new in 0.8.0) | ✓ | ✓ | | | |
+| Mark one of them gone (`POST /api/v1/governance/identities/{gid}/mark-gone`; `govern`; new in 0.8.0) | ✓ | ✓ | | | |
+| Remove an engine governance has records for, erasing them (`DELETE /api/v1/engines/{id}?force=true&confirm=<name>`; with a session; new in 0.8.0; see [Removing an engine](#removing-an-engine)) | ✓ | | | | |
 
 The table holds for roles on everything. `participate` and `view_governance` come with roles on
 everything only; `govern` and `reset_passwords` also with `governance_admin` on a governance
 scope, within it (see [Scopes](#scopes)), except reading an engine's views and publications,
 which a `governance_admin` limited to a governance scope is refused (`403`): engines and their
-configurations are in no governance scope. A role version is approved by someone other than the
-person who proposed it, or who created the token that did (`a version is approved by someone
-other than its proposer`), and nobody approves or claims a request they made or that is for
-them. How governance works is in [Governance](governance.md).
+configurations are in no governance scope. The same goes, from 0.8.0, for listing the engines,
+for the people without a source and their relink, and for adding a portal that reports group
+changes (`POST /api/v1/governance/ingest-sources`), whose reports are taken for whoever they
+name. A role version is approved by someone other than the person who proposed it, or who
+created the token that did (`a version is approved by someone other than its proposer`), and,
+from 0.8.0, other than a reviewer whose decision narrowed it. Nobody approves or claims a
+request they made, submitted on someone's behalf (from 0.8.0) or that is for them, nobody
+reinstates themself, and a person who is terminated is refused on their own pages (`403`).
+
+From 0.8.0 some governance answers changed: ending an emergency termination's own assignment,
+marking an administrators' task done that is settled elsewhere, deleting or un-defaulting the
+default workflow, and deleting a workgroup with approvals waiting and no fallback approver
+are refused (`409`); a proposed role version that changes nothing is refused (`409`); role
+mining by an attribute nobody has is `400`. They are listed in the
+[API reference](api-reference.md#governance). How governance works is in
+[Governance](governance.md).
 
 ### Revealing sensitive attributes
 
@@ -764,6 +822,25 @@ The **Remove engine** button (a bin icon) at the end of the buttons on an engine
 configuration versions** in the console database; the engine itself keeps running with the
 configuration it has. Recorded as `engine.remove`.
 
+From 0.8.0 an engine that [governance](governance.md#removing-an-engine) acts through or keeps
+records for (its people, systems, assignments and grants, requests, approvals, reviews, tasks
+or violations) is not removed: `DELETE /api/v1/engines/{id}` answers `409`, naming what is in the
+way, and the dialog says so. To remove it all the same:
+
+1. In the same dialog, type the engine's name under **Type <name> to confirm**.
+2. **Remove anyway** (`DELETE /api/v1/engines/{id}?force=true&confirm=<name>`). It is for an
+   administrator of everything, signed in with a session (a token is refused, `403`); a
+   missing or wrong name is `400`.
+
+A forced removal erases the governance records kept for the engine with it: its people,
+systems, entitlements, assignments and grants, the requests and review items about them (a
+signed-off campaign's included), and the open tasks about them; accounts of other systems
+linked to its people are unlinked. One audit event, `engine.remove` with `forced: true` and how
+many of each were erased, is written before anything is erased, and the answer (`200`) gives
+the same counts. **The grants already at the engine stay there**: the console can no longer
+tell it to remove them. End the assignments first, or remove the grants at the engine
+(`syncd grants`; see the [Operator guide](operator-guide.md#commands)).
+
 !!! warning
     Removing an engine deletes its version history from the console. Export the versions you want
     to keep first (**Export** on each version), or back up the console database.
@@ -809,7 +886,7 @@ stops the token at once. From 0.5.5 a reset of its creator's password revokes it
 | `governance:read` | governance administrator, auditor or admin | New in 0.7.0: governance's identities, systems, entitlements, assignments and their states |
 | `governance:write` | governance administrator or admin | New in 0.7.0: register systems and entitlements, grant and end assignments |
 | `governance:delegate` | governance administrator or admin | New in 0.7.0: ask for access on a person's behalf (`on_behalf_of`) and look entitlements up, for the Directory Services Portal |
-| `governance:request` | governance administrator or admin | New in 0.7.0: a service-desk tool lists what can be requested, asks for access on a person's behalf with a ticket reference, and reads back its own requests |
+| `governance:request` | governance administrator or admin | New in 0.7.0: a service-desk tool lists what can be requested, asks for access on a person's behalf with a ticket reference, and reads back its own requests. From 0.8.0 the ticket is required (`400` without one), and only a `governance:delegate` token may say a request came from the portal (`source: "dsp"`) |
 | `admin` | admin | Everything above |
 
 A token never does more than its creator **now**, within its limit:
@@ -1177,7 +1254,7 @@ The Splunk and syslog TLS connections trust the public roots. A SIEM can also pu
 | `settings.local_sign_in`, `settings.config_approval`, `settings.banners`, `settings.message_of_the_day` | Console settings, before and after |
 | `access.denied` | From 0.5.1: a request the access rules refused a signed-in account (`403`), with the method, path and reason; at most once a minute per session |
 | `license.upload`, `license.replace`, `license.remove`, `license.state`, `license.usage-export` | The license installed, replaced or removed, its state changing (actor `system`), and usage exports. See [Licensing](licensing.md) |
-| `engine.register`, `engine.update`, `engine.re-registered`, `engine.renamed`, `engine.remove` | Engines added, registered again with new credentials or moved to another environment, registered again over a client key the master key no longer opens, renamed, and removed (`system` when the installer, `syncdctl renew-certs`, `syncd-console admin` or the Helm Job does it) |
+| `engine.register`, `engine.update`, `engine.re-registered`, `engine.renamed`, `engine.remove` | Engines added, registered again with new credentials or moved to another environment, registered again over a client key the master key no longer opens, renamed, and removed (`system` when the installer, `syncdctl renew-certs`, `syncd-console admin` or the Helm Job does it). From 0.8.0 a forced removal is `engine.remove` with `forced: true` and the governance records it erased, counted |
 | `engine.run`, `engine.approve_deletions`, `engine.check_drift`, `engine.check_unmanaged`, `engine.adopt_entry`, `engine.dead_letters.retry`, `engine.dead_letters.discard`, `group.reviewed` | Operator commands, with the request and the engine's answer or error. **Approve and apply** on held changes is an `engine.approve_deletions` with the publication's scope |
 | `correlation.join`, `correlation.unjoin`, `correlation.accepted` | Records joined or unjoined by hand, and suggestions accepted |
 | `config.save`, `config.import`, `config.import_file`, `config.export` | Versions saved, imported or exported |
@@ -1198,7 +1275,7 @@ The Splunk and syslog TLS connections trust the public roots. A SIEM can also pu
 | `support.bundle-exported` | The console's support bundle downloaded |
 | `audit.format-upgraded`, `audit.verified`, `audit.pruned`, `audit.delivery-failed`, `audit.delivery-recovered` | The trail itself: the switch to `ens-audit/1`, a broken chain found by **Verify chain**, retention, outputs failing and recovering |
 | `password.reset`, `account.unlocked`, `password.reset_link.created` | New in 0.7.0: resets and unlocks from **My password** and reset links, and the links sent, with how the person proved who they are |
-| `governance.*` | New in 0.7.0: everything governance decides and does (assignments, requests and approvals, reviews, policies, roles, lifecycle, deliveries to the engines such as `governance.delivery.redelivered`, reports exported); the full list is in [Governance](governance.md#audit) |
+| `governance.*` | New in 0.7.0: everything governance decides and does (assignments, requests and approvals, reviews, policies, roles, lifecycle, deliveries to the engines such as `governance.delivery.redelivered`, reports exported); from 0.8.0 also identity sources' people marked, relinked and marked gone, exclusions and skips of roles, escalations and hand-overs of approvals; the full list is in [Governance](governance.md#audit) |
 
 Some changes and their records are written in one transaction, so if the audit trail cannot be
 written the change is refused ("the audit log cannot be written, so this was not done"): account
@@ -1385,7 +1462,8 @@ syncd-console governance redeliver --engine NAME
   a transaction it rolls back; `--strict` exits non-zero when anything needs a person's work. See
   [Migrating from IdentityIQ](migrating-from-iiq.md).
 - `redeliver` queues every grant the console holds for an engine again, each standing one as an
-  upsert and each ended one as a remove, for a running console to deliver (`queued for <name>: N
+  upsert and each ended one as a remove (from 0.8.0 a revocation the engine has already carried
+  out is sent as a remove, so it is not carried out twice), for a running console to deliver (`queued for <name>: N
   grants standing, N ended; a running console delivers them`; audited as
   `governance.delivery.redelivered`). From 0.7.0 the console does this by itself when an engine
   reports a new store generation (a restore with `syncd restore`, an HA takeover), so the command

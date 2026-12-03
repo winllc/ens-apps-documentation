@@ -8,19 +8,20 @@ technology, or with users, and no accessibility auditor has reviewed them. syncd
 claim conformance: the report lists several criteria as only partially supported (see
 [Known limits](#known-limits)).
 
-This page describes syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`). The self-audit and the draft
+This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`). The self-audit and the draft
 report in the source still describe 0.5.0's console, with a section added in 0.7.0 for the
-governance pages; what 0.5.1, 0.5.5, 0.6.0 and 0.7.0 change for accessibility is noted below.
-0.5.2, 0.5.4 and 0.6.1 change nothing for accessibility. 0.7.0 adds the
+governance pages; what 0.5.1, 0.5.5, 0.6.0, 0.7.0, 0.7.1 and 0.8.0 change for accessibility is
+noted below. 0.5.2, 0.5.4 and 0.6.1 change nothing for accessibility. 0.7.0 adds the
 [governance pages](#the-governance-pages), which the automated checks scan on every route in
-both themes; **the screen-reader pass of the reviewer's and the requester's pages, which the
-plan asks for, has not been done**.
+both themes; 0.8.0 reworks them, with labels, focus and status words in common (see
+[What 0.8.0 changes](#what-080-changes)). **The screen-reader pass of the reviewer's and the
+requester's pages, which the plan asks for, has not been done**.
 
 ## How it is checked
 
 | Check | Status |
 |---|---|
-| Automated accessibility scan | **axe-core 4.14** through Playwright, with the rule tags `wcag2a`, `wcag2aa`, `wcag21a` and `wcag21aa`, in Chromium, on every route of the UI and every dialog, each in the light and the dark theme: 104 checks (64 page states, 40 dialog states), 208 scans (`console/web/e2e/a11y.spec.ts`, and `x509.spec.ts` for the sign-in page with certificate sign-in). The build fails on a violation axe rates serious or critical, and a test fails for a route that no check visits. The run at 0.5.0 reports no violation of any impact. 0.5.1 adds a check of the dialog that now confirms a password reset before the one-time password is shown; the counts above are 0.5.0's. 0.7.0 adds the governance pages: 33 page states, each in both themes, and three of their dialogs (see [The governance pages](#the-governance-pages)) |
+| Automated accessibility scan | **axe-core 4.14** through Playwright, with the rule tags `wcag2a`, `wcag2aa`, `wcag21a` and `wcag21aa`, in Chromium, on every route of the UI and every dialog, each in the light and the dark theme: 104 checks (64 page states, 40 dialog states), 208 scans (`console/web/e2e/a11y.spec.ts`, and `x509.spec.ts` for the sign-in page with certificate sign-in). The build fails on a violation axe rates serious or critical, and a test fails for a route that no check visits. The run at 0.5.0 reports no violation of any impact. 0.5.1 adds a check of the dialog that now confirms a password reset before the one-time password is shown; the counts above are 0.5.0's. 0.7.0 adds the governance pages: 33 page states, each in both themes, and three of their dialogs (see [The governance pages](#the-governance-pages)); 0.7.1 and 0.8.0 add states of the settings page, the **Add a system** dialog and a person's page. The run at 0.8.0 is 25 tests |
 | Exclusions from the scan | The insides of the Monaco code editors and React Flow's own canvas, controls and attribution, which the libraries generate. Their names, keyboard behaviour and the alternatives around them are tested instead; colour contrast inside them is **not** verified |
 | Keyboard and behaviour tests | In the same suite: the skip link, page titles and the announcement of a navigation, status regions, every dialog (its name, focus moved in and kept in, **Escape**, focus given back), the notice before sign-in, adding and removing a role assignment, unlocking an account, the Promote dialog, leaving the code editors, the data flow designer without a pointer, focus order against visual order on eight pages, reflow at 320 and 640 CSS pixels on seventeen pages and two dialogs, and text spacing on five pages |
 | Contrast | Calculated for the palette steps the UI uses for text, field borders and the focus ring: body text 17:1 (light) and 16:1 (dark), secondary text 4.8:1 and 6.7:1, field borders 4.8:1 and 6.7:1, the focus ring 5.3:1 and 6.7:1 |
@@ -152,10 +153,46 @@ are built from the same components as the rest of the console and fall under the
 
 | Check | Status |
 |---|---|
-| Automated scan | Every one of these routes, in the light and the dark theme (33 page states, `console/web/e2e/a11y.spec.ts`); the route-list test fails for a new route no check visits. Three of their dialogs are scanned: a new workgroup, a new governance scope, connecting a product |
-| Dialogs not scanned | Deciding a review item, delegating items, approving or rejecting a request, asking for access with a reason, creating a campaign, editing a policy or a role, an exception, an emergency termination. They use the dialog component the other dialog checks cover, but their content is not checked |
+| Automated scan | Every one of these routes, in the light and the dark theme (`console/web/e2e/a11y.spec.ts`), with axe as for the rest of the console; the route-list test fails for a new route no check visits. 0.7.1 adds the settings page with a help tip open and with **Check and preview** run; 0.8.0 adds a person's page (`/governance/assignments/<id>`). Pages that need a record (a person, a role, an access review, a review task, a request) are scanned with an id that does not exist, so they are checked as they say so, not filled in. Four of their dialogs are scanned: **Add a system** (also with an engine chosen, from 0.7.1), a new workgroup, a new governance scope, connecting a product |
+| Dialogs not scanned | Deciding a review item, delegating items, approving or rejecting a request, asking for access with a reason, creating a campaign, editing a policy or a role, an exception, an emergency termination, the Catalog's entitlement details, editing a system, a workflow's steps, relinking people, removing an engine anyway. They use the dialog component the other dialog checks cover, but their content is not checked by axe |
+| Browser tests | From 0.8.0, `console/web/e2e/governance.spec.ts` drives the governance pages against two real engines, PostgreSQL and OpenLDAP, through their labels and roles: settings, giving and ending access, a request and its approval, terminate and reinstate, an access review, a role version, the section navigation as each of five accounts, and forms that refuse to send an empty field. They run no axe scan |
 | As whom | A person's own pages are scanned as the administrator, who is also a person of the test fixture's identity view; not as a `participant` |
 | Screen reader | **Not done.** The plan asks for a pass with NVDA and Firefox, and VoiceOver and Safari, of the reviewer's and the requester's pages first (my reviews and a review, delegating items, requesting access, my requests, my approvals), since they have the most users. The protocol is written in the self-audit's "The governance pages"; the pass needs a person with a screen reader and has not happened |
+
+### What 0.8.0 changes
+
+0.8.0 reworks the governance and self-service pages, and with them:
+
+- **Labels.** Every form field has a visible label tied to it. A required field says
+  **Required** beside its label and is marked `aria-required`; the hint and the error are the
+  field's description, not its name. Buttons that act on one row say which in their accessible
+  name ("Approve db-admins", "Details Payroll Admin"). Roles in the header are words
+  ("Operator on prod"), not ids.
+- **Errors and focus.** Forms are checked before anything is sent: each problem shows under its
+  field, in words and with an icon, the field is marked `aria-invalid` (and gets a red border),
+  and the focus moves to the first one. A button that cannot be used yet says beside it why
+  ("Choose a system first."), never a disabled button alone. Dialogs name what they act on,
+  have a **Close dialog** button as well as Escape, keep their buttons in view, and give the
+  focus back to what opened them.
+- **Colour is never the only signal.** One table of status words and colours serves every
+  page: each state, severity and kind has a label that says it, and the colour repeats it
+  (red only for failed, refused or serious; amber only for "worth a look"). A role version's
+  changes are marked "Added" and struck through as well as coloured, the setup checklist says
+  **Done**, **To do** or **Could not be checked** beside its icons, and a count that needs
+  attention carries a mark with a name ("Needs attention", "High risk").
+- **The combobox.** People and entitlements are picked from a field that searches as you type,
+  built on the ARIA combobox pattern: `role="combobox"` with `aria-expanded`,
+  `aria-controls` and `aria-activedescendant`, a named list box of options, the arrow keys to
+  move, Enter to choose, Escape to close the list (and put the choice back), a named clear
+  button, and "Searching…", "Nothing matches." and errors as status or alert messages.
+- **Navigation.** The section navigation is a named `nav` landmark ("Governance", "My
+  access") with the page shown marked `aria-current="page"`; on a narrow window it is a button
+  that says the section and the page and opens the list (`aria-expanded`). Detail pages have a
+  breadcrumb (a `nav` named **Breadcrumb**). Sortable columns say how they are sorted
+  (`aria-sort`). Tables say when they scroll.
+
+These are covered by the scan of every governance route in both themes; the dialogs listed as
+not scanned above are not, and no screen reader has been used.
 
 ## Known limits
 
@@ -176,8 +213,8 @@ Also:
 - **No assistive-technology testing**, one browser, and not every role at every scope (see
   [How it is checked](#how-it-is-checked)).
 - **Governance** (from 0.7.0): no screen-reader pass of the reviewer's and the requester's
-  pages, most governance dialogs not scanned, and a person's own pages not scanned as a
-  participant (see [The governance pages](#the-governance-pages)).
+  pages, most governance dialogs not scanned, pages that need a record scanned empty, and a
+  person's own pages not scanned as a participant (see [The governance pages](#the-governance-pages)).
 - **PDF exports**: characters outside Latin, Greek and Cyrillic (Chinese, Japanese, Korean, Arabic,
   Hebrew, the Indic scripts, Thai, emoji) are drawn and read as U+FFFD; there are no bookmarks; the
   table text is 7 points; and the files were not validated against PDF/UA-1. The CSV, Excel and

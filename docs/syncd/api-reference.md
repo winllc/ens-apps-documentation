@@ -1,7 +1,14 @@
 # API reference
 
-syncd has these programmable interfaces. This page describes syncd 0.7.0 (tag `v0.7.0`, commit
-`6de2fa1`). 0.7.0 adds 179 operations to the console's API: the [governance](governance.md)
+syncd has these programmable interfaces. This page describes syncd 0.8.0 (tag `v0.8.0`, commit
+`5fc0d9f`). Since 0.7.0 the console's API grew from 301 to 310 operations, all under
+`/api/v1/governance`: 0.7.1 adds two (the engine's schema and the settings' check), and 0.8.0
+seven (the engines by name, the identity source's status, the violations' summary, the people
+without an identity source, their relink and its preview, and marking one gone); 0.8.0 also
+adds fields and filters, and changes some answers, listed under [Governance](#governance), and
+makes removing an engine that governance has records for need `force` ([Engines](#engines)).
+Nothing else changes, and the engine's control API changes in one way: `ApplyGrants` answers
+every removal of a grant. 0.7.0 adds 179 operations to the console's API: the [governance](governance.md)
 API (126 under `/api/v1/governance`, 32 under `/api/v1/my`; see [Governance](#governance)),
 a read-only [SCIM 2.0 server](#scim-20-read-only) (15), the public password reset page's two
 calls and four for capture agents under `/api/v1/engines/{id}`. It also adds the roles
@@ -165,7 +172,7 @@ makes the last call from the command line (see [Configuration as code](config-as
 | `governance:read` | governance administrator, auditor or admin | From 0.7.0. Governance: identities, systems, entitlements, assignments and their states, reports, the access search, and the [SCIM server](#scim-20-read-only) |
 | `governance:write` | governance administrator or admin | From 0.7.0. Change governance: systems, entitlements, assignments, campaigns |
 | `governance:delegate` | governance administrator or admin | From 0.7.0. The Directory Services Portal: ask on a person's behalf, look entitlements up; everything `governance:request` allows |
-| `governance:request` | governance administrator or admin | From 0.7.0. A service-desk tool: `GET /api/v1/governance/catalog`, `POST /api/v1/governance/requests` with `on_behalf_of` and a ticket, and `GET /api/v1/governance/requests/{id}` for the requests it made (see [Service-desk integration](service-desk.md)) |
+| `governance:request` | governance administrator or admin | From 0.7.0. A service-desk tool: `GET /api/v1/governance/catalog`, `POST /api/v1/governance/requests` with `on_behalf_of` and a ticket, and `GET /api/v1/governance/requests/{id}` for the requests it made (see [Service-desk integration](service-desk.md)). From 0.8.0 the ticket is required (`400` without one), and `source: "dsp"` is refused (`400`) to any token but a `governance:delegate` one |
 | `admin` | admin | Everything above |
 
 The tables below give each endpoint's scope in the **Token** column; `—` means session only.
@@ -236,7 +243,7 @@ curl -sS -b cookies.txt -X POST https://syncd.example.com/api/v1/auth/logout
 | 403 | `insufficient_scope` | An API token outside its scopes, beyond its creator's role now, or on an endpoint for people. With `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | 403 | `password_change_required` | The account must set a new password first |
 | 404 | `not_found` | No such engine, version, entity, webhook, report or endpoint; from 0.5.0 also an engine outside every assignment of the caller, or outside a token's limit; from 0.7.0 a person, account, entitlement, system or request outside a scoped governance administrator's scope (see [Governance](#governance)) |
-| 409 | `conflict` | A name in use, a newer version saved meanwhile, the last admin or break-glass account, a simulation already running, a publish the pre-publish hook or the golden tests refused (with the reason), a promotion of a version never published, from 0.5.0 a publish the license does not allow (publishing blocked, or a pack the license lacks), and from 0.5.1 a publish that waited 150 seconds for another publish to the same engine, or an import of a running configuration that holds a secret value and does not parse |
+| 409 | `conflict` | A name in use, a newer version saved meanwhile, the last admin or break-glass account, a simulation already running, a publish the pre-publish hook or the golden tests refused (with the reason), a promotion of a version never published, from 0.5.0 a publish the license does not allow (publishing blocked, or a pack the license lacks), and from 0.5.1 a publish that waited 150 seconds for another publish to the same engine, or an import of a running configuration that holds a secret value and does not parse. From 0.8.0 also the removal of an engine governance has records for, and the governance answers listed under [Governance](#governance) |
 | 410 | `gone` | From 0.7.0: a password reset link used already, or expired |
 | 429 | `too_many_requests` | Over the sign-in or self-service limit (from 0.5.1 also the password change, which is held to the sign-in limit) |
 | 429 | `rate_limited` | An API token over its requests per minute, with `Retry-After` |
@@ -318,7 +325,7 @@ Session only.
 | GET | `/api/v1/engines` | any | `engines:read` | The registered engines the caller's assignments reach, with their environment, `certificate_expires_at` (when the console's client certificate for the engine expires; mTLS only), and from 0.5.0 `permissions` (what the caller may do on each) and `can_reveal` |
 | POST | `/api/v1/engines` | admin | — | Register an engine: `name`, `address` (`host:port` of `api.listen`, or `unix:` and the absolute path of the engine's `api.control_socket`), `environment` (`default` for a new engine; from 0.4.1, with `replace`, the engine keeps its environment unless one is given), and for mTLS `server_ca_pem`, `client_cert_pem`, `client_key_pem` (the key is stored encrypted and never returned). Checks that it answers unless `verify` is false. `replace: true` replaces the address and credentials of an engine with that name, keeping its id and versions. A name whose stored client key the master key no longer opens is refused with that reason unless `replace` is set (audited as `engine.re-registered`) |
 | PATCH | `/api/v1/engines/{id}` | admin | — | Move an engine to another environment (`{"environment": "prod"}`). What it runs is not touched: the next publish renders for the new environment |
-| DELETE | `/api/v1/engines/{id}` | admin | — | Remove the registration (the engine keeps running) |
+| DELETE | `/api/v1/engines/{id}` | admin | — | Remove the registration (the engine keeps running); `204`. From 0.8.0 an engine governance acts through or keeps records for is refused (`409`, naming what is in the way and how to force it). `force=true` with `confirm=<the engine's name>` removes it all the same, with a session only, erasing those records: `200` with what was erased, counted, and one `engine.remove` audit event with `forced: true`; a missing or wrong name is `400`. The grants already at the engine stay there. See [Governance](governance.md#removing-an-engine) |
 | GET | `/api/v1/engines/{id}/status` | any | `engines:read` | The engine's status: sources, publications (with held changes, report mode, leavers by stage, groups), targets, counters, timers, history, backups, HA role, password delivery (from 0.4.1 also per publication, and `keys_sealed`), quarantined entities, unmatched records per view, rule packages, the environment, the process's CPU and memory (Linux only), and from 0.4.1 `runs` (runs ended since the engine started, and the last one) and `self_service` (the self-service password policy). From 0.5.0 also who applied the running configuration and whether it was signed (`config_applied`), the control API's access mode (`access`), the license, each publication's unmanaged entries, the password keys and agents, and the HA pair's snapshot and password-queue figures |
 | GET | `/api/v1/engines/{id}/status/stream` | any | — | Server-sent events: a `status` event every second, an `error` event if the engine goes away. Ends when the session does. From 0.5.1 `background=1` (what the web UI sends) keeps opening it from counting as activity |
 | GET | `/api/v1/engines/{id}/dead-letters` | any | `engines:read` | Failed exports waiting (`publication`, `limit`) |
@@ -555,6 +562,72 @@ the Governance pack; reads never do. What a client needs to know beyond the list
   provider had the person sign in again (`fresh`, above), or by a client certificate; a
   session started with a password is refused (`403`). See
   [Single sign-on](single-sign-on.md#a-fresh-sign-in-for-a-password-reset).
+
+**Changes in 0.8.0.** 0.8.0 brings the fixes of a review of governance (its notes are
+`docs/releases/0.7.2.md` in the source repository; 0.7.2 was never released on its own) and the
+reworked pages (`docs/releases/0.8.0.md`). For API clients they are additions, apart from the
+answers listed last.
+
+- **New routes:**
+
+    | Method | Path | Who | What |
+    |---|---|---|---|
+    | GET | `/api/v1/governance/engines` | governance administrators on everything, `governance:write` | The registered engines, ids and names only, to register a system or an identity source for |
+    | GET | `/api/v1/governance/settings/status` | governance readers | Whether the identity source is set up, the people read (active, gone), the last pass, and a pass held back by the gone limit |
+    | GET | `/api/v1/governance/violations/summary` | governance readers | The violations counted by state and by policy, of the people the caller governs, the last scan and the policies switched on |
+    | GET | `/api/v1/governance/unsourced` | governance readers on everything | The people no enabled identity source reads any more, and the changes that left them so |
+    | POST | `/api/v1/governance/identity-sources/{isid}/relink-preview` | governance writers on everything | Who of them would be relinked to this source (the same login, one on each side, the same engine), and who would not and why. Changes nothing |
+    | POST | `/api/v1/governance/identity-sources/{isid}/relink` | governance writers on everything | Relink the `identity_ids` previewed: each keeps its id, history, assignments and requests and takes the source's engine, view and entity; its grants are sent for the new entity. `409` for someone who no longer matches, or who comes from another engine |
+    | POST | `/api/v1/governance/identities/{gid}/mark-gone` | governance writers | Mark a person without a source gone, with a reason: the leaver rules act. `409` for a person a source reads |
+
+- **New filters:** `GET /api/v1/governance/entitlements` takes `workflow` and `privileged`;
+  `GET /api/v1/governance/assignments` takes `entitlement`.
+- **New fields:**
+    - entitlements: `owner` (a person's or a workgroup's name), `owner_workgroup_id`; roles:
+      `owner_workgroup_id`;
+    - assignments: `ended_at`, `ended_by`, `end_reason`, `origin_name`;
+    - systems: `owner_name`, `workflow_id`; workflows: `used_by`; workgroups: `owner_name`,
+      `owns`;
+    - role members: `excluded` (what was taken from that holder and is not given back); role
+      versions: `contributors` (reviewers whose decisions narrowed a proposal);
+    - violations: `resolution`, `exception_reason`, `exception_by`;
+    - the dashboard: `scoped`;
+    - approval tasks (`/api/v1/my/approvals`): `decision`, `decided_by`, `decided_at`,
+      `comment`, `item_state`, `item_step`, `risk_cap`; an approval's answer: `detail`;
+    - request views: `requester_name`, `beneficiary_name`; their approvals: `approver_name`,
+      `workgroup`, `due_at`;
+    - review tasks: `apply_revocations`, `campaign_due_at`; reviewer progress: `reviewer_name`;
+    - team members (`/api/v1/my/team`): `assignments`;
+    - a termination's answer: `skipped_systems`, `tasks_moved`, `sessions_ended`.
+- **Answers that changed (409):**
+    - `POST .../assignments/{aid}/end` of an emergency termination's own assignment ("Reinstate
+      the person instead"), and a new assignment for a terminated person;
+    - `POST .../tasks/{tid}/done` of a task settled elsewhere (a review task with undecided
+      items, an approval, a violation), saying where;
+    - `DELETE .../workflows/{wid}` of the default workflow, and `PUT` that makes it an ordinary
+      one;
+    - `DELETE .../workgroups/{wid}` while approvals wait for the workgroup and there is no
+      fallback approver;
+    - a cancellation or an override that comes during an item's last approval, and the second
+      of two approvers deciding one step at once;
+    - approving a role version other than the newest proposal, or one that would make people
+      newly violate a blocking policy; giving a role to someone gone or terminated.
+- **Answers that changed (403):** `POST .../ingest-sources` by a governance administrator on a
+  scope; a decision on one's own item of a review, whatever task holds it; a remediation that
+  names access the violation is not about; reinstating oneself; a terminated person on their own
+  pages (`/api/v1/my/...`).
+- **Answers that changed (400):** a `governance:request` token without a `ticket`, or anyone but
+  a `governance:delegate` token sending `source: "dsp"`; a change of a ticket adapter's or a
+  connected product's address or kind that does not give the credentials again.
+- **An approval that fails its item** (an end date passed, the person gone, a policy that now
+  refuses it) answers `200` with `item_state: "failed"` and a `detail`.
+- **0.8.0's four answers:** a proposed role version that changes nothing is refused (`409`);
+  role mining asked to group by an attribute nobody has answers `400` and names the attributes
+  people do have; the dashboard of a governance administrator on a scope counts that scope
+  only; and an empty `status_attribute` in the identity source settings is accepted, and means
+  that everyone in the view is active.
+- **Scopes:** a governance administrator holding two scopes needs the person and the system in
+  the same scope, on every route (see [Governance](governance.md#delegated-administration)).
 
 ### SCIM 2.0, read-only
 
