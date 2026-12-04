@@ -127,7 +127,11 @@ Log lines worth knowing:
 | `Refusing client certificate '...': N different directory entries publish it, so it cannot say which of them is signing in` | From 0.0.4: more than one person publishes the certificate presented, so it signs in nobody (`certificate published by more than one person`) |
 | `[...] name N different directory entries; matching none of them` | With `require-known-certificate: false`, a certificate's `uid` and addresses name more than one person, so it signs in nobody |
 | `Refused to add <address> to <dn> for <user>: it is named in cert-alert.security.admin-identifiers` | Someone tried to add an administrator's identifier as a person's address |
-| `Email templates will be read from <dir> before the packaged ones` | Template override directory in use |
+| `Email templates will be read from <dir> before the packaged ones` | Template override directory in use. From 0.0.7 an edit made in the browser wins over it |
+| `Post-quantum standards read from <file> (revision ...)` | From 0.0.7, at startup: a standards file of your own (`CERT_ALERT_PQC_STANDARDS_FILE`) is in use |
+| `cert-alert.pqc.framework is '...', which the standards file does not define; it defines [...]` | From 0.0.7: startup stopped. Name one of the frameworks listed |
+| `The post-quantum framework '...' chosen here is not in the standards file; using ...` | From 0.0.7: an administrator chose a framework the standards file in use no longer defines, so the configured one is used. Choose again on the Post-quantum page |
+| `Post-quantum classification under <policy>: N examined, M changed` | From 0.0.7: certificates were classified again, after an upgrade, a policy change or a milestone's date passing |
 | `X.509 sign-in is on and ENS_X509_REVOCATION is off: ...` | Startup: certificates sign in without a live revocation check. DISA STIG requires one |
 | `ENS_X509_REVOCATION_FAIL=open: ...` | Startup: a certificate whose revocation status cannot be found signs in anyway |
 | `Refusing client certificate '...': revoked (...)`, `...: its revocation status is unknown: ...`, `...: its issuer '...' is not in ENS_X509_ALLOWED_ISSUERS` | A certificate refused at sign-in |
@@ -157,7 +161,7 @@ ran them all on one thread. See [Configuration → Scheduler threads](configurat
 |---|---|---|---|---|
 | **users** | `0 0 2 * * *` | `cert-alert.ldap.sync.users-cron` | on | Sweep IC Persons |
 | **servers** | `0 0 4 * * *` | `cert-alert.ldap.sync.servers-cron` | on | Sweep IC Non-Person Entities |
-| **refresh** | `0 15 * * * *` | `cert-alert.ldap.sync.refresh-cron` | on | Re-evaluate expiry status of cached certificates; no LDAP reads. From 0.0.4 it also escalates: a certificate alerted on as a `WARNING` is alerted on once more, as `CRITICAL`, when it comes inside `critical-threshold-days` |
+| **refresh** | `0 15 * * * *` | `cert-alert.ldap.sync.refresh-cron` | on | Re-evaluate expiry status of cached certificates; no LDAP reads. From 0.0.4 it also escalates: a certificate alerted on as a `WARNING` is alerted on once more, as `CRITICAL`, when it comes inside `critical-threshold-days`. From 0.0.7 it then classifies again, for [post-quantum readiness](post-quantum.md), any certificate classified under another policy, and records the day's counts for the trend |
 | **revocation** | `0 30 5 * * *` | `cert-alert.revocation.cron` | on | CRL/OCSP check of current certificates |
 | **expiry round-up** | `0 0 7 * * *` | `cert-alert.notifications.digest.cron` | on | Per-person round-up (+ email if enabled), then notification retention |
 | **certificate clean-up** | `0 0 3 * * SAT` | `cert-alert.ldap.certificate-cleanup.cron` | **off** | Delete expired/revoked certificates from the directory |
@@ -203,11 +207,12 @@ Administrators can run any job immediately through the API (see
 
 | Job | UI | API |
 |---|---|---|
-| Both sweeps | **Sync directory** button (People / Servers / Admin page headers) | `POST /api/v1/sync` |
+| Both sweeps | **Sync directory** button (People, Servers, Certificates and Administration page headers) | `POST /api/v1/sync` |
 | Users / servers sweep | | `POST /api/v1/sync/users`, `/sync/servers` |
 | Refresh | | `POST /api/v1/sync/refresh` |
-| Revocation | Admin → **Refresh revocation statuses** | `POST /api/v1/revocation/check` |
-| Round-up | Notifications → **Run the expiry round-up** / **Dry run** | `POST /api/v1/notifications/digest[?dryRun=true]` |
+| Revocation | Administration › Overview → **Refresh revocation statuses** | `POST /api/v1/revocation/check` |
+| Round-up | Notifications → **Run it now** / **Dry run** (before 0.0.7, **Run the expiry round-up**) | `POST /api/v1/notifications/digest[?dryRun=true]`; from 0.0.7 `?dryRun=true&background=true` rehearses as a job, as the page does |
+| Post-quantum reclassification | Post-quantum → **Save the policy** (it follows any policy change) | `PUT /api/v1/admin/pqc/policy` |
 | Prune | | `POST /api/v1/sync/prune` |
 | Certificate clean-up | | `POST /api/v1/sync/certificate-cleanup` |
 | Changelog poll | | `POST /api/v1/changelog/poll` |
@@ -463,7 +468,7 @@ address. From 0.0.4, where that binds:
 - messages go out most urgent first: the soonest to expire, then what has expired, most recently
   first. Earlier releases mailed the longest-expired first, so above the cap the same people were
   mailed every day and nobody with an upcoming expiry was;
-- the Notifications page says so after **Run the expiry round-up** (*Stopped at the 500 message cap
+- the Notifications page says so after **Run it now** (*Stopped at the 500 message cap
   for one run …; N message(s) were not sent this run*), the result carries the number as
   `notMailed`, and a `WARN` is logged on every run the cap binds;
 - everybody is still told on the Notifications page.
@@ -540,8 +545,9 @@ The counts are read from the database at most once a minute.
    person's credentials), revocation endpoints, and risky-name flags (the migration backfills
    these from stored names). Run **Sync directory** after an upgrade to refresh them.
 
-Migrations shipped: `V1` (directory tables) through `V28`; `V29` from 0.0.3; and `V30` to `V32`,
-`V37` and `V39` from 0.0.4 (the numbers between are not used). The later ones:
+Migrations shipped: `V1` (directory tables) through `V28`; `V29` from 0.0.3; `V30` to `V32`,
+`V37` and `V39` from 0.0.4 (the numbers between are not used); and `V40` and `V41` from 0.0.7.
+The later ones:
 
 | Migration | What it does |
 |---|---|
@@ -563,11 +569,13 @@ Migrations shipped: `V1` (directory tables) through `V28`; `V29` from 0.0.3; and
 | `V32__cache_certificate_cleanup_attempted_at` (0.0.4) | `cached_certificate.cleanup_attempted_at`: when the clean-up last tried and could not remove a certificate |
 | `V37__audit_pruned_through` (0.0.4) | `audit_chain_head.pruned_through_seq` and `.pruned_through_hash`: how far audit retention has pruned, which **Verify integrity** now checks. An installation that has already pruned starts from the sequence number before its oldest event |
 | `V39__ens_license_latest_time_seen` (0.0.4) | `ens_license_installation.latest_seen_ms`: the latest time the installation has seen, so a clock set back does not bring an expired license back |
+| `V40__post_quantum_compliance` (0.0.7) | On `cached_certificate`, the key's and signature's OIDs and the post-quantum classification columns, with their indexes; and `pqc_policy_setting`, `pqc_endpoint_test` and `pqc_snapshot`. Nothing is backfilled in SQL: the application classifies what is cached once it has started, in pages, and certificates cached before have no OIDs until a sweep sees them again |
+| `V41__email_template_version` (0.0.7) | `email_template_version`: the email templates edited in the browser, every version kept |
 
 Migrations are written **expand-only**: tables, nullable or defaulted columns and indexes are
 added in a release, and anything dropped, renamed or narrowed goes at least one release after the
 code stops using it. So with several replicas, the old pods keep serving on the migrated schema
-during a rolling update. `V21` to `V39` are all expand-only. `helm rollback` and starting an older
+during a rolling update. `V21` to `V41` are all expand-only. `helm rollback` and starting an older
 release still do not undo a migration: the way back is the backup taken before the upgrade.
 
 ### Upgrading to the platform-baseline release
@@ -583,6 +591,56 @@ release still do not undo a migration: the way back is the backup taken before t
 
 Migrations are not undone. Going back to an older release means restoring the backup taken before
 the upgrade; see [Rolling back an upgrade](availability-and-sizing.md#rolling-back-an-upgrade).
+
+### Upgrading to 0.0.7
+
+0.0.7 brings post-quantum readiness, a decluttered UI, a faster round-up and email templates
+edited in the browser. One check is needed before the upgrade, and only where a template directory
+is in use; nothing new has to be set.
+
+**Check before you upgrade: your own email templates**
+
+From 0.0.7 every email template is rendered in a [sandbox](admin-guide.md#the-sandbox), and the
+files in a template directory (`CERT_ALERT_NOTIFICATIONS_EMAIL_TEMPLATE_DIRECTORY`, the release
+package's `email-templates/`, the Helm chart's `notifications.email.templatesConfigMap`) are no
+exception. A file that calls a method on the model, reaches for a bean or a type (`${@...}`,
+`T(...)`, `new`), uses `th:utext` or `[(...)]`, inserts from a template other than
+`email/fragments`, or uses preprocessing (`__${...}__`) rendered before and is refused from 0.0.7:
+the round-up reports it as a message that could not be built (a dry run shows it in red), and the
+Email templates page shows it with the reason.
+
+To check before upgrading production:
+
+1. Run 0.0.7 somewhere else: a staging copy, or the [demo](install.md#trying-it-out-the-demo), where
+   the Email templates page previews but saves nothing.
+2. Open **Administration › Email templates**, open each template you override, paste your file
+   into the editor and press **Preview**. The preview runs the same checks as a save and lists
+   every reason, line by line, without saving anything. Alternatively, point a 0.0.7 test
+   installation's template directory at your files and run a **Dry run**.
+3. Change what is refused to read the round-up's own properties (listed in
+   [Admin guide → The sandbox](admin-guide.md#the-sandbox)). A CSS rule written `*{` reads as an
+   expression: write `* {`.
+
+A search of the files for `th:utext`, `[(`, `T(`, `new `, `@{`, `#{`, `__` and `${@` is a rough
+first pass, but only the preview is the real check. The packaged templates needed no change beyond
+`lang="en"`, so a deployment without a template directory has nothing to check.
+
+**Behaviour that changes without a setting**
+
+| Change | What to do |
+|---|---|
+| Post-quantum readiness is classified for every certificate | Nothing to set: the default framework is `nist-ir-8547`. The first start classifies what is cached in the background, a page at a time. Run **Sync directory** once afterwards, so certificates cached before 0.0.7 have their algorithm OIDs recorded. The page, cards, exports and API need `risky-names` in the license; see [Post-quantum compliance](post-quantum.md) |
+| A post-quantum TLS test on each server's page | It connects only when somebody presses **Test**, under the endpoint probe's rules (`cert-alert.probe.enabled`), to the entry's own host, never to the refused networks. With the Helm chart's NetworkPolicy on, the ports it may reach are those in `networkPolicy.egress.web`, as for the probe. Needs `endpoint-checks` in the license |
+| The navigation is grouped | **Admin**, **Integrations** and **Audit log** are now under one **Administration** menu with **Email templates**; the signed-in user's details and **Sign out** are in the account menu; the demo, evaluation, read-only and renewal notices are one strip under the bar. **Sync directory** is on People, Servers, Certificates and the Administration overview only. Update any internal how-to that names the old places; see [User guide → Navigation](user-guide.md#navigation) |
+| Tables show fewer columns by default | People and Servers open with six columns and the Certificates page with five; the rest are under **Columns** and still searchable. The choice is kept per user in the browser |
+| The round-up button is **Run it now**; **Dry run** runs in the background | A script calling `POST /api/v1/notifications/digest?dryRun=true` gets the same `200` answer as before; `&background=true` makes it a job |
+| The round-up reads in batches | Nothing. A run makes far fewer database statements (a real run over 50,000 certificates went from 15,411 to 2,673 in the release's benchmark) |
+| Email templates are read again at each round-up | An edit to a mounted template file takes effect at the next run, without a restart. An edit made on the Email templates page wins over the file |
+| The packaged email's grey and language | Dates, serial numbers, DNs and the footer are `#68727d` (4.9:1 on white) instead of `#7b8794`, and `<html lang="en">` is set. Copy both into templates of your own |
+| Bouncy Castle is used directly | It was already in the image. From 0.0.7 the post-quantum module calls it to read algorithm OIDs and to make the TLS test's throwaway key shares; see [FIPS 140-3 and DISA STIG](fips-and-stig.md) |
+| Auditors cannot download the post-quantum exports | In 0.0.7 the auditor's read-only rule refuses them (`403`); the certificate export is unchanged |
+| New audit actions | `email-template.changed`, `.reverted`, `.reset` and `.test-sent`; post-quantum policy changes as `settings.changed`; exports as `inventory.exported`; TLS tests as `endpoint.probed` |
+| Migrations `V40` and `V41` | Run on the first start; both expand-only. The list is under [Upgrades](#upgrades) |
 
 ### Upgrading to 0.0.5
 

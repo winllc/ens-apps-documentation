@@ -18,8 +18,12 @@ src/main/java/com/winllc/certalert/
 ├── inventory/      the certificate inventory API, saved views, bulk point-of-contact assignment
 ├── ldap/           attribute mapping, paged streaming directory client, changelog client
 ├── license/        the ENS license check and the license screen's wiring
+├── mailtemplate/   the email templates: where each comes from, the browser editor's history,
+│                   and the sandbox they are rendered in (from 0.0.7)
 ├── net/            address ranges matched within their own family
 ├── observability/  ens_* Prometheus metrics, management-port endpoints
+├── pqc/            post-quantum readiness (from 0.0.7): the standards file, the classifier, the
+│                   policy, the report and exports, and (tls/) the post-quantum TLS test
 ├── repository/     Spring Data / DataTables repositories and filter specifications
 ├── revocation/     CRL store, OCSP/CRL checker, issuer certificates, fetch policy, revocation at sign-in
 ├── scheduling/     DirectoryJobScheduler (all cron jobs, on a shared pool of scheduler threads)
@@ -31,7 +35,8 @@ src/main/java/com/winllc/certalert/
 ├── web/            page controllers, REST API, DataTables endpoints, error handling
 └── webhook/        webhook endpoints, the delivery outbox, address guard, signing and secret encryption
 src/main/resources/
-├── db/migration/   Flyway migrations V1–V32, V37 and V39
+├── db/migration/   Flyway migrations V1–V32, V37 and V39–V41
+├── pqc/            standards.yml: the post-quantum frameworks, algorithms, OIDs and TLS codepoints
 ├── static/         css, js (table wiring), img (logo, favicons)
 ├── templates/      Thymeleaf pages, email templates, layout fragments, icon sprite
 └── dev-directory.ldif   sample directory used by the developers' tests (not shipped)
@@ -267,7 +272,7 @@ erDiagram
 | `directory_user_email` | Addresses from `additional-email-attributes` |
 | `directory_server` | Cached IC Non-Person Entity and its roll-up |
 | `directory_server_poc` | The directory's `serverPOC` values (replaced by every sweep) |
-| `cached_certificate` | Parsed certificate detail: subject, issuer, serial, validity, key and signature algorithms, hash, SANs, SHA-256 fingerprint, key usage, risk flags, revocation status and endpoints. From 0.0.4 also when it was first found revoked (`revocation_found_at`), the severity of the last expiry alert (`last_alert_severity`) and when the clean-up last failed to remove it (`cleanup_attempted_at`). Exactly one owner (check constraint) |
+| `cached_certificate` | Parsed certificate detail: subject, issuer, serial, validity, key and signature algorithms, hash, SANs, SHA-256 fingerprint, key usage, risk flags, revocation status and endpoints. From 0.0.4 also when it was first found revoked (`revocation_found_at`), the severity of the last expiry alert (`last_alert_severity`) and when the clean-up last failed to remove it (`cleanup_attempted_at`). From 0.0.7 the key's and signature's OIDs (`key_algorithm_oid`, `signature_algorithm_oid`) and the post-quantum classification: `pqc_readiness`, `pqc_key`, `pqc_signature`, `pqc_reason`, `pqc_migrate_by`, `pqc_milestone`, `pqc_policy` (what it was classified under) and `pqc_classified_at`. Exactly one owner (check constraint) |
 | `server_contact` | Contacts added in CertAlert (person or address); survive sweeps |
 | `user_email_alias` | Addresses added to a person (`PERSONAL` or `GROUP`) |
 | `project`, `project_user`, `project_server`, `project_admin` | Projects |
@@ -285,9 +290,13 @@ erDiagram
 | `api_token` | API tokens (SHA-256 of the token, scopes, expiry, creator) |
 | `webhook_endpoint`, `webhook_delivery` | Webhooks (URL and signing secret, AES-GCM encrypted when a key is set) and their delivery outbox and log |
 | `saved_view`, `scheduled_report` | Saved views of the Certificates page, and scheduled e-mailed reports |
+| `pqc_policy_setting` | From 0.0.7: the post-quantum framework an administrator chose and any milestone dates moved; one row, none while the configured framework stands |
+| `pqc_endpoint_test` | From 0.0.7: post-quantum TLS test results, the last 50 per server (deleted with the server) |
+| `pqc_snapshot` | From 0.0.7: the daily count per post-quantum class, for the Post-quantum page's trend |
+| `email_template_version` | From 0.0.7: every save, revert and reset of an email template made in the browser, numbered per template (a reset holds no text); the newest is what is in force |
 
 The schema is created and evolved by Flyway (`V1__create_directory_tables` …
-`V39__ens_license_latest_time_seen`; the list is in the
+`V41__email_template_version`; the list is in the
 [Operator guide](operator-guide.md#upgrades)); Hibernate only validates it. `V18` moved the
 audit trail to the `ens-audit/1` format and added `audit_chain_head`, `audit_delivery` and
 `audit_api_token`; `V19` added the email outbox, `outbound_email`; `V20` rewrote the check on

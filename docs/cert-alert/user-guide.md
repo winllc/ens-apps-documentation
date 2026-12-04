@@ -52,16 +52,18 @@ Messages on the sign-in page:
 | *You have been signed out.* | After **Sign out** |
 | *Your session has ended. Sign in again to carry on.* | Your session timed out after a period of inactivity, reached its maximum length, or was ended because you signed in elsewhere |
 
-Your name, role (**Administrator**, **Auditor** or **Reader**) and method (**via X509**,
-**via LDAP**, **via OIDC** or **via SAML**) appear in the account menu at the top right, together
-with your directory DN and **Sign out**. An **Auditor** can read everything an administrator can and
-change nothing.
+Your name is on the bar at the top right. Press it (or your initial, on a narrow screen) for the
+account menu: your name and username, your role (**Administrator**, **Auditor** or **Reader**) and
+how you signed in (**signed in via X509**, **LDAP**, **OIDC** or **SAML**), your directory DN, and
+**Sign out**. An **Auditor** can read everything an administrator can and change nothing.
 
 !!! note "Classification banner"
     Some deployments show a coloured bar with a classification marking across the top and bottom
     of every page. It is set by the operators.
 
 ## Navigation
+
+From 0.0.7 the bar holds the inventory everybody uses, with administration in a menu of its own:
 
 | Item | Page |
 |---|---|
@@ -70,8 +72,37 @@ change nothing.
 | **Certificates** | `/certificates`: every certificate, with filters, exports and saved views |
 | **Projects** | `/projects` |
 | **Metrics** | `/metrics` |
-| **Admin**, **Integrations**, **Audit log** | `/admin`, `/admin/integrations`, `/admin/audit` (administrators and auditors) |
+| **Post-quantum** | `/pqc`: how ready every certificate is for a quantum computer (from 0.0.7). See [Post-quantum compliance](post-quantum.md) |
+| **Administration** | A menu, for administrators and auditors: **Overview** (`/admin`), **Integrations** (`/admin/integrations`), **Audit log** (`/admin/audit`) and, from 0.0.7, **Email templates** (`/admin/email-templates`) |
 | Bell icon | `/notifications`, with your unread count |
+| Your name | The account menu (see [Signing in](#signing-in)) |
+
+What your license does not include is left off the bar rather than offered and refused: Projects
+needs the `projects` feature, Metrics `metrics`, Post-quantum `risky-names`, and Email templates
+`notifications`. The page you are on is marked on the bar.
+
+**One notice strip** under the bar says what you need to know about this copy before anything
+else, on every page: a **Demo**, an **Evaluation** copy (and for how many more days), a
+**Read-only** license (with **Install a license** for administrators) or a license due for renewal
+(**Renew it**, for administrators).
+
+**Sync directory** is at the top right of People, Servers, Certificates and the Administration
+overview, for administrators. Each page has at most one other main action beside it, such as
+**Mark all read** on Notifications or **New project** on Projects.
+
+### Tables
+
+From 0.0.7 the People, Servers and Certificates tables share one filter bar:
+
+- **Search all columns**, a search box that searches every column, shown or not.
+- **Filters**, which opens the filters; its badge counts those applied.
+- **Chips**, one for each filter applied, beside the button. Press a chip to take that filter off;
+  the focus moves to the next chip, or back to **Filters**.
+- **Columns**, to choose the columns shown, with **Back to the default columns**. A hidden column still searches and sorts, and its value is in the expanded row. The
+  choice is kept in your browser, for you, per table.
+
+Status reads at a glance: what needs attention (**Expiring soon**, **Expired**) is a tinted
+badge; what does not (**Valid**) is a plain word with a dot.
 
 ## People (`/users`)
 
@@ -85,22 +116,22 @@ rolled-up state.
 | Filter | What it does |
 |---|---|
 | **Certificates** | Any · Has an expired certificate · No expired certificate · Expiring soon · Valid only · Holds no certificate |
-| **Show expired** switch | Off by default: people whose certificates have all lapsed are hidden. Turn on to include them |
+| **Show expired** switch | Off by default: people whose certificates have all lapsed are hidden (the chip says **Expired hidden**). Turn on to include them |
 | **Expiring within** N days | The *next* certificate runs out within N days |
 | **Last certificate expires** from / to | The day the *last* of their certificates runs out, as a date range |
 | **Point of contact name** | People a `serverPOC` value containing this text could name: matches every address and form of their name |
 | **Risky names** | Any · Anything flagged · Wildcard · Broad wildcard · Many names · Many domains · Bare hostname |
 | **Project** | Only members of one project |
 
-A line under the filters summarises what is applied.
+The filters applied are shown as chips beside **Filters**.
 
 ### The table
 
-Columns: **Name**, **UID**, **Email**, **Title**, **Duty organization**, **Certs**, **Status**,
-**Expires** (soonest), **Last expires**, **Last synced** (Employee type, Country and DN are hidden
-but searchable). It opens **soonest to expire first**. The search box searches all columns,
-including hidden ones; the footer has per-column search boxes for Name, UID, Email and Duty
-organization.
+Columns shown by default (from 0.0.7): **Name**, **Email**, **Duty organization**, **Certs**,
+**Status** and **Expires** (soonest). **UID**, **Title**, **Employee type**, **Country**, **Last
+expires**, **Last synced** and **DN** can be added under **Columns**. It opens **soonest to expire
+first**. The search box searches all columns, including hidden ones; the footer has per-column
+search boxes for Name, UID, Email and Duty organization.
 
 - Click a **name** to open the person's [details page](#person-details-usersid).
 - The **link icon** next to the email opens the Servers table filtered to servers this person is a
@@ -121,7 +152,7 @@ The same layout as People, for servers.
 | **Only mine** switch | Servers you are a point of contact for (from the directory or added here). Shown only if your account has a directory entry |
 | **Expiring within** N days | Next certificate expiring within N days |
 | **Point of contact** | A contact whose name or address contains this text: searches `serverPOC`, contacts added here, and the identifiers of linked people |
-| **Responsible for** | Appears when you followed a person's link; shows whose servers you are looking at, with a clear button |
+| **Responsible** | When you followed a person's link, a chip **Responsible: *name*** says whose servers you are looking at; press it to clear it |
 | **Last certificate expires** | Date range |
 | **Risky names** | As on People |
 | **Project** | Servers in one project |
@@ -131,8 +162,9 @@ holding risky names, lapsed ones included.
 
 ### The table
 
-Columns: **Name**, **URL**, **IP address**, **Points of contact**, **Lifecycle**, **ATO**, **Duty
-organization**, **Certs**, **Status**, **Expires**, **Last expires**, **Last synced**, **DN**.
+Columns shown by default (from 0.0.7): **Name**, **Points of contact**, **Lifecycle**, **Certs**,
+**Status** and **Expires**. **URL**, **IP address**, **ATO**, **Duty organization**, **Last
+expires**, **Last synced** and **DN** can be added under **Columns**.
 
 The **Points of contact** cell shows the first contact, a **+n more** count, and **+n added** for
 contacts added in CertAlert. Hover the count to see everyone. Expanding a row shows details,
@@ -144,29 +176,38 @@ Every certificate the directory publishes, one row each, with who holds it. Filt
 (subject, issuer, serial, fingerprint, names, owner), state, people or servers, expiry window,
 issuer, key algorithm and size, hash algorithm, revocation and, where licensed, risky names.
 
-- **Export CSV** and **Export Excel** download everything the filters match, without the paging.
-  Each export is recorded in the audit trail.
-- **Save view** keeps the current filters under a name, for you only; choose it again from
-  **Saved views**.
-- Tick server certificates and use **Add to selected** to add one point of contact to all their
-  servers, where you may manage them.
-- Administrators can e-mail the current view on a schedule (**Scheduled reports**).
+The columns shown by default are **Holder**, **Subject**, **Expires**, **State** and **Key**;
+**Issuer** and **Hash** can be added under **Columns**. Where post-quantum readiness is licensed,
+the **Key** column also marks a non-compliant, hybrid or quantum-safe key, linking to the
+[Post-quantum](post-quantum.md) page.
+
+- **Export** (a menu: **CSV** or **Excel**) downloads everything the filters match, without the
+  paging. Each export is recorded in the audit trail.
+- **Saved views…**, beside the search box, applies filters you kept under a name, for you only.
+  Keep the current ones under **Filters** with **Save these filters as** and **Save view**.
+- Tick server certificates and a form appears: **Add a point of contact to the selected servers**
+  and **Add to selected** add one contact to all their servers, where you may manage them.
+- Administrators can e-mail the current view on a schedule (**Scheduled reports**, **New scheduled
+  report**).
 
 See [Exports, saved views and scheduled reports](exports-and-reports.md).
 
 ## Person details (`/users/{id}`)
 
+From 0.0.7 a details page leads with what it is about (the state of the certificates) and keeps
+the directory's record of the entry for last. In order:
+
 | Card | Contents |
 |---|---|
-| Header | Name, DN, rolled-up status badge, and **Servers they are the contact for** |
-| **IC Person** | Directory attributes |
-| **Addresses** | The five schema addresses (`mail`, `icEmail`, `internetEmail`, `niprnetEmail`, `siprnetEmail`) |
-| **Organization** | Duty organization / sub-organization, admin organization, country, IC member, last synced, … |
+| Header | Name, DN, and **Servers they are the contact for** |
+| Summary | **Certificate status** (the roll-up), **Certificates published**, **First to expire**, **Last to expire** |
+| **Current credentials** | The signing and encryption certificates currently held, issue gap, and flags |
+| **Certificates** | Every cached certificate, soonest to expire first |
+| **Post-quantum readiness** | Where licensed, each certificate's [post-quantum class](post-quantum.md#where-every-certificate-stands) and reason (from 0.0.7) |
 | **Addresses this person answers to** | Directory addresses plus addresses **added here**. If you are allowed, add another address or a team list (tick **Group address**) and press **Add**. An administrator's identifier cannot be added |
 | **Known to servers as** | Every value a `serverPOC` could use to name this person |
 | **Projects** | Projects they are in; green badges mark projects they run |
-| **Current credentials** | The signing and encryption certificates currently held, issue gap, and flags |
-| **Certificates** | Every cached certificate, soonest to expire first |
+| **Directory entry** | The directory's record, in three columns: **IC Person** (attributes), **Addresses** (the five schema addresses `mail`, `icEmail`, `internetEmail`, `niprnetEmail`, `siprnetEmail`) and **Organization** (duty organization and sub-organization, admin organization, country, IC member, last synced, ...) |
 | **Audit records** | The entry's full history (searchable, filter by **Kind**) |
 
 ### Current credentials flags
@@ -180,10 +221,11 @@ See [Exports, saved views and scheduled reports](exports-and-reports.md).
 
 ### Certificate details
 
-Each certificate shows **Status**, **Serial**, **Valid from / to**, **Key** (algorithm and size),
-**Use** (Signing, Encryption, Signing and encryption, Other, Unspecified) with key-usage bits,
-**SANs** with a count and any risk badges, **Revocation** status (with date, reason and detail),
-and the **SHA-256** fingerprint.
+Each certificate shows **Status**, **Valid from / to**, **Key** (algorithm and size), **Use**
+(Signing, Encryption, Signing and encryption, Other, Unspecified) with key-usage bits, **SANs** with
+a count and any risk badges, and **Revocation** status (with date, reason and detail). From 0.0.7
+the **Serial**, the algorithms and the **SHA-256** fingerprint are behind **Serial, algorithms and
+fingerprint**.
 
 Risk badges:
 
@@ -197,15 +239,21 @@ Risk badges:
 
 ## Server details (`/servers/{id}`)
 
+In order, from 0.0.7:
+
 | Card | Contents |
 |---|---|
-| Header | Name, DN, status, and **Open** (the server's URL). From 0.0.4 the button is shown only when the directory's `serverURL` is an `http://` or `https://` address; any other value is shown as text among the attributes |
-| **IC Non-Person Entity** / **Organization** | Directory attributes |
+| Header | Name, DN, and **Open** (the server's URL). From 0.0.4 the button is shown only when the directory's `serverURL` is an `http://` or `https://` address; any other value is shown as text among the attributes |
+| Summary | As for people |
+| **Certificates** | As for people |
+| **Post-quantum readiness** | Where licensed, as for people (from 0.0.7) |
 | **Points of contact** | Directory `serverPOC` (read-only) and contacts **added here**; editor if you may manage this server |
-| **Directory attributes** | Attributes an administrator made editable; only shown if any are defined. Administrators can change values here; they are written to the directory |
 | **Projects** | Projects the server is in |
 | **Endpoint** | The endpoint probe (see below) |
-| **Certificates**, **Current credentials**, **Audit records** | As for people |
+| **Post-quantum TLS** | Where licensed, the [post-quantum TLS test](post-quantum.md#testing-a-tls-endpoint) and its results (from 0.0.7) |
+| **Directory attributes** | Attributes an administrator made editable; only shown if any are defined. Administrators can change values here; they are written to the directory |
+| **Directory entry** | The directory's record: **IC Non-Person Entity** and **Organization** |
+| **Audit records** | As for people |
 
 ### Managing contacts
 
@@ -236,6 +284,10 @@ The result also shows the presented certificate (subject, issuer, serial, dates,
 chain length), protocol and cipher. Nothing is stored; the audit trail records that the probe was
 run and by whom.
 
+From 0.0.7 the **Post-quantum TLS** card below it tests whether the endpoint negotiates
+post-quantum key exchange, and keeps the results: see
+[Testing a TLS endpoint](post-quantum.md#testing-a-tls-endpoint).
+
 ## Projects (`/projects`)
 
 A project is a name, a description, and a set of people and servers: "what these are for", which
@@ -243,8 +295,8 @@ the directory cannot say.
 
 - The list shows each project with its description, number of people and servers, and creation
   date.
-- **New project**: enter a name and description and press **Create** (administrators by default;
-  anyone if the deployment allows it).
+- **New project**, at the top right: enter a name and description and press **Create**
+  (administrators by default; anyone if the deployment allows it).
 - Click a project to open it (`/projects/{id}`): its **People** and **Servers** cards, **Find a
   person** / **Find a server** boxes to add members, close buttons to remove them, and links to
   **Its people in the table** / **Its servers in the table** (the search tables filtered to the
@@ -268,7 +320,7 @@ and **Email** columns, paged with **Previous** / **Next**. Kinds:
 | **Expiry summary** | The daily round-up: everything of yours expiring within the configured number of days. You have **one** of these; it is updated when something changes (and becomes unread again), and removed when everything in it has been dealt with |
 | **Certificate revoked** | The revocation check found one of your certificates revoked |
 
-Mark one read from its row, or all with **Mark all read**.
+Mark one read from its row, or all with **Mark all read** at the top right.
 
 You are responsible for a certificate if it is your own, or if it belongs to a server where you
 are a point of contact (directory or added here, including via a group address), or to a server in
@@ -278,18 +330,21 @@ use drops out of the round-up. From 0.0.4 one that expired and was **not** repla
 even when the other half of your pair is still current, and the round-up email is one message per
 address: if several entries share your address, their certificates arrive together.
 
-The settings card at the top shows **Email the round-up this many days before expiry** and who set
-it. If email sending is off, the card says so: the round-up then appears only on this page.
-Administrators also see **Save**, **Dry run** and **Run the expiry round-up** (see the
+The **Expiry round-up** card at the top shows **Email the round-up this many days before expiry**
+and who set it. If email sending is off, the card says so: the round-up then appears only on this
+page. Administrators also see **Save**, **Dry run** and **Run it now** (see the
 [Admin guide](admin-guide.md#notifications-administration)).
 
 ## Metrics (`/metrics`)
 
-Directory-wide reporting, all computed by the database:
+Directory-wide reporting, all computed by the database. From 0.0.7 a strip across the top is
+followed by three sections: **Expiry** (Issued against expiring, Falling due, Notifications),
+**Certificates** (keys, digests, signature algorithms, issuing authorities, issuance, revocation,
+risky names) and **Directory** (the directory, people and servers by organization).
 
 | Card | Shows |
 |---|---|
-| Top cards | **Certificates cached**, **Valid**, **Expiring soon**, **Expired** |
+| Top strip | **Certificates cached**, **Valid**, **Expiring soon**, **Expired** |
 | **Issued against expiring** | Bar chart, one bar per month for a year either side of today: certificates issued (left) and expiring (right). Bars right of the marker are renewals not yet done |
 | **Key algorithms and sizes** | Count per key algorithm and size |
 | **Signature digests** | Count per hash (for weak-hash reports) |

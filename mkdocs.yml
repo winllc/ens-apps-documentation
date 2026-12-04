@@ -4,6 +4,8 @@ repo_url: https://github.com/winllc/ens-apps-documentation
 repo_name: winllc/ens-apps-documentation
 edit_uri: edit/master/docs/
 copyright: Copyright &copy; WIN LLC
+# Needed for the absolute links in llms.txt (and canonical page URLs).
+site_url: https://winllc.github.io/ens-apps-documentation/
 
 theme:
   name: material
@@ -64,8 +66,39 @@ markdown_extensions:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
+hooks:
+  - hooks/llms_per_product.py
+
 plugins:
   - search
+  # Plain-Markdown copies of the site for AI assistants: /llms.txt (an index of every page),
+  # /llms-full.txt (every page in one file), and a .md copy of each page beside its HTML.
+  # See docs/using-with-ai.md.
+  - llmstxt:
+      markdown_description: >-
+        Install, configuration, operator, administrator and user documentation for the five ENS
+        applications: CertAlert, Directory Services Portal, ReadyRoom, RSA Operations Portal and
+        syncd. Each application has the same set of guides.
+      full_output: llms-full.txt
+      sections:
+        Overview:
+          - index.md: The ENS suite and where to find each guide
+          - licensing.md: Licenses and the features each one turns on
+          - releases.md: Releases and downloads for every application
+          - audit-logging.md: The shared audit log format
+          - fips-and-stig.md: FIPS 140-3 and DISA STIG across the suite
+          - availability-and-sizing.md: Sizing, availability and recovery across the suite
+          - using-with-ai.md: Using these docs with AI assistants
+        CertAlert:
+          - cert-alert/*.md
+        Directory Services Portal:
+          - directory-services-portal/*.md
+        ReadyRoom:
+          - readyroom/*.md
+        RSA Operations Portal:
+          - rsa-operations-portal/*.md
+        syncd:
+          - syncd/*.md
 
 nav:
   # Tab labels are kept short so all six tabs fit on one line; each
@@ -77,6 +110,7 @@ nav:
       - Audit logging: audit-logging.md
       - FIPS 140-3 and DISA STIG: fips-and-stig.md
       - Sizing, availability and recovery: availability-and-sizing.md
+      - Using these docs with AI assistants: using-with-ai.md
   - CertAlert:
       - cert-alert/index.md
       - Install guide: cert-alert/install.md
@@ -86,6 +120,7 @@ nav:
       - User guide: cert-alert/user-guide.md
       - Additional guidance:
           - Single sign-on and roles: cert-alert/single-sign-on.md
+          - Post-quantum compliance: cert-alert/post-quantum.md
           - Exports, saved views and scheduled reports: cert-alert/exports-and-reports.md
           - API reference: cert-alert/api-reference.md
           - Webhooks: cert-alert/webhooks.md

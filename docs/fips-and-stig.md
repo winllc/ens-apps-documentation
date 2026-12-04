@@ -23,8 +23,10 @@ application implements. Each product's own page has its settings in full:
 No application's own code implements cryptography. TLS, certificate and revocation checking,
 hashing, random numbers and the license signature check go through the Java runtime's providers
 (JCA and JSSE). The Directory Services Portal's web tier uses the operating system's OpenSSL, through
-nginx. CertAlert, the Directory Services Portal and ReadyRoom use BouncyCastle in their tests only;
-it is not in their images. The RSA Connector also carries RSA's Authentication Manager SDK
+nginx. The Directory Services Portal and ReadyRoom use BouncyCastle in their tests only; it is not
+in their images. CertAlert's image carries it, because OpenSAML references it, and from 0.0.7
+CertAlert's post-quantum module calls it directly to read algorithm identifiers and to make the
+throwaway key shares of its TLS test (see [CertAlert's page](cert-alert/fips-and-stig.md)). The RSA Connector also carries RSA's Authentication Manager SDK
 (`am-client`) and the WebLogic client (`wlfullclient`), which RSA supplies; what cryptography they
 use is RSA's to state.
 
@@ -189,7 +191,7 @@ Settings worth fixing for every STIG deployment:
 
 | Product | Images and chart signed with cosign | SPDX SBOM | CI vulnerability scan (Trivy) | Release download |
 |---|---|---|---|---|
-| CertAlert | Yes, on release tags, from 0.0.5 by the digest the registry reports; the image also carries a build-provenance attestation | In the download, and attested on the image | Yes | `SHA256SUMS`, signed with GPG |
+| CertAlert | Yes, on release tags, from 0.0.5 by the digest the registry reports; the image also carries a build-provenance attestation | In the download, and attested on the image | Yes | `SHA256SUMS`, signed with GPG (0.0.7's is not signed: see [Releases](releases.md#certalert-007)) |
 | Directory Services Portal | Yes, on release tags | In the download, and attested on the images | Yes | `SHA256SUMS`, signed with GPG |
 | ReadyRoom | Yes, on release tags | In the download, and attested on the image | Yes | `SHA256SUMS`, signed with GPG |
 | RSA Operations Portal | Yes, on release tags (both images) | In the download, and attested on the images | Yes, both images | `SHA256SUMS`, signed with GPG |

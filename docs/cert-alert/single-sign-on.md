@@ -61,7 +61,7 @@ the person or a tenant administrator.
       HTTPS.**
 
 Sign-ins and refusals are recorded in the audit trail as `auth.login` with method `oidc` or `saml`,
-and the reason for a refusal. The account menu shows **via OIDC** or **via SAML**.
+and the reason for a refusal. The account menu shows **signed in via OIDC** or **signed in via SAML**.
 
 With the [notice and consent banner](security.md#notice-and-consent-banner) on, a single sign-on is
 held at the banner like any other sign-in.
@@ -277,7 +277,7 @@ come from `sso.oidc.existingSecret`, and the SAML signing pair from `sso.saml.si
 | Role | May |
 |---|---|
 | `ROLE_USER` | Read the search tables, the certificate inventory and the cached certificate detail |
-| `ROLE_AUDITOR` | Read everything an administrator reads (the Admin page, Integrations, the audit log and its export, the license screen) and change nothing at all |
+| `ROLE_AUDITOR` | Read everything an administrator reads (the Administration pages, Integrations, the audit log and its export, the license screen, and from 0.0.7 the email templates) and change nothing at all |
 | `ROLE_ADMIN` | Also run the jobs, change settings, manage API tokens, webhooks and scheduled reports, and reach the management endpoints |
 
 Everyone who signs in gets `ROLE_USER`. The other two come from any of three sources:
@@ -307,8 +307,10 @@ The only exceptions read or concern the session: the search tables (which `POST`
 verifying the audit chain, saved views (an auditor keeps views of their own), signing in and out, and
 agreeing to the consent banner. From 0.0.3 the inventory export is one of them too (a
 `POST` for its CSRF token, audited as `inventory.exported`): an auditor may export the rows they can
-already read. The pages hide what an auditor cannot use, and the account menu reads
-**Auditor**.
+already read. From 0.0.7 the email template preview is one of them as well: it renders a draft
+and saves and sends nothing. The two post-quantum exports are not (see
+[Security → Permissions matrix](security.md#permissions-matrix)). The pages hide what an auditor
+cannot use, and the account menu reads **Auditor**.
 
 ### Roles from directory groups
 

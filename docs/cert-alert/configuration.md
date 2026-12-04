@@ -174,7 +174,7 @@ still going from a thread of its own, outside this pool.
 | `enabled` | `true` | **Master switch for the scheduler.** `false` disables *every* scheduled job (sweeps, refresh, revocation, round-up, prune, clean-up, audit retention); jobs can then only be triggered through the API |
 | `users-cron` | `0 0 2 * * *` | IC Person sweep |
 | `servers-cron` | `0 0 4 * * *` | IC Non-Person Entity sweep |
-| `refresh-cron` | `0 15 * * * *` | Re-evaluate cached expiry (no LDAP reads) |
+| `refresh-cron` | `0 15 * * * *` | Re-evaluate cached expiry (no LDAP reads). From 0.0.7 it also classifies again, for post-quantum readiness, any certificate classified under another policy, and records the day's post-quantum counts |
 
 ### Prune (`cert-alert.ldap.prune`)
 
@@ -302,10 +302,13 @@ The same rules apply to the revocation check at sign-in
 
 | Property | Default | Description |
 |---|---|---|
-| `enabled` | `true` | `false` removes the Endpoint card and refuses the API |
+| `enabled` | `true` | `false` removes the Endpoint card and refuses the API. From 0.0.7 it also turns off the post-quantum TLS test, which refuses with `409` |
 | `default-port` | `443` | Port offered when the entry's URL names none |
 | `connect-timeout` | `5s` | TCP connect timeout |
 | `read-timeout` | `5s` | TLS handshake timeout |
+
+The post-quantum TLS test (from 0.0.7) uses the same switch and timeouts, and has settings of its
+own under [`cert-alert.pqc.endpoint-test`](#post-quantum-compliance-cert-alertpqc).
 
 ## Notifications (`cert-alert.notifications`)
 
@@ -325,7 +328,7 @@ Per-person notifications and the daily expiry round-up email.
 | `email.subject-prefix` | | `"[cert-alert] "` | Subject prefix |
 | `email.max-per-run` | | `500` | Cap on messages per run. From 0.0.4, where it binds, the soonest expiries are mailed first and the longest-expired wait; the run's result says how many messages were held back (`notMailed`) and a `WARN` is logged on every such run. Everybody is still told on the Notifications page |
 | `email.dry-run` | `CERT_ALERT_EMAIL_DRY_RUN` | `false` | Build every message and send none; write no notifications |
-| `email.template-directory` | `CERT_ALERT_NOTIFICATIONS_EMAIL_TEMPLATE_DIRECTORY` | **absent** | Directory of override templates (`<dir>/email/expiring-user.html` etc.). Must be absent, not empty, to be off |
+| `email.template-directory` | `CERT_ALERT_NOTIFICATIONS_EMAIL_TEMPLATE_DIRECTORY` | **absent** | Directory of override templates (`<dir>/email/expiring-user.html` etc.). Must be absent, not empty, to be off. From 0.0.7 an edit made in the browser wins over it |
 | `retention.enabled` | | `false` | Delete *read* notifications older than `retention.after` (runs after each round-up) |
 | `retention.after` | | `90d` | Age threshold for that deletion |
 
@@ -337,8 +340,29 @@ Packaged templates live in `templates/email/` in the jar:
 |---|---|
 | `expiring-user.html` / `.txt` | The recipient's own certificates |
 | `expiring-server.html` / `.txt` | Certificates on servers the recipient is a contact for |
+| `fragments.html` | The header, the table of certificates and the footer both HTML messages are built from (from 0.0.7). HTML only |
 
-Every message goes out as both HTML and plain text, so change both files of a message.
+Every message goes out as both HTML and plain text, so change both halves of a message.
+
+From 0.0.7 there are two ways to change them, and the packaged templates underneath both. Where
+each template comes from, first match wins, for the HTML and the plain text separately:
+
+1. **An edit made in the browser**, on **Administration › Email templates**, kept in the
+   database with its history. See [Admin guide → Email templates](admin-guide.md#email-templates).
+2. **A file in `email.template-directory`**, where one is configured and holds that template.
+3. **The packaged template.**
+
+Resetting a browser edit hands the template back to the directory's file, or the packaged one.
+Templates edited in the browser need nothing configured here; the rest of this section is about
+the template directory.
+
+!!! warning "From 0.0.7 every template is sandboxed"
+    Every email template, packaged, in the template directory or edited in the browser, is rendered
+    in a [sandbox](admin-guide.md#the-sandbox) that can read the round-up and nothing else. A
+    directory file that calls a method on the model, reaches for a bean or a type, uses `th:utext`
+    or `[(...)]`, inserts from a template other than `email/fragments`, or uses preprocessing
+    (`__${...}__`) was accepted before 0.0.7 and is refused from it. Check yours before upgrading:
+    see [Operator guide → Upgrading to 0.0.7](operator-guide.md#upgrading-to-007).
 
 #### Using your own templates
 
@@ -346,7 +370,8 @@ Put your templates in a directory and point `email.template-directory` at it. **
 you provide are used**; any template that is missing still comes from the jar, so you copy and
 maintain only the ones you change. Start from the packaged copy in
 `src/main/resources/templates/email/` in the CertAlert repository: the model it renders is
-`digest.recipientName`, `digest.headline`, `digest.entries` and each entry's fields.
+`digest.recipientName`, `digest.headline`, `digest.entries` and each entry's fields (listed in
+[Admin guide → The sandbox](admin-guide.md#the-sandbox)).
 
 The files go in an `email` subdirectory of the template directory:
 
@@ -354,7 +379,8 @@ The files go in an `email` subdirectory of the template directory:
 <template directory>/
 └── email/
     ├── expiring-user.html      expiring-user.txt
-    └── expiring-server.html    expiring-server.txt
+    ├── expiring-server.html    expiring-server.txt
+    └── fragments.html          (from 0.0.7)
 ```
 
 === "Release package"
@@ -388,7 +414,7 @@ The files go in an `email` subdirectory of the template directory:
 
     The chart mounts it at `/etc/cert-alert/templates/email` and sets
     `CERT_ALERT_NOTIFICATIONS_EMAIL_TEMPLATE_DIRECTORY`. Keys that are missing fall back to the
-    packaged templates.
+    packaged templates. From 0.0.7 a `fragments.html` key overrides the shared parts.
 
 === "Your own Compose file or the jar"
 
@@ -405,16 +431,52 @@ The files go in an `email` subdirectory of the template directory:
 
     Running the jar directly, set `cert-alert.notifications.email.template-directory` instead.
 
-**Restart after editing.** Templates are read once and cached, so an edit takes effect on the
-next restart. At startup a log line names the directory in use:
-`Email templates will be read from /etc/cert-alert/templates/ before the packaged ones`.
+**No restart needed (from 0.0.7).** The templates are read again as each round-up starts, so an
+edit to a mounted file takes effect at the next run. (Before 0.0.7 they were read once and cached,
+and an edit took effect at the next restart.) At startup a log line names the directory in use:
+`Email templates will be read from /etc/cert-alert/templates before the packaged ones`.
 
 **Off means absent.** To stop using your templates, remove the setting. An empty value is a
 misconfiguration and is reported at startup.
 
 **Check before sending.** The [dry run](admin-guide.md#notifications-administration) (or `CERT_ALERT_EMAIL_DRY_RUN=true`)
 renders every message and sends none. A template that fails to render, for example because of a
-typo in an expression, is shown in red at the top of the dry-run results.
+typo in an expression or something the sandbox refuses, is shown in red at the top of the dry-run
+results. From 0.0.7 the Email templates page also shows a directory file the sandbox refuses, with
+the reason, and its **Preview** runs the same checks on any text you paste in, without saving it.
+
+!!! note "Packaged email from 0.0.7"
+    The packaged templates' grey for dates, serial numbers, DNs and the footer is now `#68727d`
+    (4.9:1 on white) instead of `#7b8794` (3.7:1), and their `<html>` carries `lang="en"`. Copy
+    both into templates of your own if you started from an earlier release's.
+
+## Post-quantum compliance (`cert-alert.pqc`)
+
+From 0.0.7. Which framework certificates are judged by, where its dates come from, and the limits on
+the post-quantum TLS test. What it all means is in [Post-quantum compliance](post-quantum.md).
+
+| Property | Env var | Default | Description |
+|---|---|---|---|
+| `framework` | `CERT_ALERT_PQC_FRAMEWORK` | `nist-ir-8547` | The framework in force until an administrator chooses another on the Post-quantum page: `nist-ir-8547`, `nist-ir-8547-high-impact` or `cnsa-2.0-web` (unverified). A value the standards file does not define stops the start |
+| `standards-file` | `CERT_ALERT_PQC_STANDARDS_FILE` | empty | A standards file of your own, to follow guidance that moved after the release. Empty uses the one in the jar (`pqc/standards.yml`) |
+| `backfill-on-startup` | | `true` | Classify what is already cached once the application has started. The hourly refresh does the same, so `false` only delays it |
+| `page-size` | | `500` | Certificates classified per transaction |
+| `endpoint-test.refused-networks` | | loopback, link-local, unspecified, multicast and broadcast | CIDR ranges the TLS test never connects to, whatever a directory entry says |
+| `endpoint-test.cooldown` | | `30s` | The least time between two tests of one server |
+| `endpoint-test.history` | | `50` | Results kept per server; older ones are removed |
+
+The default `refused-networks` are `127.0.0.0/8`, `::1/128`, `169.254.0.0/16`, `fe80::/10`,
+`0.0.0.0/8`, `::/128`, `224.0.0.0/4`, `ff00::/8` and `255.255.255.255/32`. Setting the list
+replaces them, so keep the ones you still want.
+
+The standards file is read once, at start-up. A file of your own is named in the log:
+`Post-quantum standards read from <file> (revision ...)`. A file that cannot be read stops the
+start.
+
+Neither the release package's `.env` template nor the Helm chart has named entries for these.
+With the release package, add the variables to `.env` (the container reads all of it), and mount
+a standards file in a `docker-compose.override.yml`, which `upgrade.sh` carries into each new
+release. With Helm, use `extraEnv`, and `extraVolumes` and `extraVolumeMounts` for a file.
 
 ## Operator alert channels (`cert-alert.alerts`)
 
@@ -506,7 +568,7 @@ the provider and walkthroughs for Entra ID, Okta and ADFS are in
 
 | Property | Default | Description |
 |---|---|---|
-| `max-rows` | `200000` | The most rows one CSV or Excel download holds |
+| `max-rows` | `200000` | The most rows one CSV or Excel download holds, the post-quantum inventory included (from 0.0.7) |
 | `report-max-rows` | `50000` | The most rows a scheduled report's file holds |
 | `report-recipient-domains` | `[]` | Domains a scheduled report may be e-mailed to (`example.gov`, `*.mil`). **Required for scheduled reports** |
 | `max-reports-per-user` | `20` | Scheduled reports one administrator may own |

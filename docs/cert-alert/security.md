@@ -302,12 +302,15 @@ Two further, **per-server** rights derive from data rather than configuration:
 | Keep saved views of the Certificates page | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Export the inventory (CSV, Excel; auditors from 0.0.3, audited as `inventory.exported`) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | View an entry's audit history | ✓ | ✓ | ✓ | ✓ | ✓ |
-| View the Admin page, the audit log (`/admin/audit`) and the license screen | | | | ✓ | ✓ |
+| View the post-quantum report, policy and TLS results (from 0.0.7; needs `risky-names`) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Export the post-quantum inventory and entity summary (from 0.0.7, audited as `inventory.exported`) | ✓ | ✓ | ✓ | ² | ✓ |
+| View the Administration pages (overview, Integrations), the audit log (`/admin/audit`) and the license screen | | | | ✓ | ✓ |
+| View and preview the email templates (from 0.0.7) | | | | ✓ | ✓ |
 | View Integrations (API tokens, webhooks, deliveries) and scheduled reports | | | | ✓ | ✓ |
 | Verify the audit chain | | | | ✓ | ✓ |
 | Create or revoke API tokens; add, change or delete webhooks; manage scheduled reports | | | | | ✓ |
 | Manage a server's contacts (one at a time or in bulk) | `AUTHENTICATED`¹ | ✓ | ✓ | | ✓ |
-| Run the endpoint probe | `AUTHENTICATED`¹ | ✓ | ✓ | | ✓ |
+| Run the endpoint probe, and from 0.0.7 the post-quantum TLS test | `AUTHENTICATED`¹ | ✓ | ✓ | | ✓ |
 | Add/remove a person's addresses | `AUTHENTICATED`¹ | `AUTHENTICATED`¹ | `AUTHENTICATED`¹ | | ✓ |
 | Create/rename/delete projects; add/remove members | `AUTHENTICATED`¹ | `AUTHENTICATED`¹ | `AUTHENTICATED`¹ | | ✓ |
 | Grant/revoke project administrator | | | | | ✓ |
@@ -320,11 +323,18 @@ Two further, **per-server** rights derive from data rather than configuration:
 | Run revocation check | | | | | ✓ |
 | Run / dry-run the round-up | | | | | ✓ |
 | Change round-up lead days | | | | | ✓ |
+| Edit, revert, reset and send a test of the email templates (from 0.0.7) | | | | | ✓ |
+| Change the post-quantum policy (from 0.0.7) | | | | | ✓ |
 | `/actuator/health`, `/health/**`, `/info`, `/livez`, `/readyz` | public | public | public | public | public |
 | Other actuator endpoints (`metrics`, `loggers`) on the application's port | | | | | ✓ |
 
 ¹ Only when `cert-alert.security.contact-editors: AUTHENTICATED` (default `ADMIN`). An auditor is
 refused these whatever `contact-editors` says.
+
+² In 0.0.7 an auditor's session is refused the two post-quantum exports (`403`): the rule that keeps
+auditors read-only lets through the certificate export's `POST` but not these. The page still
+shows the export menus. An API token with `certificates:read` (which an administrator creates) can
+download them.
 
 Refusals are **403** with a problem-detail body for API calls. The UI hides controls a user cannot
 use (it asks the API whether the current user may edit a given server).
@@ -347,10 +357,10 @@ token as well as a session. Everything else requires signing in.
 | LDAP directory | Sweeps, changelog, password bind, attribute writes, clean-up | `spring.ldap.*` |
 | SMTP | Round-up and alert email | `cert-alert.notifications.email.enabled`, `cert-alert.alerts.email.enabled` |
 | CRL distribution points / OCSP responders (HTTP or `ldap://`) | The nightly revocation check, and the check at sign-in | `cert-alert.revocation.enabled`, `ENS_X509_REVOCATION`, and the fetch policy (`cert-alert.revocation.allowed-hosts`) |
-| Server TLS endpoints | Endpoint probe (user-initiated) | `cert-alert.probe.enabled` |
+| Server TLS endpoints | Endpoint probe and, from 0.0.7, the post-quantum TLS test (both user-initiated) | `cert-alert.probe.enabled`; for the TLS test also `cert-alert.pqc.endpoint-test.refused-networks` |
 | Splunk HEC, syslog | Audit outputs | `ENS_AUDIT_SPLUNK_*`, `ENS_AUDIT_SYSLOG_*` |
 | Identity provider | OIDC discovery document and signing keys; SAML metadata (when given as a URL; from 0.0.4 read again every `cert-alert.sso.saml.metadata-refresh`, an hour) | `cert-alert.sso.*` |
-| Webhook receivers (HTTPS) | Expiry alerts and job results, signed | Admin > Integrations; `cert-alert.webhooks.*` (see [Webhooks](webhooks.md#where-a-webhook-may-go)) |
+| Webhook receivers (HTTPS) | Expiry alerts and job results, signed | Administration › Integrations; `cert-alert.webhooks.*` (see [Webhooks](webhooks.md#where-a-webhook-may-go)) |
 
 Every distribution point and responder address comes out of a certificate, so fetches never go to
 link-local or cloud metadata addresses, go to loopback only when it is named in `allowed-hosts`,
@@ -368,13 +378,47 @@ The endpoint probe connects only to the host named by the entry (`serverURL`, th
 result is judged against the directory. Disable it where reaching servers from CertAlert is not
 acceptable.
 
+From 0.0.7 the **post-quantum TLS test** goes to the same host, on a port the caller chooses. It
+resolves the name once, checks every address against
+`cert-alert.pqc.endpoint-test.refused-networks` (loopback, link-local and cloud metadata,
+unspecified, multicast and broadcast by default) and connects only to the address it checked, so
+the name cannot be re-pointed between check and connection. It sends TLS ClientHellos with
+throwaway key shares and reads only the server's first reply to each, then makes one ordinary
+handshake like the endpoint probe to read the chain; it sends no application data. One server can
+be tested at most once in 30 seconds (`endpoint-test.cooldown`), every test is audited as
+`endpoint.probed`, and `cert-alert.probe.enabled: false` turns it off with the probe. See
+[Post-quantum compliance → Testing a TLS endpoint](post-quantum.md#testing-a-tls-endpoint).
+
+## Email templates
+
+From 0.0.7 an administrator can change the round-up's templates in the browser, and a template is
+code the server runs. So every email template (edited in the browser, in the template directory or
+packaged) is rendered by a template engine of its own, separate from the pages', in a sandbox:
+
+- expressions are evaluated with no bean resolver, no type locator and no constructors, and read
+  only the round-up's own properties, by their getters (never `getClass()`). The only methods are a
+  few string helpers (`#strings.listJoin`, `abbreviate`, `isEmpty`, `toUpperCase`,
+  `toLowerCase`) and a collection's `size()` and `isEmpty()`;
+- the engine resolves the email templates by name and nothing else (no file, classpath or URL), so
+  `th:insert` and `th:replace` reach `email/fragments` at most; link (`@{...}`) and message
+  (`#{...}`) expressions are refused, and so is preprocessing (`__${...}__`);
+- in HTML nothing may be written out unescaped (`th:utext`, `[(...)]`), so a name or subject from
+  the directory is always text;
+- a template is checked before it is saved and whenever it is loaded. Each half is at most 65,536
+  characters and each expression 1,000.
+
+A save is also rendered against every sample round-up before it is kept, and is refused with every
+reason if any fails. The preview shows the rendered HTML in a sandboxed frame with scripts off.
+Every save, revert, reset and test is audited (`email-template.*`), and each version is kept with
+who saved it. See [Admin guide → Email templates](admin-guide.md#email-templates).
+
 ## Directory permissions for the service account
 
 | Need | Access |
 |---|---|
 | Sweeps | Read people and server entries, including the certificate attribute |
 | Changelog connector | Read `cn=changelog` (usually a separate grant) |
-| Editable attributes | Write exactly the attributes defined on the Admin page |
+| Editable attributes | Write exactly the attributes defined on the Administration overview |
 | Certificate clean-up | Write the certificate attribute (and nothing else) |
 
 ## FIPS 140-3 and DISA STIG
