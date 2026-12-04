@@ -16,7 +16,7 @@ so the two never drift apart.
 | File | What it holds | Roughly |
 |---|---|---|
 | [`llms.txt`](https://winllc.github.io/ens-apps-documentation/llms.txt) | An index: every page of the site, grouped by application, each with a link to its Markdown copy | 3,000 tokens |
-| [`llms-full-cert-alert.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-cert-alert.txt) | Every CertAlert page in one file | 150,000 tokens |
+| [`llms-full-cert-alert.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-cert-alert.txt) | Every CertAlert page in one file | 190,000 tokens |
 | [`llms-full-directory-services-portal.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-directory-services-portal.txt) | Every Directory Services Portal page | 175,000 tokens |
 | [`llms-full-readyroom.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-readyroom.txt) | Every ReadyRoom page | 230,000 tokens |
 | [`llms-full-rsa-operations-portal.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-rsa-operations-portal.txt) | Every RSA Operations Portal page | 180,000 tokens |
