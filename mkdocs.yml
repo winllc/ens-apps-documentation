@@ -86,6 +86,7 @@ nav:
       - User guide: cert-alert/user-guide.md
       - Additional guidance:
           - Single sign-on and roles: cert-alert/single-sign-on.md
+          - Post-quantum compliance: cert-alert/post-quantum.md
           - Exports, saved views and scheduled reports: cert-alert/exports-and-reports.md
           - API reference: cert-alert/api-reference.md
           - Webhooks: cert-alert/webhooks.md

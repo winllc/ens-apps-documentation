@@ -64,12 +64,12 @@ Each version holds these files:
 | ReadyRoom | `readyroom` | `oci://ghcr.io/winllc/charts/readyroom` |
 | RSA Operations Portal | `rsa-operations-portal` | `oci://ghcr.io/winllc/charts/rsa-operations-portal` |
 
-The newest version tagged in each product's repository, as of 25 November 2026. The **Downloads**
-page is the authority on what is available:
+The newest version tagged in each product's repository, as of 25 November 2026 (CertAlert: 3
+December 2026). The **Downloads** page is the authority on what is available:
 
 | Product | Newest version | Notes |
 |---|---|---|
-| CertAlert | 0.0.5 | 0.0.3 and 0.0.4 were tagged but have no download: see [below](#versions-without-a-download) |
+| CertAlert | 0.0.7 | Its `SHA256SUMS` is not signed: see [CertAlert 0.0.7](#certalert-007). 0.0.3 and 0.0.4 were tagged but have no download: see [below](#versions-without-a-download) |
 | Directory Services Portal | 0.0.11 | |
 | ReadyRoom | 0.0.11 | |
 | RSA Operations Portal | 0.0.3 | |
@@ -159,6 +159,23 @@ fails for them), and no bundle, SBOM or checksum file was uploaded, so neither v
 **Downloads** page. Use 0.0.5 or later, whose release signs by the registry's digest. 0.0.5 is
 0.0.4's code with that one change to the release pipeline, so everything these pages say arrived
 in CertAlert 0.0.4 reaches a release-package installation with 0.0.5.
+
+#### CertAlert 0.0.7
+
+CertAlert 0.0.7 (tagged 3 December 2026) was published in full, except for the signature over the
+checksums:
+
+- the image `ghcr.io/winllc/cert-alert:0.0.7`, signed with cosign by the registry's digest, with
+  its SPDX SBOM attached as a signed attestation and a signed build-provenance attestation
+  (`gh attestation verify`, above);
+- the Helm chart `oci://ghcr.io/winllc/charts/cert-alert`, version 0.0.7, signed with cosign;
+- the deployment bundle, the chart's `.tgz`, the SPDX SBOMs and `SHA256SUMS`, uploaded under
+  `cert-alert/0.0.7/` and listed on the **Downloads** page.
+
+`SHA256SUMS` was **not signed with GPG** for this release, so there is no `SHA256SUMS.asc`. As for
+any [release with no `SHA256SUMS.asc`](#verifying): run `sha256sum -c SHA256SUMS`, confirm the
+checksums with ENS Solutions over another channel before installing, and verify the image and the
+chart with cosign, which does not depend on the GPG key.
 
 ### Installing
 

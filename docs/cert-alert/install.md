@@ -69,6 +69,13 @@ The package includes PostgreSQL (`postgres:17.11-alpine`). You do not need your 
 CertAlert 0.0.3 and 0.0.4 were not published as release packages: the release package after 0.0.2
 is 0.0.5, and it includes everything these pages mark *from 0.0.3* or *from 0.0.4*.
 
+CertAlert 0.0.7 (tagged 3 December 2026) is published as the image `ghcr.io/winllc/cert-alert:0.0.7`,
+signed with cosign and carrying SBOM and build-provenance attestations, the signed Helm chart, and
+the release package with its SPDX SBOMs and `SHA256SUMS`. Its `SHA256SUMS` is **not** signed with
+GPG, so there is no `SHA256SUMS.asc`: run the `sha256sum` check, confirm the checksums with ENS
+Solutions over another channel, and verify the image and the chart with cosign. See
+[Releases → CertAlert 0.0.7](../releases.md#certalert-007).
+
 The files are delivered from ENS Solutions' own storage, not from GitHub Releases. Importing the
 release key and verifying the cosign signatures of the image and the chart are described in
 [Releases and downloads](../releases.md).
@@ -142,8 +149,8 @@ Choose one:
 - **`ENS_LICENSE` in `.env`.** The license text itself: the token between the file's `BEGIN` and
   `END` lines, or the whole file base64-encoded (`base64 -w0 license.lic`). It is installed at
   start if no license is installed yet, or if it is a newer revision of the installed one.
-- **The license screen.** Upload it at **Administration → License** (`/admin/license`) after the
-  first start.
+- **The license screen.** Upload it on the license screen (`/admin/license`; from 0.0.7, **Manage
+  the license** at the foot of **Administration › Overview**) after the first start.
 
 From 0.0.4 a license that is not yet valid, or has already expired, is not installed over a license
 that is in full effect: the upload is refused with the reason (*This license starts on …*, or
@@ -305,6 +312,18 @@ release means restoring that backup.
       set it; a new `.env` sets it.
     - **Webhook proxy.** `CERT_ALERT_WEBHOOKS_PROXY_HOST` and `_PORT` (with optional credentials)
       send webhooks through an HTTP forward proxy; unset, they connect directly as before.
+
+    Upgrading to 0.0.7, nothing new has to be set in `.env`:
+
+    - **Your own email templates.** `email-templates/` is carried across as before, but from 0.0.7
+      every template is rendered in a sandbox, and a file that reaches outside it is refused. Check
+      yours before upgrading: see
+      [Operator guide → Upgrading to 0.0.7](operator-guide.md#upgrading-to-007). An edit to a file
+      there now takes effect at the next round-up, without a restart.
+    - **Post-quantum.** The new `CERT_ALERT_PQC_FRAMEWORK` and `CERT_ALERT_PQC_STANDARDS_FILE` are
+      not in `env.template`; add them to `.env` only to change the default (see
+      [Configuration → Post-quantum compliance](configuration.md#post-quantum-compliance-cert-alertpqc)).
+      Run **Sync directory** once after the upgrade.
 
     Read the upgrade notes in the package's `README.md` before upgrading.
 
@@ -624,6 +643,21 @@ Migrations are not undone by `helm rollback`: going back means restoring the bac
     The behaviour changes that need no setting are in
     [Operator guide → Upgrading to 0.0.5](operator-guide.md#upgrading-to-005).
 
+!!! note "Before you upgrade to 0.0.7"
+    - **No values change.** The chart has no new values in 0.0.7.
+    - **Your own email templates.** From 0.0.7 every email template, the ones in
+      `notifications.email.templatesConfigMap` included, is rendered in a sandbox, and one that
+      reaches outside it is refused. Check yours before upgrading: see
+      [Operator guide → Upgrading to 0.0.7](operator-guide.md#upgrading-to-007). A `fragments.html`
+      key in the ConfigMap now overrides the shared header, table and footer.
+    - **Post-quantum.** To judge by another framework than `nist-ir-8547`, or to use a standards file
+      of your own, set `CERT_ALERT_PQC_FRAMEWORK` and `CERT_ALERT_PQC_STANDARDS_FILE` in `extraEnv`
+      (and mount the file with `extraVolumes` and `extraVolumeMounts`). Run **Sync directory** once
+      after the upgrade.
+    - **The post-quantum TLS test** connects, when somebody asks, to a server's own host. With
+      `networkPolicy.enabled`, it reaches the ports in `networkPolicy.egress.web`, as the endpoint
+      probe does.
+
 ### 7. Uninstall
 
 ```bash
@@ -711,6 +745,13 @@ whoever signs in. The sign-in page lists one account per role (`demo.admin`, `de
 
 4. Reset it, license included, with `down -v` and the same `-f` and `-p` options.
 
+From 0.0.7 the demo has something in every [post-quantum](post-quantum.md) class: three healthy
+servers carry post-quantum certificates (ML-DSA-65 under an ML-DSA-65 authority, ML-DSA-44 under
+the RSA authority, and a composite ML-DSA-65 with ECDSA P-256), and two servers carry stated
+post-quantum TLS results, one negotiating the ML-KEM hybrids and one classical throughout. The
+demo's servers do not exist, so those results are stated, not measured, and say so. The Email
+templates page previews, but saves nothing.
+
 ## Setup for both methods
 
 ### Directory
@@ -795,7 +836,8 @@ whoever signs in. The sign-in page lists one account per role (`demo.admin`, `de
         The admin identifiers are empty by default. Without an administrator, nobody can install
         the license or run the first sync. See [Security](security.md#roles).
 
-5. **License**: open the license screen, `/admin/license` (**Administration → License**). It shows
+5. **License**: open the license screen, `/admin/license` (from 0.0.7, **Manage the license** at the
+   foot of **Administration › Overview**). It shows
    whether a license is installed, and this installation's id. Until one is installed, only
    sign-in and this screen work, and administrators are sent here. Upload the license if you did
    not give it to the installer. To bind a license to this installation, enter the id on the ENS
@@ -803,7 +845,7 @@ whoever signs in. The sign-in page lists one account per role (`demo.admin`, `de
 6. **Populate the cache**: press **Sync directory** on the People or Servers page (or
    `POST /api/v1/sync`). Badges show entries seen and certificates cached per job. Or wait for the
    nightly sweeps (02:00 and 04:00 UTC).
-7. **Verify**: the People and Servers stat cards show totals, and `GET /api/v1/sync/runs` shows
+7. **Verify**: the People and Servers pages show totals across the top, and `GET /api/v1/sync/runs` shows
    `COMPLETED` runs.
 8. **X.509 sign-in** works only after the first sync, because client certificates are matched
    against certificates already cached from the directory.

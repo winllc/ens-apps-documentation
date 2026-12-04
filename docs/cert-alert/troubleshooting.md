@@ -14,6 +14,14 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     `cert-alert.notifications.email.template-directory` is set but **empty**. The setting must be
     absent to be off. Remove it, or point it at a directory.
 
+??? failure "Startup fails: `cert-alert.pqc.framework is '...', which the standards file does not define` (from 0.0.7)"
+    `CERT_ALERT_PQC_FRAMEWORK` names a framework the standards file does not have. The message
+    lists the ones it does: `nist-ir-8547`, `nist-ir-8547-high-impact` and `cnsa-2.0-web` in the
+    file that ships. With a standards file of your own (`CERT_ALERT_PQC_STANDARDS_FILE`), check it
+    defines the framework you named. A file that cannot be read at all also stops the start: check
+    the path and that the container (uid 185) can read it. See
+    [Post-quantum compliance → A standards file of your own](post-quantum.md#a-standards-file-of-your-own).
+
 ??? failure "Release package: `set CERT_ALERT_... in .env`"
     `docker compose` stops before starting anything when a required setting is empty. Fill in the
     named setting in `.env` and run `./install.sh` (or `docker compose up -d`) again.
@@ -97,12 +105,12 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     old copy: restore the route, or with a `file:` location replace the file. A
     `metadata-refresh` of `0` turns the re-reading off.
 
-??? failure "Nobody can trigger the first sync / no Admin menu"
+??? failure "Nobody can trigger the first sync / no Administration menu"
     `cert-alert.security.admin-identifiers` is empty (the default) or does not name your `uid` or
     your entry's DN. Add your uid (or your entry's DN, as a YAML list item) and restart. An e-mail
     address and a `cn` do not count. See [Security → Roles](security.md#roles).
 
-??? failure "I lost the Admin menu after upgrading"
+??? failure "I lost the Administration menu after upgrading"
     `admin-identifiers` named you by something that no longer grants the role: an e-mail address
     (the startup log warns about each one and names the uid to use), a `cn`, display name or
     preferred name. Replace it with your `uid` or your entry's DN, and restart.
@@ -358,8 +366,33 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     log. `ens_certalert_mail_outbox{state="pending"}` shows how many are waiting.
 
 ??? failure "Custom template edits have no effect"
-    Templates are read once and cached: restart. Files must be under an `email/` subdirectory of
-    the configured directory.
+    - From 0.0.7 an edit made on **Administration › Email templates** wins over the template
+      directory. The **Templates** table says where each half comes from now (*Edited here*,
+      *Override directory*, *Packaged*); **Reset to default** hands a template back to the
+      directory.
+    - Files must be under an `email/` subdirectory of the configured directory.
+    - From 0.0.7 templates are read again as each round-up starts, so an edit takes effect at the
+      next run. Before 0.0.7 they were read once and cached: restart.
+
+??? failure "A template is refused after upgrading to 0.0.7, or the dry run shows a message that could not be built"
+    From 0.0.7 every email template is rendered in a sandbox, template directory files included. A
+    file that calls a method on the model, reaches for a bean or a type, uses `th:utext` or
+    `[(...)]`, inserts from a template other than `email/fragments`, or uses preprocessing
+    (`__${...}__`) is refused where it used to render. The **Email templates** page shows it with
+    the reason, line by line. Paste the file into the editor and press **Preview** to see every
+    reason without saving anything, change the expression to read the round-up's own properties
+    (see [Admin guide → The sandbox](admin-guide.md#the-sandbox)), and save it there or in the
+    directory. A CSS rule written `*{` reads as an expression: write `* {`.
+
+??? failure "Saving an email template: *The sandbox will not take this*"
+    Every reason is listed with its line, and nothing was saved. The save also renders the template
+    against every sample round-up, so a property the round-up does not have (`${digest.nmae}`) is
+    refused here rather than at the next run.
+
+??? info "No **Send a test to me** on the Email templates page"
+    It is offered only where a mail server is configured (`spring.mail.host`), and only to
+    administrators. The test goes to your own address in the directory; an account the directory
+    publishes no address for cannot be sent one.
 
 ??? failure "Webhook deliveries fail through the egress proxy (from 0.0.3)"
     - The proxy answers `CONNECT` with something other than 2xx: a 407 means it wants credentials
@@ -424,6 +457,54 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     Shown only when `cert-alert.probe.enabled` is `true`, the entry has a `serverURL` or
     `icServerAddress`, and you may manage that server (point of contact, project administrator or
     admin).
+
+## Post-quantum
+
+??? info "No **Post-quantum** on the bar, or no readiness cards (from 0.0.7)"
+    Post-quantum readiness is part of risk analysis: the license must include `risky-names`. The
+    certificates are classified either way, so the page is complete as soon as the feature is
+    licensed.
+
+??? info "No **Post-quantum TLS** card on a server page"
+    It needs both `risky-names` and `endpoint-checks` in the license. It is then shown to whoever
+    may run the test on that server (point of contact, project administrator or administrator), and
+    to everybody else once the server has results.
+
+??? failure "The TLS test answers *Probing unavailable*, *Nowhere to test* or *Tested moments ago*"
+    - *Probing unavailable*: `cert-alert.probe.enabled` is `false`.
+    - *Nowhere to test*: the entry publishes neither a `serverURL` nor an `icServerAddress`.
+    - *Tested moments ago*: one test per server per `cert-alert.pqc.endpoint-test.cooldown`
+      (30 seconds); the message says when it can run again.
+
+??? failure "A TLS test is an **Error**: *... resolves to ..., in ..., which cert-alert.pqc.endpoint-test.refused-networks refuses*"
+    The entry's host resolves to an address in a refused range: loopback, link-local (where cloud
+    metadata services listen), unspecified, multicast or broadcast by default. That is deliberate:
+    the directory decides the address, not the person pressing **Test**. Correct the entry, or, if
+    a range is genuinely yours to test, set `refused-networks` without it (the list replaces the
+    default). Other errors are the connection's own: a timeout, refused connection or unknown host.
+
+??? info "The **Certificate** check says *The served certificate could not be read*"
+    Java 21, which CertAlert runs on, cannot complete a handshake with a server whose only
+    certificate is ML-DSA, or with one that refuses classical key exchange altogether. The key
+    exchange checks still ran; the certificate is not judged. Its class from the directory's copy
+    is on the server's **Post-quantum readiness** card.
+
+??? info "*N certificate(s) have not yet been classified under the policy in force*"
+    After an upgrade or a policy change the classification runs in the background, a page at a
+    time; the log says `Post-quantum classification under ...: N examined, M changed` when it
+    finishes. Certificates cached before 0.0.7 are classified from their algorithm names until a
+    sweep records their OIDs: run **Sync directory** once after upgrading.
+
+??? warning "The Post-quantum page warns that the framework's values are unverified"
+    The CNSA 2.0 framework's dates and parameter sets could not be checked against the NSA's
+    documents when the standards file was written, and are marked unverified. Confirm them against
+    the NSA documents before relying on them, or use a NIST framework. See
+    [Post-quantum compliance](post-quantum.md).
+
+??? failure "An auditor's post-quantum export is refused (`403`)"
+    In 0.0.7 the rule that keeps auditors read-only lets the certificate export through but not the
+    two post-quantum exports. An auditor can read the same rows on the page; an API token with
+    `certificates:read` can download the files.
 
 ## Directory writes
 

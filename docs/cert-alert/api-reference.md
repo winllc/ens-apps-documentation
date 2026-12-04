@@ -42,16 +42,25 @@ The read paths an integration usually wants:
 | `GET` | `/api/v1/summary/expiry` | `certificates:read` | Counts by state, expiring within 7/30/60/90 days, revoked, by owner type; takes the same filters |
 | `GET` | `/api/v1/servers`, `/api/v1/servers/{id}` | `certificates:read` | Servers, `?q=&certificateStatus=`; `?pocUserId=` (a person's id: the servers they are point of contact for) or `?pocEmail=` (an address, case aside) |
 | `GET` | `/api/v1/people`, `/api/v1/people/{id}` | `people:read` | People, `?q=&certificateStatus=` |
+| `GET` | `/api/v1/pqc/summary`, `/api/v1/pqc/entities` | `certificates:read` | Post-quantum readiness, overall and per server, person, project and organization (from 0.0.7); see [Post-quantum](#post-quantum) |
+| `POST` | `/api/v1/pqc/export/certificates?format=csv\|xlsx` | `certificates:read` | The post-quantum cryptographic inventory, as a file (from 0.0.7) |
 | `GET` | `/api/v1/jobs`, `/api/v1/jobs/{id}` | `jobs:read` | Job runs |
 | `POST` | `/api/v1/sync`, `/api/v1/revocation/check`, `/api/v1/notifications/digest`, ... | `jobs:run` | Start a job: `202` and a run to poll (see [Sync and jobs](#sync-and-jobs)) |
 
 Lists answer `{"content":[...],"page":0,"size":100,"totalElements":…,"totalPages":…}`. `size` is
 capped at `cert-alert.api.max-page-size` (500).
 
+From 0.0.7 `GET /api/v1/certificates` (and its export) also filters by post-quantum readiness, where
+risk analysis is licensed: `pqc` (`NON_COMPLIANT`, `VULNERABLE`, `UNKNOWN`, `HYBRID`,
+`QUANTUM_SAFE`; repeat it or separate with commas), `pqcKey` (`RSA 2048`, `ML-DSA-65`, exact, case
+aside; repeatable) and `pqcDueBy` (an ISO date: due to migrate on or before it). Its rows carry
+`pqcReadiness`, `pqcKey`, `pqcSignature`, `pqcMigrateBy` and `pqcReason`, left out where risk
+analysis is not licensed or the certificate is not yet classified.
+
 ### API tokens
 
-Administrators create and revoke tokens on **Admin > Integrations** (`/admin/integrations`);
-auditors can see the list.
+Administrators create (**New API token**) and revoke tokens on **Administration › Integrations**
+(`/admin/integrations`); auditors can see the list.
 
 - **Created with** a name, one or more scopes and, optionally, an expiry date. The token (`cat_`
   and 43 characters) is shown **once**, in the response that creates it. CertAlert keeps only its
@@ -107,12 +116,12 @@ auditors can see the list.
 
 | Scope | Needs the creator to be | Allows |
 |---|---|---|
-| `certificates:read` | signed in | The certificate inventory and its export, expiry summaries, servers and their certificates, contacts and attributes, projects, revocation counts, server stats |
-| `people:read` | signed in | People, their certificates and addresses, people stats |
+| `certificates:read` | signed in | The certificate inventory and its export, expiry summaries, servers and their certificates, contacts and attributes, projects, revocation counts, server stats; from 0.0.7 the post-quantum report, its exports and the post-quantum TLS results |
+| `people:read` | signed in | People, their certificates and addresses, people stats; from 0.0.7 a person's post-quantum readiness |
 | `jobs:read` | auditor or administrator | Job runs, sync history, changelog status |
 | `jobs:run` | administrator | Start the sweeps, refresh, changelog poll, revocation check and round-up (implies `jobs:read`) |
 | `inventory:write` | administrator | Points of contact, projects and their members, server attribute values |
-| `admin` | administrator | Everything above, plus pruning, certificate clean-up, project administrators, the endpoint probe, the audit trail and its export, attribute definitions and the license |
+| `admin` | administrator | Everything above, plus pruning, certificate clean-up, project administrators, the endpoint probe, the audit trail and its export, attribute definitions and the license; from 0.0.7 the post-quantum TLS test, the post-quantum policy and the email templates |
 
 The full list of which method and path needs which scope is in the OpenAPI document.
 
@@ -146,7 +155,8 @@ The full list of which method and path needs which scope is in the OpenAPI docum
   header named by the page's `_csrf_header` meta tag (value in `_csrf`). Token calls need none.
 - **Auditors**: a session with `ROLE_AUDITOR` is refused (`403`) on every `POST`, `PUT` and `DELETE`
   except the DataTables queries, audit-chain verification and their own saved views (and, from
-  0.0.3, the inventory export). See
+  0.0.3, the inventory export; from 0.0.7, the email template preview). The two post-quantum
+  exports are not among them in 0.0.7, so an auditor's session is refused them. See
   [Single sign-on and roles](single-sign-on.md#the-auditor-changes-nothing).
 - **Unauthenticated** API calls get `401`; **forbidden** ones get `403`.
 - **Errors** are RFC 7807 problem details (`application/problem+json`) with a `detail` message.
@@ -300,6 +310,62 @@ Response fields: `host`, `port`, `reachable`, `error`, `protocol`, `cipherSuite`
 `presented`, `chain`, `expected`, `findings[]` (`name`, `label`, `severity`, `problem`),
 `problem`, `checkedAt`. Refused when `cert-alert.probe.enabled` is `false`.
 
+From 0.0.7 the post-quantum TLS test is `POST /api/v1/servers/{id}/pqc-test?port=`: see
+[Post-quantum](#post-quantum).
+
+## Post-quantum
+
+From 0.0.7. Everything here needs the `risky-names` licensed feature, and the TLS test and its
+results `endpoint-checks`. What it reports is described in
+[Post-quantum compliance](post-quantum.md).
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| `GET` | `/api/v1/pqc/summary` | user | The whole report: counts by class (`UNCLASSIFIED` for any not yet classified), by key and by signature, the milestones, the trend, the ten worst of each kind of entity, the latest TLS tests and the policy |
+| `GET` | `/api/v1/pqc/policy` | user | The policy in force, each value with its source, checked date and status (`Verified`, `Draft`, `Unverified`) |
+| `GET` | `/api/v1/pqc/entities?type=` | user | Every entity's counts by class, worst first. `type` is `server`, `person`, `project`, `organization` or `sub-organization`; all of them when left out |
+| `GET` | `/api/v1/pqc/servers/{id}` | user | One server's certificates and TLS tests |
+| `GET` | `/api/v1/pqc/people/{id}` | user (`people:read`) | One person's certificates |
+| `GET` | `/api/v1/pqc/endpoint-tests?limit=` | user | The newest TLS tests across all servers (`limit` 1–500, default 50) |
+| `GET` | `/api/v1/servers/{id}/pqc-tests` | user | One server's TLS tests, newest first (up to 50) |
+| `POST` | `/api/v1/servers/{id}/pqc-test?port=` | server (token: `admin`) | Run the TLS test now. `409` when probing is off, the entry names no address, or the server was tested within `cert-alert.pqc.endpoint-test.cooldown`; a refused address is a result of `ERROR`. Audited as `endpoint.probed` |
+| `POST` | `/api/v1/pqc/export/certificates?format=csv\|xlsx` | user (not auditors in a session) | The inventory, one row per certificate, with the certificate filters and `pqc`, `pqcKey`, `pqcDueBy`, `ownerType`, `serverId`, `userId`, `projectId`; capped at `cert-alert.exports.max-rows` (`X-CertAlert-Truncated: true` when cut). Audited as `inventory.exported` |
+| `POST` | `/api/v1/pqc/export/entities?format=csv\|xlsx` | user (not auditors in a session) | The entity summary. Audited as `inventory.exported` |
+| `GET` | `/api/v1/admin/pqc/policy` | admin, auditor | The policy, for changing it |
+| `PUT` | `/api/v1/admin/pqc/policy` | admin | `{"framework": "nist-ir-8547", "overrides": {"deprecated": "2029-12-31"}}`: choose the framework and move milestones (keyed by milestone id; dates 2020-01-01 to 2060-12-31). Answers `{"policy", "reclassification"}`, the background run to poll at `/api/v1/jobs/{id}`. Audited as `settings.changed` |
+| `DELETE` | `/api/v1/admin/pqc/policy` | admin | Back to `cert-alert.pqc.framework` and its published dates; answers the same |
+
+`POST /api/v1/datatables/pqc/certificates` is the Post-quantum page's own table (a session, not a
+token), with the same filters.
+
+A TLS test carries `serverId`, `serverName`, `host`, `port`, `testedAt`, `testedBy`, `framework`,
+`outcome` (`PASS`, `PARTIAL`, `FAIL`, `ERROR`) and `outcomeLabel`, `summary`, `tls13`,
+`classicalAccepted`, `tls12Accepted`, `preferredGroup`, `groupsSupported`, `groupsRefused`,
+`certificateKey`, `certificateSignature`, `certificateReadiness`, `chain`, and `checks` (each
+`id`, `label`, `outcome` `PASS`, `WARN`, `FAIL` or `INFO`, and `explanation`). The `POST` answers
+the test it ran.
+
+## Email templates
+
+From 0.0.7. The templates behind **Administration › Email templates**; needs the `notifications`
+licensed feature. `{template}` is `expiring-user`, `expiring-server` or `fragments`. See
+[Admin guide → Email templates](admin-guide.md#email-templates).
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| `GET` | `/api/v1/admin/email-templates` | admin, auditor | Every template, and where each half comes from |
+| `GET` | `/api/v1/admin/email-templates/{template}` | admin, auditor | One template: its `html` and `text` halves and the packaged `defaultHtml` and `defaultText`, each `{content, source, sourceLabel}` (`source` is `UI`, `DIRECTORY` or `PACKAGED`), with `version`, `updatedBy`, `updatedAt` and the `subject` |
+| `PUT` | `/api/v1/admin/email-templates/{template}` | admin | Save `{"html": "...", "text": "...", "note": "..."}`. `html` is required; `text` left out keeps the plain text as it is; `note` at most 500 characters. A template the sandbox refuses answers `400` (`application/problem+json`, title *Template refused*) with every reason in `problems`, and nothing is saved |
+| `DELETE` | `/api/v1/admin/email-templates/{template}` | admin | Reset: take this page's edit away (written as a version) |
+| `GET` | `/api/v1/admin/email-templates/{template}/versions` | admin, auditor | The history, newest first, without the text. `action` is `EDITED`, `REVERTED` or `RESET` |
+| `GET` | `/api/v1/admin/email-templates/{template}/versions/{version}` | admin, auditor | One version with its text (a reset has none) |
+| `POST` | `/api/v1/admin/email-templates/{template}/versions/{version}/revert` | admin | Save that version again as a new one, checked again |
+| `POST` | `/api/v1/admin/email-templates/{template}/preview` | admin, auditor | Render `{"html", "text", "message", "entryId", "named"}` (any of them left out: what is saved, against the named sample) and save and send nothing. Answers `message`, `to`, `about`, `subject`, `html`, `text`, `note` and `sample` |
+| `POST` | `/api/v1/admin/email-templates/{template}/test` | admin (session only) | Send the preview to the signed-in administrator's own directory address. `409` where no mail server is configured |
+
+With an API token, everything here but the test needs the `admin` scope. Saves, reverts, resets
+and tests are audited as `email-template.changed`, `.reverted`, `.reset` and `.test-sent`.
+
 ## Revocation
 
 | Method | Path | Access | Purpose |
@@ -365,12 +431,18 @@ Definition body:
 | `GET` | `/api/v1/notifications/unread-count` | user | What the bell shows |
 | `POST` | `/api/v1/notifications/{id}/read` | user | Mark one read |
 | `POST` | `/api/v1/notifications/read-all` | user | Mark all read |
-| `POST` | `/api/v1/notifications/digest[?dryRun=true]` | admin | Run the round-up now, or rehearse it |
+| `POST` | `/api/v1/notifications/digest[?dryRun=true[&background=true]]` | admin | Run the round-up now, or rehearse it. From 0.0.7 `background=true` with `dryRun=true` answers `202` with a run to poll at `/api/v1/jobs/{id}`, whose `result` is the rehearsal |
 | `GET` | `/api/v1/notifications/settings` | user | Lead days and who set them |
 | `PUT` | `/api/v1/notifications/settings` | admin | `{"leadDays": 45}` (1–365) |
 
 Settings response: `leadDays`, `configuredLeadDays`, `fromConfiguration`, `minimumLeadDays`,
 `maximumLeadDays`, `updatedAt`, `updatedBy`, `emailEnabled`, `editable`.
+
+A dry run in the background (from 0.0.7; what the Notifications page uses) runs one at a time,
+under a lock of its own, so it never holds up the real round-up, and is not recorded as a run of
+the round-up: no `job.completed` record, metric or webhook. It leaves the run and the
+`job.requested` audit record of who asked. Without `background` a dry run answers `200` at once,
+as before. With an API token it needs `jobs:run`.
 
 The round-up (real or dry run) returns `certificates`, `peopleTold`, `emailsSent`, `dryRun`,
 `emailEnabled`, `note` (why nothing would be sent, where that applies), `failures` (messages that

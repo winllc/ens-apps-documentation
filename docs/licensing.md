@@ -290,7 +290,7 @@ band, evaluations and pilots, or when ENS adds them to an order.
 
 | Product | Feature ids |
 |---|---|
-| CertAlert (`certalert`) | `directory-sync`, `changelog-sync`, `notifications`, `metrics`, `projects`, `revocation-checks`, `endpoint-checks`, `risky-names`, `directory-cleanup`, `classification-banners`, `multi-directory` (Enterprise, not yet in the product) |
+| CertAlert (`certalert`) | `directory-sync`, `changelog-sync`, `notifications`, `metrics`, `projects`, `revocation-checks`, `endpoint-checks` (the endpoint probe, which finds the certificate a server actually serves, and from v0.0.7 the [post-quantum TLS test](cert-alert/post-quantum.md#testing-a-tls-endpoint)), `risky-names` (flags certificates with risky names, keys and algorithms, and from v0.0.7 reports their [post-quantum readiness](cert-alert/post-quantum.md)), `directory-cleanup`, `classification-banners`, `multi-directory` (Enterprise, not yet in the product) |
 | Directory Services Portal (`directory-portal`) | `directory-editor`, `form-builder`, `self-service-profile`, `white-pages`, `smart-card-sign-in`, `metrics`, `data-analysis`, `schema-transfer`, `multi-directory` (Enterprise, from v0.0.6: several LDAP directories in one portal; failover within one directory needs no feature). Group access (v0.0.7) has no id of its own: `directory-editor` or `self-service-profile` turns it on |
 | ReadyRoom (`readyroom`) | `attendance`, `calendar`, `absence-alerts`, `metrics` (metrics and reports), `org-chart`, `classification-banners` |
 | RSA Operations Portal (`mfa-portal`) | `self-service`, `trusted-agents`, `help-desk`, `shipments`, `scheduled-jobs`, `branding`, `reports`, `bulk-upload`, `group-email` |

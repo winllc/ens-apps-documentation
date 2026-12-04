@@ -99,7 +99,7 @@ one replica.
 
 **The database** is the one shared dependency: run PostgreSQL with your own high-availability
 setup (with Helm, an external server). Losing it stops every replica. Jobs missed while CertAlert
-was down run at their next scheduled time, or on demand from the Admin page.
+was down run at their next scheduled time, or on demand from the Administration pages.
 
 ## Disaster recovery
 
@@ -130,7 +130,7 @@ after the last backup are lost, and so are audit events that were not forwarded 
       screen and ask ENS Solutions to re-bind or re-issue the license.
 3. Start it: `docker compose up -d`.
 4. Check: `docker compose ps` shows it healthy; the license screen shows the expected state and
-   installation id; **Admin → Audit log → Verify integrity** reports the chain intact; sign in as
+   installation id; **Administration › Audit log → Verify integrity** reports the chain intact; sign in as
    an administrator; run **Sync directory** and check the run completes.
 
 With Helm: install the same chart version into the new cluster with your values and Secrets and

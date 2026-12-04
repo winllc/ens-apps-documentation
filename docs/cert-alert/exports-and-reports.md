@@ -12,16 +12,22 @@ window, issuer, key algorithm, key size, hash algorithm, revocation, and, where 
 names. In the API the same filters are query parameters, for example
 `?status=EXPIRING_SOON&expiresWithinDays=30&issuer=DigiCert&keyAlgorithm=RSA&keySizeMax=2047&hashAlgorithm=SHA-1&ownerType=SERVER&q=web`.
 
+From 0.0.7 the search box sits in a filter bar above the table; **Filters** opens the rest, and
+each filter applied is shown as a chip beside it (press a chip to take it off). **Apply filters**
+and **Clear** are at the foot of the panel. The API also takes the post-quantum filters `pqc`,
+`pqcKey` and `pqcDueBy` (see [API reference](api-reference.md#public-api)).
+
 ## Export CSV and Export Excel
 
-The two buttons download the filtered inventory without the paging: one row per certificate with its
+The **Export** menu (**CSV** or **Excel**; before 0.0.7, two buttons **Export CSV** and **Export
+Excel**) downloads the filtered inventory without the paging: one row per certificate with its
 holder, DN, points of contact, subject, issuer, serial, fingerprint, validity, days left, state, key,
 signature and hash algorithms, names, use, revocation and risk flags. In the API:
 `POST /api/v1/certificates/export` with `format=csv` or `format=xlsx` and the filters, in the query
 string or a form body.
 
 - **A `POST`, because it is audited.** Each export is recorded as `inventory.exported`, with the
-  format, the filters and the row count, before a byte is sent. The buttons submit a form carrying
+  format, the filters and the row count, before a byte is sent. The menu submits a form carrying
   the CSRF token, so another site cannot make a signed-in browser export. Exporting works in a
   read-only license and in the demo: it changes nothing but the audit trail. From 0.0.3 an
   auditor may export too, like the rows the export contains; before that an auditor is
@@ -42,22 +48,25 @@ string or a form body.
 
 ## Saved views
 
-**Save view** keeps the current filters under a name, for the person who saved them only
-(`/api/v1/saved-views`). Saving under a name already used replaces it. Only a filter is ever kept:
+**Saved views…**, in the filter bar, applies a view. To keep the current filters, open **Filters**,
+type a name in **Save these filters as** and press **Save view**; **Delete the chosen view**
+removes the one chosen. A view is for the person who saved it only (`/api/v1/saved-views`). Saving under a name already used replaces it. Only a filter is ever kept:
 every key and value is checked when it is saved. Auditors, who otherwise change nothing, keep views of
 their own.
 
 ## Bulk point-of-contact assignment
 
-Tick server certificates in the table and **Add to selected** adds one point of contact to all their
-servers at once (`POST /api/v1/servers/contacts/bulk`). Each server is checked under the usual rule
+Tick server certificates in the table (the line above it says *tick servers to add a point of
+contact to them*) and a form appears: **Add a point of contact to the selected servers** and **Add
+to selected** add one contact to all their servers at once (`POST /api/v1/servers/contacts/bulk`). Each server is checked under the usual rule
 (see [Admin guide → Server contacts](admin-guide.md#server-contacts)): a server the person may not
 manage is reported as refused and left alone. Each addition is audited as a single one would be.
+Auditors are not offered it.
 
 ## Scheduled reports
 
-The **Scheduled reports** card at the foot of the Certificates page e-mails the current filters'
-export as CSV or Excel, daily, weekly (Monday) or monthly (the 1st), at an hour in UTC, to up to 20
+The **Scheduled reports** card at the foot of the Certificates page (**New scheduled report** opens
+the form) e-mails the current filters' export as CSV or Excel, daily, weekly (Monday) or monthly (the 1st), at an hour in UTC, to up to 20
 addresses (`/api/v1/admin/reports`). Administrators create, pause, send now and delete them;
 auditors can see them.
 
@@ -78,6 +87,14 @@ auditors can see them.
     A report sends the inventory to the addresses typed, so **nothing can be scheduled or sent**
     until `cert-alert.exports.report-recipient-domains` names your own domains (`example.gov`, or
     `*.mil`). Scheduled reports also need a mail server (`spring.mail.host`).
+
+## Post-quantum exports
+
+From 0.0.7 the [Post-quantum](post-quantum.md) page exports, as CSV or Excel, a cryptographic
+inventory (one row per certificate, with its algorithms, OIDs, post-quantum class, *migrate by* date
+and reason) and a summary per server, person, project, organization and sub-organization. They
+are written and audited like the certificate export, and capped by the same `max-rows`. In 0.0.7
+an auditor's session is refused them. See [Post-quantum compliance → Exports](post-quantum.md#exports).
 
 ## Settings
 

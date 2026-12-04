@@ -35,18 +35,22 @@ counts at the person's next sign-in; see [Single sign-on and roles](single-sign-
 the cache is still empty, a password sign-in resolves roles from the directory entry just bound
 against, so the first administrator can run the first sync.
 
-You can tell your role from the account menu (top right), which reads **Administrator**,
-**Auditor** or **Reader**, followed by how you signed in (**via X509**, **via LDAP**, **via OIDC** or
-**via SAML**). The **Admin**, **Integrations** and **Audit log** items appear in the navigation bar
-for administrators and auditors. An auditor sees the same pages with every control that would change
-something hidden.
+You can tell your role from the account menu (press your name, top right), which reads
+**Administrator**, **Auditor** or **Reader**, followed by how you signed in (**signed in via X509**,
+**LDAP**, **OIDC** or **SAML**). From 0.0.7 the administration pages are under one
+**Administration** menu on the bar, for administrators and auditors: **Overview** (`/admin`),
+**Integrations**, **Audit log** and, where the license includes notifications, **Email
+templates**. (Before 0.0.7 they were three items on the bar: **Admin**, **Integrations** and
+**Audit log**.) An auditor sees the same pages with every control that would change something
+hidden.
 
 The full matrix of who may do what is in [Security → Permissions](security.md#permissions-matrix).
 
 ## Syncing the directory
 
-The **Sync directory** button sits in the page header of the **People**, **Servers** and
-**Admin** pages, for administrators only. It runs both sweeps (people, then servers) and shows a
+The **Sync directory** button sits in the page header of the **People**, **Servers**,
+**Certificates** and **Administration** (overview) pages, for administrators only. (From 0.0.7 it
+is no longer on the Audit log and Integrations pages.) It runs both sweeps (people, then servers) and shows a
 badge per job, for example `users: 104 seen, 3 new` (red if the job had errors). Tables refresh
 automatically. From 0.0.4 a job's errors are the entries that could not be stored (each is named
 in the log), and a sweep the directory cut short at its size limit fails rather than showing a
@@ -59,14 +63,15 @@ yours. For prune, refresh, certificate clean-up and changelog polls, use the
 When the changelog connector is enabled, the header also shows its state: **Live · change N**,
 **N changes behind**, or **Connector stopped**.
 
-## The Admin page (`/admin`)
+## The Administration overview (`/admin`)
 
-Administrators, and auditors read-only. It has four parts.
+**Administration › Overview**: administrators, and auditors read-only. It has four parts, and a
+line at the foot saying what the license allows, with **Manage the license**.
 
 ### 1. Audit counts
 
-Four cards: **Records kept**, **Last 24 hours**, **Last 7 days**, and **People and jobs** (distinct
-actors), plus the span the trail covers. Together they say whether anything is running at all.
+One strip: **Records kept**, **Last 24 hours**, **Last 7 days**, and **People and jobs** (distinct
+actors). Together they say whether anything is running at all.
 
 ### 2. Revocation
 
@@ -95,7 +100,8 @@ entry attributes** that may be edited from each server's page. Values are not st
 CertAlert: they are read from the entry when shown and written back with an LDAP modify when
 changed.
 
-To make an attribute editable, fill in the form and press **Make editable**:
+To make an attribute editable, press **Add an attribute**, fill in the form and press **Make
+editable**:
 
 | Field | Meaning |
 |---|---|
@@ -125,55 +131,35 @@ Rules worth knowing:
 
 ### 4. System audit log
 
-Every audit record across every entry, as a searchable, paged table with columns **When**,
-**Kind**, **About**, **What happened**, **Who**, **Channel**, **To**. Filters:
+A card that says what the audit trail holds and how far back it goes, with **Open the audit log**.
+The trail itself, in the `ens-audit/1` format, with sign-ins, refusals, settings, the license and
+job runs as well as entry changes, is on **Administration › Audit log** (`/admin/audit`): search
+and filters (shown as chips: **From**, **To**, **Category**, **Action**, **Outcome**, **Severity**,
+**Actor contains**, **Target contains**, **Source IP**), an **Export** menu (**CSV** or
+**NDJSON**), **Verify integrity**, delivery status and SIEM API tokens (**New token**). From 0.0.4
+**Verify integrity** also reports events missing from the start or the end of the trail that
+retention did not remove (*Broken at seq N: seq N to M are missing …*). See
+[Audit logging](../audit-logging.md).
 
-| Filter | How |
-|---|---|
-| **Kind of event** | Any of the event kinds below |
-| **About** | People and servers, People, or Servers |
-| **Who did it** | Part of a name: a person, or a job (`sync`, `changelog`, `expiry refresh`, `prune`) |
-| **Happened between** | Date range, either end optional |
-| Column search | **Name or DN**, **What happened** |
-
-Event kinds:
-
-| Kind | Recorded when |
-|---|---|
-| Discovered | The first sweep sees an entry |
-| Pruned | An entry is deleted after going unseen |
-| Certificate published / Certificate withdrawn | The directory starts / stops publishing a certificate |
-| Certificate deleted from the directory | The clean-up job removed it |
-| Certificate revoked | The revocation check found it revoked |
-| Certificate status changed | Valid → expiring soon → expired |
-| Point of contact added / removed | A server's managed contacts changed |
-| Address added / removed | A person's added addresses changed |
-| Made a project administrator / No longer a project administrator | Project admin role changed |
-| Added to a project / Removed from a project | Project membership changed (recorded on the entry) |
-| Attribute set / Attribute cleared | An editable attribute was written |
-| Endpoint probed | Someone ran the endpoint probe |
-| Alert sent / Alert failed | One record per alert channel per alert |
-
-Only *changes* are recorded: a sweep that finds the directory unchanged writes nothing. Records
-outlive what they describe; after a prune the record keeps the entry's DN and name. Retention is
-off by default (see [Configuration → Audit trail](configuration.md#audit-trail)).
-
-The full `ens-audit/1` trail, with sign-ins, refusals, settings, the license and job runs as well
-as entry changes, is on the **Audit log** page, `/admin/audit`: search, export, **Verify
-integrity**, delivery status and SIEM API tokens. From 0.0.4 **Verify integrity** also reports
-events missing from the start or the end of the trail that retention did not remove (*Broken at
-seq N: seq N to M are missing …*). See [Audit logging](../audit-logging.md).
+What happened to one entry is also on its own page, under **Audit records**: discovered, pruned,
+certificates published, withdrawn, deleted, revoked or changing status, contacts, addresses and
+project roles added and removed, attributes set and cleared, endpoint probes (and, from 0.0.7,
+post-quantum TLS tests), and alerts sent or failed. Only *changes* are recorded: a sweep that
+finds the directory unchanged writes nothing. Records outlive what they describe; after a prune
+the record keeps the entry's DN and name. Retention is off by default (see
+[Configuration → Audit trail](configuration.md#audit-trail)).
 
 ## Integrations: API tokens and webhooks
 
-**Admin > Integrations** (`/admin/integrations`) is where other systems are let in and told about
-events. Administrators manage it; auditors can look.
+**Administration › Integrations** (`/admin/integrations`) is where other systems are let in and
+told about events. Administrators manage it; auditors can look.
 
-- **API tokens**: create one with a name, scopes and an optional expiry; the token is shown once.
+- **API tokens**: press **New API token**, give it a name, scopes and an optional expiry; the token
+  is shown once.
   The list shows each token's scopes, expiry and last use, and **Revoke** stops it at once. A token
   is never more than its creator's directory roles today. See
   [API reference → API tokens](api-reference.md#api-tokens).
-- **Webhooks**: add an `https://` URL, choose events (`certificate.expiring`,
+- **Webhooks**: press **New webhook**, give an `https://` URL, choose events (`certificate.expiring`,
   `certificate.expired`, `job.completed`, `job.failed`) and a format (CertAlert JSON, Slack or
   Microsoft Teams); the signing secret is shown once. **Send a test**, **New secret** and the
   **Deliveries** log help set up the receiver. **Disable** stops a webhook and, from 0.0.4, gives
@@ -185,21 +171,21 @@ secrets and URLs are stored encrypted.
 
 ## Scheduled reports
 
-On the **Certificates** page, set the filters, then use **Scheduled reports** to e-mail that export
-as CSV or Excel daily, weekly or monthly to up to 20 addresses. Each run checks again that you are
+On the **Certificates** page, set the filters, then press **New scheduled report** in the
+**Scheduled reports** card to e-mail that export as CSV or Excel daily, weekly or monthly to up to 20 addresses. Each run checks again that you are
 still an administrator in the directory and that every recipient is in
 `cert-alert.exports.report-recipient-domains`; until your operators set that, nothing can be
 scheduled. See [Exports, saved views and scheduled reports](exports-and-reports.md#scheduled-reports).
 
 ## Notifications administration
 
-On the **Notifications** page administrators get extra controls:
+On the **Notifications** page administrators get extra controls, in the **Expiry round-up** card:
 
 | Control | Effect |
 |---|---|
 | **Email the round-up this many days before expiry** + **Save** | Sets how far ahead the daily round-up looks (1–365 days). Everyone sees the value and who set it; only administrators can change it. Overrides `cert-alert.notifications.digest.window`. |
-| **Dry run** | Builds every round-up message and sends none, writes nothing, and shows who would hear and the rendered messages (up to 25 shown; the count gives the total). Works whether or not email is enabled. A message that failed to build (for example a typo in a custom template) is shown in red at the top. If nothing would be sent, a note says why. |
-| **Run the expiry round-up** | Runs the round-up now: writes notifications and, if email is enabled, sends mail. The line beside the button gives the result (*N expiring, N told, N emailed*) and, where it applies, a note. |
+| **Dry run** | Builds every round-up message and sends none, writes no notifications, and shows who would hear and the rendered messages in **What the round-up would send** (up to 25 shown; the count gives the total). Works whether or not email is enabled. A message that failed to build (for example a template the sandbox refuses) is shown in red at the top. If nothing would be sent, a note says why. From 0.0.7 it runs in the background, so a large directory does not hold the page; see below. |
+| **Run it now** | Runs the round-up now: writes notifications and, if email is enabled, sends mail. The line beside the button gives the result (*N expiring, N told, N emailed*) and, where it applies, a note. (Before 0.0.7 the button read **Run the expiry round-up**.) |
 
 The lead-days setting decides the round-up only. The page and the operator alert channels still
 report a certificate crossing into `EXPIRING_SOON` (based on `warning-threshold-days`) regardless.
@@ -220,6 +206,133 @@ From 0.0.4:
   reported once more, as `CRITICAL`, when it comes inside `critical-threshold-days` (7 by
   default). A certificate its entry has already renewed raises no alert when it lapses.
 
+From 0.0.7:
+
+- **A faster round-up.** The round-up reads in batches: the points of contact of a few hundred
+  servers at a time rather than one server at a time, the round-ups already held once rather than
+  per person, and a real run lets go of what it has read before it writes. Measured over 20,000
+  people holding a pair each, 5,000 servers and 50,000 certificates (4,845 people to tell, an
+  in-memory database), a real run went from about 23 seconds and 15,411 database statements to
+  about 2.6 seconds and 2,673; a dry run from 6,953 statements to 60. Over a database across a
+  network, the statements are what cost.
+- **The dry run in the background.** **Dry run** asks for a rehearsal as a job (the card fills
+  in when it has finished), one at a time and under a lock of its own, so it never holds up the
+  real round-up. It reads in a read-only transaction and still builds every message within the
+  cap, so it cannot disagree with a real run about which would fail to build. It is not recorded
+  as a run of the round-up: no `job.completed` record, metric or webhook says it went. It leaves
+  a run (`GET /api/v1/jobs/{id}`) and the `job.requested` audit record of who asked.
+- **What the messages say** is edited under **Administration › Email templates**: see
+  [Email templates](#email-templates).
+
+## Email templates
+
+From 0.0.7, **Administration › Email templates** (`/admin/email-templates`) is where the round-up's
+wording is changed, in the browser, without a template directory or a restart. It is on the menu
+where the license includes notifications. Administrators edit; auditors open, read and preview,
+and save nothing. In the demo everybody can preview and nobody can save.
+
+### The templates
+
+| Template | What it is |
+|---|---|
+| **Your certificates** (`expiring-user`) | To a person, about the certificates issued to them |
+| **Servers you are a contact for** (`expiring-server`) | To a point of contact, about the certificates on the servers they look after |
+| **Shared parts** (`fragments`) | The header, the table of certificates and the footer both messages are built from. HTML only, and not a message on its own |
+
+Each message has an HTML half and a plain-text half. The **Templates** table says, for each half,
+where its text comes from now:
+
+| Source | Meaning |
+|---|---|
+| **Edited here** | Saved on this page; it wins over both of the others |
+| **Override directory** | A file in the operators' template directory (`cert-alert.notifications.email.template-directory`) |
+| **Packaged** | The template that ships with CertAlert |
+
+The two halves are decided separately: saving a change to the HTML alone leaves the plain text
+coming from wherever it came from. **Reset to default** takes this page's edit away and hands the
+template back to the directory, or to the packaged one. The subject line is not a template: it is
+`subject-prefix` from the configuration followed by the round-up's headline, and the page says so.
+
+### Editing, previewing and saving
+
+Press **Edit** (**Open** for an auditor) beside a template. The editor holds the **HTML** and
+**Plain text** halves and an optional **Note for the history**. Then:
+
+- **Preview** renders what is in the boxes, saved or not, and saves and sends nothing. Choose what
+  to render it against: **The sample, greeted by name**, **The sample, without a name**, or
+  **Somebody in the directory** (find a person or a server, and choose **Who**), to see the
+  message they would get from the next round-up. For the shared parts, **Show the shared parts in**
+  chooses which message to show them in. The HTML is shown in a sandboxed frame with scripts off,
+  with the plain text under it.
+- **Save** checks the template against the [sandbox](#the-sandbox) and renders it against every
+  sample (a person named and unnamed, a signing and encryption pair, certificates expired and
+  expiring; for the shared parts, both messages) before anything is saved. If any of that fails,
+  nothing is saved and the page lists every reason under *The sandbox will not take this:*, with
+  its line number.
+- **Send a test to me** mails the preview (what is in the boxes, against what you chose to render
+  it against) to your own directory address, through the outbox, with *[Test]* before the subject.
+  It is offered only where a mail server is configured.
+- **Discard changes** puts back what is saved.
+
+Templates are read again at the start of every round-up, so a save reaches every replica at the
+next run.
+
+### History
+
+Every save is kept as a version, with what it was (edited, reverted or reset), who, when and the
+note. **Load into editor** puts a version's text in the boxes to look at or preview; **Revert to
+this** saves it again as a new version, after the same checks as any save. A reset is a version
+too, and holds no text.
+
+Each save, revert, reset and test is audited: `email-template.changed`, `email-template.reverted`,
+`email-template.reset` and `email-template.test-sent`.
+
+### The sandbox
+
+Every email template is rendered in a sandbox that can read the round-up and nothing else:
+templates edited here, files in a template directory and the packaged ones alike. It is checked
+when a template is saved and whenever one is loaded.
+
+Allowed:
+
+- `${...}` and `*{...}` expressions that read the round-up's properties (`${digest.headline}`,
+  `${entry.ownerName}`, and a `th:each` loop's status), with indexing, literals, inline lists, comparisons,
+  `and`/`or`/`not`, arithmetic, conditionals (`? :` and `?:`), selection and projection;
+- of the helpers, `#strings.listJoin`, `#strings.abbreviate`, `#strings.isEmpty`,
+  `#strings.toUpperCase` and `#strings.toLowerCase`, and a collection's `size()` and `isEmpty()`;
+- in the two messages, `th:insert` and `th:replace` of a fragment from `email/fragments`, named
+  outright.
+
+Refused: types (`T(...)`), `new`, beans (`@name`), functions and any other variable or method,
+assignment, regular expressions (`matches`), message and link expressions (`#{...}`, `@{...}`),
+preprocessing (`__${...}__`), inserting from anything but `email/fragments` or from a computed
+name, unescaped output in HTML (`th:utext` and `[(...)]`), an empty template, a half over 65,536
+characters, and an expression over 1,000 characters. The renderer resolves only these templates
+by name; it cannot read a file, the classpath or a URL.
+
+!!! tip "Braces in CSS"
+    `${`, `*{`, `#{`, `@{` and `~{` are read as expressions wherever they appear, inside `<style>`
+    too. Write a CSS rule as `* { ... }`, with a space, not `*{ ... }`.
+
+What a template can read:
+
+| Name | What it is |
+|---|---|
+| `${digest}` | The round-up: `recipientName` (may be empty), `headline`, `total`, `expired`, `expiring`, `certificateCount`, `ownerType`, `entries` |
+| Each entry (`th:each="entry : ${digest.entries}"`) | `ownerName`, `ownerDn`, `subjectDn`, `issuerDn`, `serialNumber`, `serialNumbers`, `useSummary`, `pair`, `certificateCount`, `keyDescription`, `hashAlgorithm`, `days`, `daysAbsolute`, `expired`, `day`, `notAfter`, `summary`, `datedSummary` |
+
+A name the round-up does not have in scope reads as empty; a property it does not have is an error
+the save reports. The packaged templates are the best starting point: open one and press **Edit**.
+
+## Post-quantum policy
+
+From 0.0.7, the **Policy** card at the foot of the **Post-quantum** page is where an administrator
+chooses the framework every certificate is judged by (NIST IR 8547, its high-impact deadlines, or
+CNSA 2.0, whose values are unverified), and moves a milestone's date where the organization has
+committed to another one. Every certificate is classified again in the background, and the change
+is audited as `settings.changed`. See
+[Post-quantum compliance → The policy](post-quantum.md#the-policy).
+
 ## Projects and project administrators
 
 Projects group people and servers that belong together (see the [User guide](user-guide.md#projects-projects)).
@@ -232,7 +345,7 @@ says. On a project's page each member has a **Make admin** / **Step down** butto
 only); a star marks members who run the project. A project administrator:
 
 - may manage the points of contact on **every server in the project**, and run the endpoint probe
-  on them;
+  (and, from 0.0.7, the post-quantum TLS test) on them;
 - is **notified** when those servers' certificates are expiring, on the page and in the round-up.
 
 Making someone a project administrator also makes them a member. Stepping down leaves them a

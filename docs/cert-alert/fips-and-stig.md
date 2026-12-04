@@ -14,8 +14,25 @@ which settings a DISA STIG deployment needs. The suite-wide picture is in
 ### What CertAlert relies on
 
 CertAlert implements no cryptography of its own. Every hash, signature check, key exchange and
-cipher goes through the Java runtime's security providers (JCA and JSSE). BouncyCastle is used by
-the tests only and is not in the image.
+cipher it relies on goes through the Java runtime's security providers (JCA and JSSE).
+
+Bouncy Castle (1.86) is in the image: OpenSAML, which single sign-on with SAML uses, references
+it. (Earlier versions of this page said it was used by the tests only; that was wrong.) From 0.0.7
+the post-quantum module also calls Bouncy Castle's own API directly, outside the Java runtime's
+providers and so outside the platform's validated module:
+
+- to read the algorithm identifiers (OIDs) of a certificate's key and signature, which decide its
+  [post-quantum class](post-quantum.md#where-every-certificate-stands). This reads, and checks
+  nothing;
+- to make the throwaway X25519, elliptic-curve and ML-KEM key shares the
+  [post-quantum TLS test](post-quantum.md#testing-a-tls-endpoint) offers in its ClientHellos. The
+  test reads only the server's first reply and completes no handshake with them, so no key is
+  agreed and nothing is encrypted with them. Its one ordinary handshake, to read the served chain,
+  is the endpoint probe's, through JSSE.
+
+Where that is not acceptable, `cert-alert.probe.enabled: false` turns the TLS test off with the
+endpoint probe. The read-only demo (off by default) also registers Bouncy Castle as a security
+provider, at the lowest priority, to mint its post-quantum certificates.
 
 The image is built on Red Hat UBI 9 (`ubi9/openjdk-21-runtime`) with Red Hat's OpenJDK 21. On a
 RHEL host in FIPS mode (`fips-mode-setup --enable`, or an OpenShift cluster installed with FIPS),
@@ -31,6 +48,7 @@ configuration. CertAlert has no setting of its own for this.
 | TLS to Splunk HEC and syslog | Optional |
 | CRL and OCSP fetches, and their signature checks | The nightly revocation check and, when on, the check at sign-in. OCSP answers are checked by the JDK's path validator. SHA-1 appears only in the OCSP request's CertID (RFC 6960), which names a certificate and is not a signature |
 | The endpoint probe | Opens a TLS connection to a server and reports the certificate it presents. It trusts every chain on purpose, because it relies on none of them |
+| The post-quantum TLS test (from 0.0.7) | Sends hand-built TLS ClientHellos, with key shares made by Bouncy Castle, and reads only the first reply to each; then the endpoint probe's handshake. It trusts nothing it reads |
 | SHA-256 | Certificate fingerprints (and with them certificate sign-in), the audit hash chain, and the stored hashes of audit API tokens |
 | Ed25519 or ECDSA P-256 | The license signature: see [The license check in FIPS mode](#the-license-check-in-fips-mode) |
 

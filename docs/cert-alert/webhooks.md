@@ -2,7 +2,7 @@
 
 CertAlert can tell other systems what happened by posting signed HTTPS requests: to an integration
 of your own, to a Slack channel or to a Microsoft Teams workflow. Webhooks are managed on
-**Admin > Integrations** (`/admin/integrations`): administrators add, change, test and delete them;
+**Administration › Integrations** (`/admin/integrations`): administrators add, change, test and delete them;
 auditors can look.
 
 Nothing is sent until an administrator adds a webhook.
