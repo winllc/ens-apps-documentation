@@ -27,7 +27,7 @@ remains the source of truth; ReadyRoom copies some of them, as listed.
 | `notification_records` | Absence alert, one per recipient | Who it is about, who it went to, date, expected arrival time, when it was read and e-mailed, and the answer with who gave it and when (and the approved request that gave it, if one did, with the answer it replaced and who gave that, and when) |
 | `attendance_summaries`, `attendance_summary_statuses` | Person and month, once retention has summarised it | Days checked in, minutes in, days per status, working days in the month |
 | `group_records` | Group with alternate managers set in ReadyRoom | The group DN and the managers' DNs |
-| `audit_events` | Audited action | Actor DN, name and roles, source IP address and browser, target DN and name, action, outcome and details, and a hash of the session id. See [Audit logging](../audit-logging.md) |
+| `audit_events` | Audited action | Actor DN, name and roles, source IP address and browser, target DN and name, action, outcome and details, and a value per session that never exposes the session id. See [Audit logging](../audit-logging.md) |
 | `audit_api_tokens` | SIEM pull API token | Who created and revoked it |
 | `api_tokens`, `webhook_endpoints` | Public API token or webhook | The administrator who created it, and who revoked or disabled it |
 | `webhook_deliveries` | Webhook delivery, sent or waiting, kept `APPLICATION_WEBHOOKS_DELIVERYLOGDAYS` (30) days | The event as sent: a `status.changed` or `absence.alert` names the person by DN and name, with the status and times |

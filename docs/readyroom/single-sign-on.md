@@ -205,7 +205,8 @@ the redirects that follow it, so ReadyRoom does not redirect the form to the pro
 then sends the browser to its own page `<base>/signed-out`, which continues to the provider by a
 plain navigation (and shows a **Continue** button). The provider's address waits for that page in
 the new, signed-out session, for one use; the page never takes an address from the request. Both are
-audited as `auth.logout`, as before.
+audited as `auth.logout`. A sign-out the identity provider starts (a SAML `LogoutRequest`) was
+not audited up to 0.0.11; after 0.0.11 it is, with the session it ends.
 
 ## Not included
 
