@@ -21,7 +21,7 @@ It has two parts:
     engine and console code, the packaging under `deploy/packaging/`, the container images and
     Helm chart under `deploy/container/` and `deploy/helm/`, and the repository's `docs/`. The
     latest published release is **0.8.1** (the tag `v0.8.1` at commit `f102341`). The pages
-    also describe **0.9.0**, the release in review (pull request #200, at commit `8a1db62`,
+    also describe **0.9.0**, the release in review (pull request #200, at commit `09a8438`,
     not yet tagged): what is new in 0.9.0 is marked as such, and the
     [Master user record](master-user-record.md) is 0.9.0's only. Where the code and a README
     disagree, these pages follow the code and say so. Each page names the release it

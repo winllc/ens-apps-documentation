@@ -205,7 +205,7 @@ selection of approvals can be stopped part way and shows how far it got. The acc
 suite at 0.8.1 is 0.8.0's.
 
 **0.9.0** adds the [master user record](master-user-record.md)'s screens. At the commit under
-review (`8a1db62`), and as the source repository's self-audit now records under "The
+review (`09a8438`), and as the source repository's self-audit now records under "The
 golden-record pages":
 
 - **Checked.** The **Identities** (`/engines/{id}/identities`) and **Source mismatches**

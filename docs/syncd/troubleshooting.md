@@ -813,6 +813,16 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     the page shows its time. From 0.8.0 a governance administrator on a scope sees the counts of
     their scope only, and no trends (0.7.0 counted across every scope).
 
+??? failure "A system's inventory run fails: `error returned from database: unsupported Unicode escape sequence`"
+    A value read from the target holds a NUL character, which PostgreSQL stores in neither
+    `text` nor `jsonb`: Active Directory's `userParameters` is the usual one, or a string a
+    tool ended with a NUL. Up to 0.8.1 that one value fails the whole run, and the catalog
+    stays as the last good run left it. From 0.9.0 the console takes the NULs out of what an
+    inventory read, a CSV import and the projection give it, keeps the rest of the value,
+    and logs `the read held values with a NUL character` with how many there were. On 0.8.1,
+    take the attribute holding them out of the publication's `grants.inventory.attributes`
+    (or `entitlement_attributes`) and run the inventory again.
+
 ??? warning "A request answers `503` \"busy\": `the console is busy: every connection to its database is in use; try again in a moment`, or `not done: what it changes is held by work under way; try again in a moment`"
     From 0.8.1 nothing in the console waits without end. An audited change that cannot take the
     audit log's lock within 10 s, a termination, reinstatement, password action, engine removal
