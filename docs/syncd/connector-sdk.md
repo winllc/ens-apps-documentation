@@ -1,7 +1,8 @@
 # Connector SDK
 
-*New in syncd 0.7.0. Extensibility pack. This page describes syncd 0.8.0 (tag `v0.8.0`,
-commit `5fc0d9f`); 0.7.1 and 0.8.0 change nothing on it.*
+*New in syncd 0.7.0. Extensibility pack. This page describes syncd 0.8.1 (tag `v0.8.1`,
+commit `f102341`) and 0.9.0, in review; 0.7.1, 0.8.0 and 0.9.0 change nothing on it, and 0.8.1
+closes the stream of a listing the engine abandoned after 5 minutes.*
 
 When syncd has no connector for a system, one can be written by anyone, in any language
 with gRPC: a service implementing syncd's connector protocol

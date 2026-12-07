@@ -2,7 +2,12 @@
 
 This page says what syncd relies on for FIPS 140-3, how its optional FIPS mode is turned on and
 what it changes, what has not been tested or validated, and which settings a DISA STIG
-deployment needs. It describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.7.1 and 0.8.0 change nothing on it. 0.5.5 changes no
+deployment needs. It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) and 0.9.0, in
+review; 0.7.1, 0.8.0 and 0.8.1 change nothing on it. 0.9.0's keyed hashes (`hmac_sha256()`, the
+identity ledger's fingerprint: HMAC-SHA256) and the console's signed approvals of correlation
+decisions (ECDSA P-256, with the configuration signing key) use the same cryptography module as
+the rest of syncd; its registry resolvers connect to SQL Server with the same TLS settings as a
+SQL Server source. 0.5.5 changes no
 cryptography; 0.6.0 adds the `dsml` connector for air gaps, whose SFTP access is refused in FIPS
 mode (see [Engine to an SFTP server](#what-syncd-relies-on)); 0.6.1's installer finishes a FIPS
 installation with a FIPS build only. 0.7.0 adds governance, password reset and unlock, and SQL,

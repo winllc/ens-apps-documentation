@@ -12,8 +12,14 @@ configurations. The YAML keys are listed in
 [Configuration](configuration.md#views-views); where the values come from is in
 [Connectors](connectors.md).
 
-It describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.7.1 and 0.8.0 change nothing in
-the rule language. 0.7.0 adds two functions,
+It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0, in review (pull request
+#200, not yet tagged); 0.7.1, 0.8.0 and 0.8.1 change nothing in the rule language. **0.9.0 adds
+five functions** in a new catalog category, `identifier`: `digits()`, `luhn()`, `mod11()`,
+`valid_national_id()` and `hmac_sha256()` (see [Identifiers](#identifiers)), for the
+[master user record](master-user-record.md); and a view's `require` checks and `resolve`
+arguments are expressions over `source` too (see [Where expressions are used](#where-expressions-are-used)).
+The console's **Functions** page lists the built-in functions by category, `identifier` first.
+0.7.0 adds two functions,
 `granted()` and `grants()`, which read the access the console's governance layer granted (see
 [Governance](#governance)), and moves the custom-function runtime to `wasmi` 2.0.3; the
 example module's bytes, and so its pin, are 0.6.1's. Nothing else in the rule language
@@ -34,6 +40,8 @@ the merged entity; or, for a group's owner, `group`.
 | View source `flows` | `source` | Yes | No | No |
 | Join rule `source` and `when` | `source` | Yes | No | No |
 | Correlation hint `source` (`correlation.suggest`) | `source` | Yes | No | No |
+| From 0.9.0 (in review): view source `require` checks, `correlation.person` sources | `source` | Yes | No | No |
+| From 0.9.0 (in review): an object's `resolve` arguments | `source` | Yes: those of the views that read the object (a table they have with different entries is refused; one none of them has is a warning, and `lookup()` gives its default) | No | No |
 | Computed attribute `steps` and `output` | `e`, step variables | Yes | Yes | Yes |
 | Data-quality `check` and `unique` | `e` | Yes | No | Yes |
 | Publication `filter`, `attributes`, `dn_attributes`, `external_id` | `e` | Yes | No | No |
@@ -264,6 +272,50 @@ ends.
   nothing.
 - A scope grant usually brings a person into a publication's scope who the filter would
   otherwise leave out: when it ends, the entity leaves scope and is deprovisioned as any other.
+
+### Identifiers
+
+New in 0.9.0 (in review). Checking and hashing identifiers such as national IDs, before they are
+joined on. The console's Functions page lists them under `identifier`.
+
+| Function | What it does | Example |
+|---|---|---|
+| `digits(s)` | The digits of `s`, in order, everything else dropped: `123-45-6789` becomes `123456789`. On a list, each value. Normalizes an identifier before it is compared or hashed. | `digits(e.nationalId)` |
+| `luhn(s)` | Whether `s` passes the Luhn (mod 10) check: at least two digits; card numbers, IMEIs, Canadian SINs. | `luhn(e.employeeCard)` |
+| `mod11(s, weights)` | Whether the digits of `s` times `weights`, one each, sum to a multiple of 11; false when the counts differ. Each weight is between -1,000,000 and 1,000,000: a literal list outside that does not compile, a computed one fails the check. | `mod11(e.nationalId, [9, 8, 7, 6, 5, 4, 3, 2, -1])` |
+| `valid_national_id(s, scheme)` | Whether `s` is a well-formed national identifier of the scheme, a literal: `us_ssn`, `uk_nino` or `nl_bsn` (below). | `valid_national_id(e.nationalId, "us_ssn")` |
+| `hmac_sha256(value, key)` | The HMAC-SHA256 of `value` as 64 lowercase hex digits, keyed by the secret that [`hash_keys`](configuration.md#hash-keys-hash_keys) names (`key` is that name, a literal). Null stays null; on a list, each value. | `hmac_sha256(digits(e.nationalId), "national_id")` |
+
+- `luhn`, `mod11` and every scheme of `valid_national_id` ignore whitespace, hyphens and dots
+  anywhere in the value (`123-45-6789`, `123.45.6789` and `123 45 6789` are one SSN); any other
+  character fails. Null is not valid.
+- The schemes: **`us_ssn`**, 9 digits, the area not 000, 666 or 900 to 999, the group not 00,
+  the serial not 0000; **`uk_nino`**, two letters, six digits and a suffix A to D, or no suffix
+  (`AB123456` is valid), the first letter not D, F, I, Q, U or V, the second not D, F, I, O, Q, U
+  or V, and the prefix not BG, GB, KN, NK, NT, TN or ZZ; **`nl_bsn`**, 8 or 9 digits (8 read
+  with a leading 0) passing the eleven test (weights 9 to 2, then -1), not all zeros.
+- They check the format and check digits only: they catch typing errors and placeholders
+  (`000-00-0000`), not numbers never issued. `syncd validate` refuses a scheme it does not
+  know. Other schemes: `luhn()`, `mod11()` or a [custom function](#custom-functions-in-webassembly).
+- `hmac_sha256()` with a name `hash_keys` does not have does not compile, and `syncd validate`
+  says which call names it. Normalize before hashing: the hash of `123-45-6789` is not the hash
+  of `123456789`. A new key changes every value made with it: see
+  [Changing a hash key](master-user-record.md#changing-a-hash-key-rekeying). The console's
+  configuration check reads no key: it compiles `hmac_sha256` by name only, so the console's
+  previews and rule tests cannot give the engine's hashes.
+
+Use them as a source's `require` check (a record with an invalid ID waits instead of joining)
+or as a view's data-quality check (entities with an invalid ID are counted and listed):
+
+```yaml
+require:
+  - name: valid-ssn
+    check: '!has(source.national_id) || valid_national_id(source.national_id, "us_ssn")'
+quality:
+  - name: valid-national-id
+    check: '!has(e.nationalId) || valid_national_id(e.nationalId, "us_ssn")'
+    severity: warning
+```
 
 ### Binary
 
@@ -1194,7 +1246,7 @@ views:
 - **Pinned.** `wasm` needs `sha256`; a module whose bytes differ is refused when the
   configuration is read (`syncd validate`, `syncd run`, the console's check and publish). The
   example module's bytes follow syncd's version, so its pin changes with releases: the one above
-  is 0.6.1's, 0.7.0's and 0.8.0's (0.5.5, 0.6.0 and 0.7.1 pinned `732b8651…`), and a package file of your own that pins the
+  is 0.6.1's, 0.7.0's, 0.8.0's and 0.8.1's (0.5.5, 0.6.0, 0.7.1 and 0.9.0 pin `732b8651…`), and a package file of your own that pins the
   example module needs the value of the release it was built with.
   `from` is relative to the package file (to the configuration for an inline package).
   Without `from`, the console fills the module in from its module store by its hash (see

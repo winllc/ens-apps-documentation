@@ -23,6 +23,15 @@ console's schema (30 to 33), which a rollback to 0.5.4 restores
 sequence number and waiting exports are kept in the store; 0.6.1 changes only the host installer.
 Neither changes the store's format or the console's schema.
 
+0.8.0, 0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) and 0.9.0 (in review) are noted
+where they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
+under load at governance's scale (a first projection pass that grew with the square of the people,
+saves waiting on it): see [Sizing the console for governance](#sizing-the-console-for-governance).
+0.9.0 adds the [master user record](master-user-record.md): the registry's calls, the identity
+ledger and the first-load dry run have sizes of their own
+([The master user record](#the-master-user-record)), and its store, still in format 2, gains data
+0.8.1 cannot always read back ([Rolling back an upgrade](#rolling-back-an-upgrade)).
+
 ## Sizing
 
 !!! note "Measured by the project's own benchmarks"
@@ -169,6 +178,51 @@ changed, and records that move because their entity's join attribute changed, ar
 another order than one change at a time would check them: when both find the same entity, they can
 end differently placed. This needs keys that change in the same batch, and was so in 0.5.1.
 
+**From 0.9.0 (in review)**, records waiting to join wait under the combinations of their join
+rule's values, and one tried before with nothing changed for it is not correlated again: a hire
+with a common employee type no longer wakes every waiting record of that type (2,000 hires against
+4,000 waiting records of the same kind took 259 s, now 0.47 s, against 0.45 s with nothing
+waiting; debug builds). A record waiting under a key that more than 256 waiting records share is
+not woken when an entity gains that key, and is tried again at the next full read of its source,
+which retries waiting records only when what their rules would find has changed.
+
+### The master user record
+
+New in 0.9.0 (in review). What the [master user record](master-user-record.md) adds to the
+sizing, from its benches (debug builds on a shared 4 vCPU machine, unless said; the daemon was not
+timed end to end against a registry):
+
+| Measure | Figure |
+|---|---|
+| First reads of two HR sources of 100,000 records each (`syncd-bench --master-record --people 100000`) | 19,000 to 21,000 (A) and 16,000 to 17,000 (B) records a second |
+| Registry answers applied | Up to about 3,500 a second with bulk calls, where the engine's own work is the limit |
+| An unchanged full read | About 70,000 records a second, with no registry call |
+| A first load of 2 × 100,000 records, with the identity ledger | Estimated 67 s with bulk calls of 500 at `concurrency: 4`; 91 s with single calls at `concurrency: 4` and 73 s at 8; 267 s with single calls of 5 ms at `concurrency: 4` |
+| The registry on SQL Server 2022, 100,000 rows | Single calls of 0.37 ms (2,680 a second at concurrency 1) to 1.04 ms (7,661 a second at 8); bulk calls of 500 at concurrency 4, 18.2 ms (109,933 requests a second) |
+| Peak memory of the bench | 634 to 698 MiB (RSS) at 100,000 people a source, with the identity ledger and the registry's calls simulated |
+| The identity ledger | Lowers the rate answers are applied at by 5 to 17 % (20,000 people); bringing it up for 100,000 existing identities takes about 6 s at start |
+| Person scoring (release build, 100,000 people) | 0.14 ms a record; a page of 100 suggestions in 15 ms at p95 |
+
+- **The registry** is asked once per record, then again when the record's arguments change, and
+  every `refresh_after` for known records; an unchanged full read asks nothing. Index what the
+  procedures look up by. With single calls, a registry further away matters a lot (raise
+  `concurrency` or give the resolver `bulk`); with bulk calls it hardly does. Each worker holds a
+  connection to the registry: `concurrency` connections per resolver, plus half as many during a
+  first-load dry run.
+- **The first-load dry run** runs beside the engine and builds its own scratch store and indexes,
+  as the engine does: it stops past 2,000,000 records by default (`--max-records`), needs 1,024 MiB
+  free where its scratch store is (`--min-free-mb`), and keeps a 64 MiB cache. **The registry
+  gets the first load's calls twice**, once for the dry run and once for the real load.
+- **The store** keeps each record's registry answers, the waiting reasons, the ledger (per key,
+  its newest 500 events and 500 closed spans) and its event feed (pruned with
+  `engine.history.keep_days`, 30 days without history), and, for a view with `most_recent`, the
+  instant each value changed. No figure for their size on disk was published with 0.9.0.
+- **The console** keeps proposals, CSVs of decisions (at most 1 MiB each), dismissals and
+  escalation tickets, pruned after 30, 7 and 180 days by default.
+- **The source mismatch report and the drift report** run in the engine, off its run loop, on a
+  snapshot: at most two mismatch pages at once (5,000 entities a page) and one drift report at a
+  time, which makes as many calls as a first read.
+
 ### Entity history
 
 Entity history is usually the largest part of the store. The engine prunes it an hour after it
@@ -284,6 +338,14 @@ Reading them:
   and has not yet measured. Backups, and the `pg_dump` an upgrade takes, grow with it.
 - **The console's own memory** with governance was not measured: the chart's
   `console.resources` (below) were set before governance.
+- **0.8.1** fixes what kept the pages from loading at this scale: 0.8.0's first projection pass
+  over many people grew with the square of the people (it did not end from a fresh start at
+  100,000 people), and saves waited on it until every database connection was taken. With 0.8.1,
+  on the same load test (100,000 people, a stand-in engine), the pages loaded in 1.2 to 2.1 s,
+  Save answered in 30 ms and nothing waited for a lock; scope refresh of 50,000 members went from
+  22.2 s to 73 ms, and at 100,000 joiners waiting a batch takes 212 ms. The console now waits at
+  most 15 s for a database connection and answers `503` "busy" past it: a pool too small for the
+  load shows as such answers rather than as pages that never load.
 
 ### Sizing on Kubernetes
 
@@ -835,6 +897,19 @@ sudo syncdctl rollback
   console files in beside the live ones, and restores the data before it switches the programs
   back, so a rollback whose restore fails can be run again. The automatic rollback of a failed
   upgrade removes the failed release's store first, and needs no more room than the backup took.
+
+**From 0.9.0 (in review) to 0.8.1**, the console's schema changed (60 to 62), so the rollback
+restores the console's database from the backup taken before the upgrade, and the store from the
+same backup. **Restore the store**: once a view has used `precedence.survivorship` with
+`most_recent`, 0.8.1 cannot read the records 0.9.0 stamped. The format number did not change,
+so the store records a feature, `record-stamps` (`syncd store-format --features`), and
+`syncdctl rollback --keep-data` refuses such a store, as it refuses the schema change; a package
+downgrade that keeps the store does not check it. See
+[Rolling back 0.9.0 to 0.8.1](install.md#rolling-back-090-to-081).
+
+**From 0.8.1 to 0.8.0**, the console's schema changed (58 to 60, indexes only): the rollback
+restores the console's database, and the store from the same backup; `--keep-data` is refused.
+See [Rolling back 0.8.1 to 0.8.0](install.md#rolling-back-081-to-080).
 
 **From 0.8.0 to 0.7.1**, the console's schema changed (52 to 58, migrations 53 to 58, from the
 governance review), so the rollback restores the console's database from the backup taken

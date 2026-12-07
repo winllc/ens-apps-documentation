@@ -20,8 +20,8 @@ so the two never drift apart.
 | [`llms-full-directory-services-portal.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-directory-services-portal.txt) | Every Directory Services Portal page | 175,000 tokens |
 | [`llms-full-readyroom.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-readyroom.txt) | Every ReadyRoom page | 230,000 tokens |
 | [`llms-full-rsa-operations-portal.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-rsa-operations-portal.txt) | Every RSA Operations Portal page | 180,000 tokens |
-| [`llms-full-syncd.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-syncd.txt) | Every syncd page | 830,000 tokens |
-| [`llms-full.txt`](https://winllc.github.io/ens-apps-documentation/llms-full.txt) | The whole site in one file | 1,600,000 tokens |
+| [`llms-full-syncd.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-syncd.txt) | Every syncd page | 900,000 tokens |
+| [`llms-full.txt`](https://winllc.github.io/ens-apps-documentation/llms-full.txt) | The whole site in one file | 1,700,000 tokens |
 | Any page's `index.md` | One page. Take the page's address and add `index.md`: `…/cert-alert/install/` becomes `…/cert-alert/install/index.md` | Varies |
 
 A token is about four characters of text. Most assistants accept between 100,000 and 1,000,000
@@ -73,7 +73,7 @@ read than the page in the browser.
 
 ## Getting good answers
 
-- **Name the application and the version you run**, for example "syncd 0.8.0". Several pages
+- **Name the application and the version you run**, for example "syncd 0.8.1". Several pages
   describe behaviour that changed between versions ("From 0.0.4 …").
 - **Ask for the page links behind each answer,** and check the page before you change a
   production system. An assistant can misread a page or mix two applications up.

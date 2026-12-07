@@ -15,7 +15,9 @@ noted below. 0.5.2, 0.5.4 and 0.6.1 change nothing for accessibility. 0.7.0 adds
 [governance pages](#the-governance-pages), which the automated checks scan on every route in
 both themes; 0.8.0 reworks them, with labels, focus and status words in common (see
 [What 0.8.0 changes](#what-080-changes)). **The screen-reader pass of the reviewer's and the
-requester's pages, which the plan asks for, has not been done**.
+requester's pages, which the plan asks for, has not been done**. 0.8.1 (tag `v0.8.1`, commit
+`f102341`, the latest release) and 0.9.0, in review (pull request #200, not yet tagged), are in
+[What 0.8.1 and 0.9.0 change](#what-081-and-090-change).
 
 ## How it is checked
 
@@ -23,7 +25,7 @@ requester's pages, which the plan asks for, has not been done**.
 |---|---|
 | Automated accessibility scan | **axe-core 4.14** through Playwright, with the rule tags `wcag2a`, `wcag2aa`, `wcag21a` and `wcag21aa`, in Chromium, on every route of the UI and every dialog, each in the light and the dark theme: 104 checks (64 page states, 40 dialog states), 208 scans (`console/web/e2e/a11y.spec.ts`, and `x509.spec.ts` for the sign-in page with certificate sign-in). The build fails on a violation axe rates serious or critical, and a test fails for a route that no check visits. The run at 0.5.0 reports no violation of any impact. 0.5.1 adds a check of the dialog that now confirms a password reset before the one-time password is shown; the counts above are 0.5.0's. 0.7.0 adds the governance pages: 33 page states, each in both themes, and three of their dialogs (see [The governance pages](#the-governance-pages)); 0.7.1 and 0.8.0 add states of the settings page, the **Add a system** dialog and a person's page. The run at 0.8.0 is 25 tests |
 | Exclusions from the scan | The insides of the Monaco code editors and React Flow's own canvas, controls and attribution, which the libraries generate. Their names, keyboard behaviour and the alternatives around them are tested instead; colour contrast inside them is **not** verified |
-| Keyboard and behaviour tests | In the same suite: the skip link, page titles and the announcement of a navigation, status regions, every dialog (its name, focus moved in and kept in, **Escape**, focus given back), the notice before sign-in, adding and removing a role assignment, unlocking an account, the Promote dialog, leaving the code editors, the data flow designer without a pointer, focus order against visual order on eight pages, reflow at 320 and 640 CSS pixels on seventeen pages and two dialogs, and text spacing on five pages |
+| Keyboard and behaviour tests | In the same suite: the skip link, page titles and the announcement of a navigation, status regions, every dialog (its name, focus moved in and kept in, **Escape**, focus given back), the notice before sign-in, adding and removing a role assignment, unlocking an account, the Promote dialog, leaving the code editors, the data flow designer without a pointer, focus order against visual order on eight pages, reflow at 320 and 640 CSS pixels on seventeen pages and two dialogs (twenty-one pages from 0.9.0, in review), and text spacing on five pages |
 | Contrast | Calculated for the palette steps the UI uses for text, field borders and the focus ring: body text 17:1 (light) and 16:1 (dark), secondary text 4.8:1 and 6.7:1, field borders 4.8:1 and 6.7:1, the focus ring 5.3:1 and 6.7:1 |
 | Screen-reader and assistive-technology testing | **Not done**: no NVDA, JAWS, VoiceOver, TalkBack or Orca, no magnifier, no speech input, no switch. Names, roles and live regions were checked in the accessibility tree through Playwright and axe, which is not the same as hearing them |
 | Browsers | Chromium only (Playwright 1.56). Firefox, Safari, and high-contrast and forced-colours modes were not tried |
@@ -193,6 +195,36 @@ are built from the same components as the rest of the console and fall under the
 
 These are covered by the scan of every governance route in both themes; the dialogs listed as
 not scanned above are not, and no screen reader has been used.
+
+### What 0.8.1 and 0.9.0 change
+
+**0.8.1** changes how pages wait, not how they are built: reads give up after 60 seconds with a
+message that says what to do, the live status stream closes while its tab is hidden, and the
+**Users** page is paged (**More**) and searched (a search field named **Find accounts**). A large
+selection of approvals can be stopped part way and shows how far it got. The accessibility
+suite at 0.8.1 is 0.8.0's.
+
+**0.9.0** adds the [master user record](master-user-record.md)'s screens. At the commit under
+review (`8a1db62`), and as the source repository's self-audit now records under "The
+golden-record pages":
+
+- **Checked.** The **Identities** (`/engines/{id}/identities`) and **Source mismatches**
+  (`/engines/{id}/mismatches`) pages are new routes, and the suite's last test fails for a route
+  no check visits: both are scanned by axe in the light and the dark theme, and both are among
+  the pages of the reflow check at 320 and 640 CSS pixels, now **twenty-one pages** (the self-audit
+  said seventeen before). The **Functions** page is scanned with its list of built-in functions loaded. On the
+  Correlation page, a record waiting as `reused` with its **Confirm key** button, and the
+  **Confirm the identity key?** dialog (its name, focus and Escape, and the call it makes), are
+  checked with the engine's answers stood in for. The **Decisions from a CSV** file picker takes
+  the width it has, so that page no longer scrolls sideways at 320 CSS pixels.
+- **Not shown to the checks.** The Identities page is scanned with its lookup form, not with an
+  identity looked up. Of 0.9.0's additions to other pages: the Data quality page's **Duplicates**
+  card (the test engines set no `duplicates`), the result of a **first-load dry run** (its card
+  is scanned, before a run), the Correlation page's **Proposed decisions** (the test engines do
+  not use four-eyes), the rows and outcome of a checked CSV (the empty form is scanned), the
+  unjoin dialog's split and the **Resolvers** card. They use the same components, but no
+  automated or manual check has confirmed them.
+- The self-audit's and the draft VPAT's reflow and resize-text rows now say twenty-one pages.
 
 ## Known limits
 
