@@ -4,7 +4,9 @@ syncd has two programs. They are installed together on one Linux host as systemd
 or run on Kubernetes from their container images with the Helm chart (see
 [Running on Kubernetes](#running-on-kubernetes)):
 
-- **`syncd`**, the engine: it reads sources, merges their records into views, and writes
+- **`syncd`**, the engine: it reads sources (from 0.9.0, in review, asking a registry's SQL
+  Server stored procedures for each record's identifier on worker tasks beside its run loop),
+  merges their records into views, and writes
   the results to LDAP directories, SCIM 2.0 applications and Entra ID, from 0.6.0 to DSML
   files that another engine reads across an air gap, and from 0.7.0 to SQL tables, REST services
   and connectors written with the SDK. It keeps its state in
@@ -398,6 +400,9 @@ install), with LZ4 compression and a shared block cache of `engine.cache_mb`.
 | `entities/<view>` | entity id | Merged entity |
 | `links/<view>` | source id and anchor | The entity of the view the source record belongs to. From 0.5.0 (format 2), one per view |
 | `links` | source id and anchor | The format-1 layout, one link for every view; empty from format 2 on |
+| `resolver_answers`, `resolver_waiting` | source id and anchor | From 0.9.0 (in review): each record's [registry answers](master-user-record.md#the-registry), by the hash of the arguments they were given for, and the queue of records waiting for one, ordered by when each is due |
+| `unjoined_reasons/<view>` | source id and anchor | From 0.9.0: why each waiting record waits, and since when |
+| `identity/<view>`, `identity_feed` | identity key; event number | From 0.9.0: the [identity ledger](master-user-record.md#the-identity-ledger) (per key its state, spans, aliases, fingerprint hash and events) and its event feed. The ledger's descriptor and the hash keys' identifiers are settings in `meta`, and so is `feature/record-stamps`, written with the first staged record that carries the change instants of `most_recent` (a section 0.8.1 cannot read; `syncd store-format --features`) |
 | `exported/<publication>` | entity id | Last exported entry, with the entry's target id (`syncd-target-id`) when known, and the leaver clocks (`syncd-left-at`, `syncd-stripped`, `syncd-disabled`) |
 | `checkpoints` | source name | Opaque source position; for an LDAP object whose containers are checked, also the containers' DNs (`<connector>/<object>#containers`) |
 | `unique/<scope>` | claimed value | Entity id |
@@ -516,7 +521,13 @@ operations** that keep it busy:
 | Configuration reload | `ApplyConfig` (publishing from the console, or `syncd apply-config`) |
 
 While one runs, a command waits up to 10 seconds and is then refused as busy, naming what the
-engine is doing. Status always answers. A stop request is checked between pages, so the engine
+engine is doing. From 0.8.1 a full sync or a reconciliation answers some commands between its
+pages instead, as it takes the sources' changes: applying a configuration, applying grants and
+inventory reads; from 0.9.0 (in review) also the correlation listings, the mismatch report and,
+outside a full sync's recompute, correlation decisions and identity confirmations and erasures.
+From 0.8.1 a configuration that computes nothing differently (comments, the schedule, the `api` or
+`passwords` sections, deletion thresholds, source connections, target connections' secrets)
+reloads without a full sync, and a full sync already pending resumes where it was. Status always answers. A stop request is checked between pages, so the engine
 stops within a page of work. A full sync that is interrupted records how far it got and resumes
 at the next start.
 
@@ -920,7 +931,11 @@ know. 0.6.0 and 0.6.1 keep it at 33. **0.7.0 takes it from 33 to 52** (`0034_gov
 `0052_governance_store_generation`), so a rollback to 0.6.1 restores the database, governance's
 records with it. 0.7.1 keeps it at 52. **0.8.0 takes it from 52 to 58** (`0053_review_roles` to
 `0058_review_decisions_d2`, from the governance review whose notes are 0.7.2's), so a rollback
-to 0.7.1 restores the database too.
+to 0.7.1 restores the database too. **0.8.1 takes it to 60** (`0059_identity_entity_index`,
+`0060_workgroup_owner_indexes`: indexes only), and **0.9.0**, in review, **to 62**
+(`0061_scim_external_id`: SCIM's `externalId` attribute and value; `0062_escalation`: the
+correlation proposals and their records, CSVs of decisions, dismissals, escalation routes,
+tickets, episodes and scan positions, and the installation's key for ticket references).
 
 | Table | Holds | Migration |
 |---|---|---|
@@ -1005,7 +1020,9 @@ exist without one; an engine outside the caller's assignments answers 404.
 
 `GET /api/v1/engines/{id}/status/stream` is a server-sent events stream. The console opens the
 engine's `WatchStatus` gRPC stream at one-second intervals and passes each snapshot on as a
-`status` event; an engine that goes away ends it with one `error` event. Every 30 seconds the
+`status` event; an engine that goes away ends it with one `error` event. From 0.8.1 the engine
+publishes its status once a second at most (every 15 s when idle), and the console's pages close
+the stream while their tab is hidden. Every 30 seconds the
 console checks that the session is still valid (not signed out, expired, idle, or disabled)
 and ends the stream otherwise. The shipped nginx configuration turns off proxy buffering and
 keeps the stream open for up to an hour.

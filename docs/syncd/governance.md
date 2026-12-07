@@ -1,6 +1,7 @@
 # Governance
 
-This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`). The governance layer is
+This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`), with what 0.8.1 (tag `v0.8.1`,
+commit `f102341`, the latest release) and 0.9.0 (in review) change noted below. The governance layer is
 new in 0.7.0; 0.7.1 wired its setup to what the engine runs. Its writes need the
 **Governance** pack (`governance`); during the evaluation every pack is enabled, this one too
 (see [Licensing](licensing.md#the-governance-pack)). What has not been run against real
@@ -34,6 +35,38 @@ systems yet is listed under [Tested, and not yet](#tested-and-not-yet).
       the same scope.
     - **The database**: schema 58 (52 at 0.7.1); see
       [Upgrading from 0.7.1 to 0.8.0](install.md#upgrading-from-071-to-080).
+
+!!! note "What 0.8.1 and 0.9.0 change"
+    **0.8.1** fixes lock-ups and slowdowns under load that kept the governance pages from
+    loading on a large estate (see
+    [Upgrading from 0.8.0 to 0.8.1](install.md#upgrading-from-080-to-081)):
+
+    - the first projection pass over many people, which ran for hours (by the square of the
+      people), and the configuration saves that waited on it, are fixed; scope refresh, the
+      joiners waiting for their access, policy scans (run once per inventory pass, outside their
+      policy's transaction), role rules, reminders and the grant states read back are linear
+      or batched;
+    - nothing in the console waits without end: a change that cannot take the audit log's lock
+      within 10 s, a termination, reinstatement or password action that cannot lock the person
+      within 10 s, and any request without a database connection for 15 s answer `503` "busy",
+      to try again;
+    - the governance Overview reads its counts every 5 minutes, and the dashboard of a
+      governance administrator on a scope is counted at most every 5 minutes;
+    - the people holding an entitlement or a role show 200 at a time, a large selection of
+      approvals can be stopped part way, and governance scopes read only governance holders;
+    - [ServiceNow's done states](#ticket-systems) are the table's own unless the adapter sets
+      some (#198); an account inventoried before its person was known is linked when the
+      person joins; a system read long ago no longer shows "never read"
+      (`GET /api/v1/governance/inventory-runs?last=true`);
+    - the schema goes from 58 to 60 (indexes only).
+
+    **0.9.0** (in review) adds one governance setting, **SCIM externalId**
+    (`external_id_attribute`): an attribute governance keeps, such as a registry's master
+    identifier, that SCIM gives as a User's `externalId` and filters on (see
+    [The identity source](#the-identity-source) and the
+    [Master user record](master-user-record.md#finding-the-record-by-its-muid)). Escalation
+    routes for the records that wait to be correlated use the ticket adapters set up here (see
+    [Escalation](master-user-record.md#tickets)). The schema goes from 60 to 62.
 
 !!! note "Changed by the review before 0.7.0"
     This page was first written from the development branch. The review before 0.7.0 changed
@@ -297,6 +330,11 @@ typed:
   is wrong with it (not in the view, sensitive). The further attributes are toggles; sensitive
   ones cannot be picked. When the manager attribute is a reference, the attribute it matches is
   offered as the manager key.
+- **SCIM externalId** (from 0.9.0, in review; `external_id_attribute`) names one of the
+  attributes kept, such as a registry's master identifier (MUID), that SCIM then gives as a
+  User's `externalId` and filters on with `externalId eq`. A person without a value keeps the
+  entity id; unset, `externalId` is the entity id, as before. Setting it fills the value for
+  every person in one statement.
 - **Check and preview** checks the names against the view and reads five people at random,
   shown as governance would keep them, with what is wrong (**Error**), worth a look
   (**Warning**) or to know (**Note**): a view or attribute the engine does not have, a sensitive
@@ -1061,8 +1099,11 @@ and complete it, or have the ticket reopened. What counts depends on the table:
 
 Those are the defaults of an adapter that sets no done states (on `incident`, 3, On Hold, used
 to count as done). An adapter's own done states replace them, and a state listed there counts
-as done. The page's **Done when the state is** field starts at `3, 6, 7` and saves what it
-shows: on a task table, set it to `3`, or 7 (Closed Skipped) counts as done. In Jira, a done
+as done. From 0.8.1 the page's **Done when the state is** and **Not done when the state is**
+fields start empty ("The table's defaults") and an empty field saves nothing, so the table's
+defaults apply (#198). In 0.8.0 the first started at `3, 6, 7` and saved what it showed, so on
+a task table 7 (Closed Skipped) completed the fulfilment task: after upgrading, clear the field
+of an adapter saved from 0.8.0's page, unless you meant those states. In Jira, a done
 status whose resolution or name is Won't Do, Won't Fix, Rejected, Declined, Cancelled,
 Duplicate, Cannot Reproduce, Incomplete, Not Done or Abandoned is not done.
 

@@ -34,6 +34,20 @@ changed address, removing an engine no longer erases governance's records withou
 and an emergency termination ends the person's console sessions (see
 [Authorization](#authorization)). This page has not otherwise been read through again for 0.8.0.
 
+0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) changes no security control: it bounds
+every wait in the console (a request that cannot get what it needs in time answers `503`
+"busy", and transactions left idle end after 10 minutes), keeps the lease of an HA pair on
+connections of its own, and offers HTTP/2 on the console's own HTTPS listener (the nginx example
+listens with `http2` too). 0.9.0, in review (pull request #200, not yet tagged), adds the
+[master user record](master-user-record.md), with these controls: correlation decisions approved
+by a second operator and **signed by the console**, which the engine checks
+([Signed approvals](#signed-approvals-of-correlation-decisions)); national IDs kept and joined as
+**keyed hashes**, and an identity ledger that keeps its fingerprint only as a keyed hash
+([Hash keys](#hash-keys-and-the-ledgers-fingerprint-key)); **anchors masked** when they are
+sensitive themselves ([Sensitive attributes and reveal](#sensitive-attributes-and-reveal));
+escalation tickets that carry no attribute value; and errors of the registry's SQL Server that
+never quote the values asked about.
+
 The source repository's `SECURITY.md` says how to report a vulnerability (GitHub's private
 vulnerability reporting) and that fixes go to the latest minor version only; its
 `docs/SUPPORT.md` says what each kind of version number promises. 0.5.0 also adds a threat model
@@ -672,6 +686,53 @@ engine:
   file, the key file or the engine itself. The console's database and master key hold both the
   client key and the signing key: whoever has them is the console.
 
+### Signed approvals of correlation decisions
+
+From 0.9.0 (in review). On a view with `correlation.four_eyes`, the engine applies a correlation
+decision (a join by hand, a new identity, an unjoin or a split, a bulk accept, a confirmation of
+an identity key) only with an approval the console signed with the same configuration signing
+key, so `four_eyes` needs `engine.config_signing_keys` (validation refuses it without).
+
+- The console signs (ECDSA P-256) a versioned message naming the engine's current challenge, the
+  view, the action, the record, the target entity or key, a SHA-256 over a batch's decisions, the
+  proposal, the proposer, the approver, the reason's SHA-256, an expiry and a nonce. It signs only
+  when a signed-in operator other than the proposer approves; the console's database refuses a
+  decider who is the proposer, and any change to what was proposed.
+- The engine refuses (`PERMISSION_DENIED`, "the decision's approval is refused: ...") an approval
+  unsigned or signed by a key it does not trust, for another record, action, entity, batch,
+  reason or engine run, expired (10 minutes; at most 15 ahead), approved by its proposer, or with
+  a nonce it has seen. Nonces are kept in memory until they expire (at most 10,000); a reload
+  changes the challenge. The entity's history records the proposer, the approver and the key.
+- The command line cannot approve: under four-eyes, `syncd correlation` decisions and
+  `syncd identity confirm` are refused, whatever the caller's tier. Identity merges and
+  erasures (`syncd identity erase`, the `operate` tier) are not under four-eyes.
+- As with configurations, whoever holds the console's database and master key holds the signing
+  key, and root on the engine's host can change what the engine trusts.
+
+### Hash keys and the ledger's fingerprint key
+
+From 0.9.0 (in review). A national ID has few enough values that its plain hash is turned back
+into it in minutes, so syncd keeps them only as keyed hashes where it can: `hmac_sha256(value,
+"<name>")` with a key of `hash_keys`, for join keys and stored values, and the identity ledger's
+fingerprint with `identity.fingerprint_key`. Both are secret references (a file, an environment
+variable, Vault, AWS Secrets Manager or Azure Key Vault) to at least 32 bytes; an inline value
+does not parse, and a short or missing key stops the engine's start.
+
+- **Keep the keys apart from what they protect.** `syncdctl backup` archives `/etc/syncd` with the
+  store, so keep the key files elsewhere (`/etc/syncd-keys/`, readable by `syncd` only) or in a
+  vault, and back them up apart: a copy of the store, a backup or an HA snapshot then gives away
+  no national ID through its hashes, and without the key the hashes cannot be checked again.
+  `syncdctl backup` does not leave out a key kept in `/etc/syncd`.
+- The keys are never shown: `syncd status` and the console show an identifier of each (an HMAC of
+  a fixed label), the configuration diff, a support bundle and the console's catalog only that a
+  reference changed, and the console's configuration check reads no hash key.
+- They do not protect against someone who can read the engine's memory or its secrets, and the
+  store still keeps the source records as the sources give them, national IDs included, unless
+  the flows hash them.
+- A new hash key changes every value made with it: see
+  [Changing a hash key](master-user-record.md#changing-a-hash-key-rekeying). Both engines of an HA
+  pair need the same keys.
+
 ### What the console reports
 
 From 0.5.0 the engine's status says who applied the configuration it runs (the caller, when, the
@@ -1007,6 +1068,17 @@ the browser's history. A connector's schema discovery with values (`reveal`) is 
 0.5.1, when its record cannot be written, as other reveals are. Attributes the running
 configuration treats as sensitive stay hidden in a simulation even if the simulated version
 drops them.
+
+From 0.9.0 (in review), **anchors** are masked when they are sensitive themselves (an employee
+number, a national ID): when a source's anchor field is in `attributes.sensitive`, or flows into
+a sensitive attribute, its records' anchors are left out of each value's provenance (entities,
+search results, suggestions, the identity page, lineage) and of the source mismatch report and
+its CSV, unless revealed. The identity pages, the mismatch report and the duplicates list follow
+the explorer's reveal rules, and the duplicates list names the attributes a shared key joins on,
+never its values. Escalation tickets carry no attribute value, and name the record by a
+reference (an HMAC under a key of the installation) and its anchor only when the route asks.
+Errors of a registry's procedures keep SQL Server's error number and line and drop any message
+that quotes the values asked about.
 
 ## Audit trail
 

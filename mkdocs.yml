@@ -197,6 +197,7 @@ nav:
           - Air-gapped synchronisation: syncd/air-gap.md
           - Connector SDK: syncd/connector-sdk.md
           - Computed attributes and rules: syncd/rules.md
+          - Master user record: syncd/master-user-record.md
           - Password synchronisation: syncd/password-sync.md
           - Governance: syncd/governance.md
           - Service-desk integration: syncd/service-desk.md

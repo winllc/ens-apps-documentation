@@ -1,7 +1,21 @@
 # API reference
 
-syncd has these programmable interfaces. This page describes syncd 0.8.0 (tag `v0.8.0`, commit
-`5fc0d9f`). Since 0.7.0 the console's API grew from 301 to 310 operations, all under
+syncd has these programmable interfaces. This page describes syncd 0.8.1 (tag `v0.8.1`, commit
+`f102341`, the latest release) and 0.9.0, in review (pull request #200, not yet tagged).
+**0.9.0** adds 23 operations to the console's API (310 to 333), all for the
+[master user record](master-user-record.md): correlation proposals and their approval, CSVs of
+decisions, splits, new identities, confirmations of reused identity keys, escalation routes and tickets, identities by key, the source
+mismatch report, duplicates and the first-load dry run (see [Correlation](#correlation),
+[Escalation routes](#escalation-routes), [Object explorer and lineage](#object-explorer-and-lineage)
+and [Configuration versions](#configuration-versions)), and the governance setting
+`external_id_attribute`. On the engine's control API it adds 11 RPCs and fields (see
+[Engine control API](#engine-control-api-grpc)). Two answers change: an engine's
+`FAILED_PRECONDITION` is now `409` (it was `503`), and more requests answer `503` "busy" (a
+database deadlock or serialization failure, which was `500`, among them; see
+[Conventions](#conventions)). **0.8.1** adds no operation: `GET /api/v1/users` takes `limit`,
+`after`, `q` and `scope`, `GET /api/v1/governance/inventory-runs` takes `last=true`, and more
+requests answer `503` "busy" instead of waiting; the engine's control API answers some commands
+between a long operation's pages. Since 0.7.0 the console's API grew from 301 to 310 operations, all under
 `/api/v1/governance`: 0.7.1 adds two (the engine's schema and the settings' check), and 0.8.0
 seven (the engines by name, the identity source's status, the violations' summary, the people
 without an identity source, their relink and its preview, and marking one gone); 0.8.0 also
@@ -243,11 +257,12 @@ curl -sS -b cookies.txt -X POST https://syncd.example.com/api/v1/auth/logout
 | 403 | `insufficient_scope` | An API token outside its scopes, beyond its creator's role now, or on an endpoint for people. With `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | 403 | `password_change_required` | The account must set a new password first |
 | 404 | `not_found` | No such engine, version, entity, webhook, report or endpoint; from 0.5.0 also an engine outside every assignment of the caller, or outside a token's limit; from 0.7.0 a person, account, entitlement, system or request outside a scoped governance administrator's scope (see [Governance](#governance)) |
-| 409 | `conflict` | A name in use, a newer version saved meanwhile, the last admin or break-glass account, a simulation already running, a publish the pre-publish hook or the golden tests refused (with the reason), a promotion of a version never published, from 0.5.0 a publish the license does not allow (publishing blocked, or a pack the license lacks), and from 0.5.1 a publish that waited 150 seconds for another publish to the same engine, or an import of a running configuration that holds a secret value and does not parse. From 0.8.0 also the removal of an engine governance has records for, and the governance answers listed under [Governance](#governance) |
+| 409 | `conflict` | A name in use, a newer version saved meanwhile, the last admin or break-glass account, a simulation already running, a publish the pre-publish hook or the golden tests refused (with the reason), a promotion of a version never published, from 0.5.0 a publish the license does not allow (publishing blocked, or a pack the license lacks), and from 0.5.1 a publish that waited 150 seconds for another publish to the same engine, or an import of a running configuration that holds a secret value and does not parse. From 0.8.0 also the removal of an engine governance has records for, and the governance answers listed under [Governance](#governance). From 0.9.0 (in review) also an engine's `FAILED_PRECONDITION` (it was `503`), a direct correlation decision on a view with `correlation.four_eyes` (propose it instead), a record already in a waiting proposal, a CSV of decisions whose rows fail when checked again, and a correlation feature an engine before 0.9.0 lacks ("needs an engine of 0.9.0 or later") |
 | 410 | `gone` | From 0.7.0: a password reset link used already, or expired |
 | 429 | `too_many_requests` | Over the sign-in or self-service limit (from 0.5.1 also the password change, which is held to the sign-in limit) |
 | 429 | `rate_limited` | An API token over its requests per minute, with `Retry-After` |
 | 503 | `engine_unavailable` | The engine cannot be reached, failed, or is busy with a long operation |
+| 503 | `busy` | From 0.8.1: the console did not get what the request needs in time, and nothing was changed; try again. An audited change that waits more than 10 s for the audit log's lock, a request that waits more than 10 s for a person's or an engine's row, and any request without a free database connection for 15 s. From 0.9.0 (in review) also a database deadlock or serialization failure (they were `500`), a fifth mismatch CSV export at once, deleting an escalation route whose tickets a pass holds for more than 5 s, a CSV check that cannot look its identity keys up within 2 minutes, and a first-load dry run with no answer within 540 s |
 | 503 | `hook_unavailable` | The pre-publish hook did not answer, or from 0.5.1 answered with neither an allow nor a deny, and `CONSOLE_PUBLISH_HOOK_ON_ERROR` is `refuse` |
 | 500 | `internal` | Anything else; details go to the console's log only |
 
@@ -261,8 +276,11 @@ curl -sS -b cookies.txt -X POST https://syncd.example.com/api/v1/auth/logout
   0.5.0 an entry there can carry a scope, `auditor@prod`), is audited, and is refused (and
   audited) otherwise. See [Security](security.md#sensitive-attributes-and-reveal).
 - Calls that act on an engine go through to its control API; they wait for it, and are refused as
-  busy while it runs a long operation. The passive engine of an HA pair refuses commands, naming
-  the active one.
+  busy while it runs a long operation. From 0.8.1 a full sync or a reconciliation takes saving a
+  configuration, applying grants and inventory reads between its pages instead (from 0.9.0 also
+  the correlation listings and, outside a full sync's recompute, correlation decisions and
+  identity confirmations and erasures). The passive engine of an HA pair refuses commands,
+  naming the active one.
 
 **Roles** in the tables below: *any* is every signed-in role. Admins can do everything their
 assignments reach.
@@ -299,7 +317,7 @@ Session only.
 | GET | `/api/v1/auth/saml/login` | none | From 0.5.0: start a SAML sign-in (a redirect to the provider); 404 when it is not configured. From 0.7.0 `fresh=true` sends `ForceAuthn="true"`, and the assertion's `AuthnInstant` is then required |
 | POST | `/api/v1/auth/saml/acs` | none | From 0.5.0: the assertion consumer service the provider posts back to; sets the cookie |
 | POST | `/api/v1/auth/x509/login` | none | From 0.5.0: sign in with this connection's client certificate, or the one a trusted proxy passes on; 404 when certificate sign-in is not configured, 403 with the reason when the certificate is missing or refused |
-| GET | `/api/v1/users` | admin | List accounts, each with its `assignments`, whether it is locked, and from 0.5.0 its last sign-in (`last_sign_in_at`, `last_sign_in_method`) |
+| GET | `/api/v1/users` | admin | List accounts, each with its `assignments`, whether it is locked, and from 0.5.0 its last sign-in (`last_sign_in_at`, `last_sign_in_method`). From 0.8.1 paged by username: `limit` (1 to 1,000), `after` (the last username of the page before), `q` (in the username or display name, any case) and `scope` (accounts holding a role on a scope of this kind: `all`, `environment`, `engine`, `governance`); without them, every account, as before |
 | POST | `/api/v1/users` | admin | Create a local account (`username`, `display_name`, and `assignments` (from 0.5.0: `[{"role": "operator", "scope": "environment", "name": "prod"}, ...]`) or `role`, short for one role on everything); returns its one-time password, shown once |
 | PATCH | `/api/v1/users/{id}` | admin | Change the display name, assignments (or `role`), disabled flag or break-glass flag, or from 0.5.0 `"unlock": true` to lift a lock from failed sign-ins. For an account that signs in through single sign-on or a certificate, assignments set here last until its next sign-in. From 0.5.1 taking break-glass off a local account while local sign-in is limited ends its sessions |
 | POST | `/api/v1/users/{id}/reset-password` | admin | Issue a new one-time password (local accounts only), unlock the account and end its sessions. From 0.5.5 the password is good for 7 days (as is the one `POST /api/v1/users` answers with), and the API tokens the account created are revoked |
@@ -361,10 +379,38 @@ allowed under (`details.assignment`).
 | GET | `/api/v1/engines/{id}/views/{view}/unjoined` | any | — | Correlation review: records that joined no entity, with the entities their join keys match |
 | GET | `/api/v1/engines/{id}/correlation/suggestions` | any | `engines:read` | Correlation assistance: a view's unjoined records, each with scored candidate entities (`view`, `source`, `after`, `limit`, `reveal`). Nothing is joined |
 | POST | `/api/v1/engines/{id}/correlation/accept` | operator | `runs:run` | `{"view", "decisions": [...]}`: join several records as decided, in one transaction on the engine, with an outcome per decision. Audited as `correlation.accepted` |
-| POST | `/api/v1/engines/{id}/views/{view}/joins` | operator | — | Join a source record to an entity, whatever the join rules say |
-| POST | `/api/v1/engines/{id}/views/{view}/unjoins` | operator | — | Take a record off its entity and keep it from joining that entity again |
+| POST | `/api/v1/engines/{id}/views/{view}/joins` | operator, signed in | — | Join a source record to an entity, whatever the join rules say. From 0.9.0 with `reason` (required where the view requires one); 409 under `correlation.four_eyes` |
+| POST | `/api/v1/engines/{id}/views/{view}/unjoins` | operator, signed in | — | Take a record off its entity and keep it from joining that entity again. From 0.9.0 with `reason`, and `new_identity` (a split: an entity of its own at once, pinned; audited as `correlation.split`); 409 under `correlation.four_eyes` |
+| POST | `/api/v1/engines/{id}/views/{view}/unjoins/preview` | operator | `runs:run` | From 0.9.0 (in review). What unjoining or splitting a record would do to the identities, checked by the engine; changes nothing |
+| POST | `/api/v1/engines/{id}/views/{view}/projections` | operator, signed in | — | From 0.9.0 (in review). Give a waiting record (ambiguous, conflict) of a projecting source an entity of its own; refused for a record held for its resolver or a requirement, and (409) under `correlation.four_eyes`. Audited as `correlation.new_entity` |
+| POST | `/api/v1/engines/{id}/views/{view}/identities/{key}/confirm` | operator, signed in | — | From 0.9.0 (in review). Confirm an identity key that records wait on as `reused` (`{"reason"}`, required where the view requires one): they are its person after all, the key takes their fingerprint and they go on. 409 under `correlation.four_eyes` (propose `confirm_key` instead), 400 for a view that keeps no identity keys. Audited as `correlation.confirm_key` |
+| GET | `/api/v1/engines/{id}/correlation/proposals` | any | `engines:read` | From 0.9.0 (in review). Proposed decisions, newest first, with their state (`pending`, `applying`, `applied`, `failed`, `unknown`, `rejected`, `withdrawn`, `expired`); expired ones are marked first |
+| POST | `/api/v1/engines/{id}/correlation/proposals` | operator | `runs:run` | From 0.9.0 (in review). Propose a decision under four-eyes: `view`, `kind` (`join`, `new_identity`, `unjoin`, `split`, `batch` or `confirm_key`), the record (`source`, `anchor_key`), `entity_id`, a batch's `decisions` (at most 1,000), a confirmation's `key`, and `reason` (required). Checked by the engine first (a dry run); 409 for a record already in a waiting proposal or an engine before 0.9.0. Audited as `correlation.proposal.proposed` |
+| POST | `/api/v1/engines/{id}/correlation/proposals/{pid}/approve` | operator, signed in | — | From 0.9.0 (in review). Approve as someone other than the proposer: the console signs the approval with its configuration signing key and the engine applies it. Audited as `correlation.proposal.approved` |
+| POST | `/api/v1/engines/{id}/correlation/proposals/{pid}/reject` | operator, signed in | — | From 0.9.0 (in review). Reject, as someone other than the proposer, with a note. Audited as `correlation.proposal.rejected` |
+| POST | `/api/v1/engines/{id}/correlation/proposals/{pid}/withdraw` | the proposer | `runs:run` | From 0.9.0 (in review). Audited as `correlation.proposal.withdrawn` |
+| POST | `/api/v1/engines/{id}/correlation/csv` | operator | `runs:run` | From 0.9.0 (in review). Check a CSV of decisions (`view`, `csv`; at most 1 MiB and 1,000 rows): each row read, its identity key looked up, the whole checked by the engine as a dry run. Nothing is applied. Audited as `correlation.csv.checked` |
+| POST | `/api/v1/engines/{id}/correlation/csv/{upload}/apply` | operator | `runs:run` | From 0.9.0 (in review). Apply a checked CSV with no errors (`reason`), checked again first; under four-eyes it becomes one batch proposal. Refused for an upload applied or proposed already, and after a day. Audited as `correlation.csv.applied` |
+| GET | `/api/v1/engines/{id}/correlation/csv/{upload}/report` | any | `engines:read` | From 0.9.0 (in review). The checked rows and their outcome, as CSV, with the formula guard |
+| GET | `/api/v1/engines/{id}/correlation/escalations` | any | `engines:read` | From 0.9.0 (in review). The tickets of the engine's waiting records, newest first (at most 500): state, attempts, last error |
 
-See [Reports, lineage and data quality](reports-and-data-quality.md) for the suggestions.
+From 0.9.0 the unjoined records and the suggestions carry each record's reason
+(`registry`, `no-match`, `ambiguous`, `conflict`, `reused`, `duplicate`, `require:<name>`), are
+filtered by it, and give when the record began to wait. The four-eyes decisions, the CSV of
+decisions and their limits are in [Master user record](master-user-record.md#escalation). See
+[Reports, lineage and data quality](reports-and-data-quality.md) for the suggestions.
+
+### Escalation routes
+
+From 0.9.0 (in review). Administrators of everything, with a session only: no API token. A route sends the
+records waiting for a reason to a ticket adapter, one ticket per record and episode, closed once
+the record no longer waits (see [Tickets](master-user-record.md#tickets)).
+
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/escalation-routes` | admin | The routes |
+| POST | `/api/v1/escalation-routes` | admin | `{"reason", "adapter_id", "engine_id", "view", "min_age_seconds", "max_per_hour", "include_anchor"}`: `reason` one of `no-match`, `ambiguous`, `conflict`, `registry`, `reused`, `require`; `min_age_seconds` 0 to 90 days; `max_per_hour` 1 to 1,000 (30). Audited as `escalation.route.created` |
+| DELETE | `/api/v1/escalation-routes/{rid}` | admin | Remove a route and close its tickets in the same transaction; 503 when a pass holds them for more than 5 s. Audited as `escalation.route.deleted` |
 
 ### Configuration versions
 
@@ -380,6 +426,7 @@ See [Reports, lineage and data quality](reports-and-data-quality.md) for the sug
 | GET | `/api/v1/engines/{id}/configs/{version}/packages` | any | `configs:read` | The version's rule packages, with their functions |
 | POST | `/api/v1/engines/{id}/configs/{version}/packages/check` | any | `configs:read` | Compare each package read from a file with the file at the Git branch head now |
 | POST | `/api/v1/engines/{id}/configs/{version}/simulate` | designer | — | Dry-run the version on the engine: what each target would receive (`samples`, `reveal`). Nothing is applied |
+| POST | `/api/v1/engines/{id}/configs/{version}/first-load` | designer | — | From 0.9.0 (in review). The [first-load dry run](master-user-record.md#the-first-load-dry-run) of the version on the engine (`samples`, `skip_targets`): every source read and the registry asked, read-only. One at a time per engine; 503 after nine minutes. Audited as `config.first_load.started` and `config.first_load` |
 | POST | `/api/v1/engines/{id}/configs/{version}/approve` | designer | — | Approve a version for publishing, as someone other than its author: from 0.5.1 not its `accountable` person either (`403`) |
 | POST | `/api/v1/engines/{id}/configs/{version}/publish` | designer | `configs:publish` | Publish, with an optional body `{"ticket", "note"}`: rendered for the engine's environment, checked against the ticket pattern, approval, test cases, the license (from 0.5.0) and the pre-publish hook, then signed by the console (from 0.5.0) and sent; the engine validates, saves, reloads and runs a full sync. Returns once the engine runs it (up to 60 seconds). With Git sync, the golden-file tests in the repository (`tests/golden` beside the configuration) run too, and a failure refuses the publish (409). From 0.5.0 they are read at the **version's own Git commit**, not the branch head; a version saved before 0.5.0 is checked at the branch head, with a note. From 0.5.1 tests that cannot be read from Git count as failing. This covers Git auto-publish and promotion as well. From 0.5.1 one publish to an engine runs at a time, across consoles sharing the database; one that waits more than 150 seconds for another is refused (409). From 0.7.0 a version whose password settings (the `passwords` block, or a publication's) differ from the version published before needs `manage_passwords` on the engine (an admin) with a session: a designer or a token is refused (`403`); promotion is held to the same |
 | POST | `/api/v1/configs/promote` | designer | `configs:publish` | `{"engine", "version", "to", "ticket", "note", "dry_run"}`: publish a version published on one engine to every engine of another environment, each through its own gates. The caller's roles must let it read the source engine and publish to every engine of the target environment: a promotion is not carried out in part (from 0.5.1 the refusal counts the engines the caller cannot see, rather than naming them). From 0.5.0 `"dry_run": true` only shows what would happen (the same checks of the caller's roles, each target engine's diff summary), saving, publishing and recording nothing: the console's **Promote** button shows it before the caller confirms. The answer lists each engine's outcome; 409 when the version was never published or no engine runs in that environment |
@@ -434,9 +481,20 @@ Session only.
 | GET | `/api/v1/engines/{id}/views/{view}/entities/{entity}` | any | One entity: merged attributes and where each came from, its source records, what each target received |
 | GET | `/api/v1/engines/{id}/views/{view}/entities/{entity}/history` | any | The entity's history, newest first |
 | POST | `/api/v1/engines/{id}/entities/{entity}/lineage/export` | any | `?view=&format=json\|pdf[&reveal=true]`: everything the engine knows about the entity, as a file. Audited as `data.exported` (and `explore.reveal` with `reveal`) |
+| GET | `/api/v1/engines/{id}/views/{view}/identities/{key}` | any | From 0.9.0 (in review). One identity of the view's ledger by its key (a MUID): state, entities, records, events, and its entity's values now with the provenance of each (`reveal`) |
+| GET | `/api/v1/engines/{id}/views/{view}/identities/{key}/history` | any | From 0.9.0 (in review). The identity's timeline, newest first, across the keys merged into it |
+| GET | `/api/v1/engines/{id}/views/{view}/identities/{key}/at` | any | From 0.9.0 (in review). The identity at an instant, rebuilt from the entity history |
+| GET | `/api/v1/engines/{id}/views/{view}/identities/{key}/entity` | any | From 0.9.0 (in review). The entity of an active identity, as the entity route gives it; 404 for a key the ledger does not have, 409 for one retired or merged |
+| GET | `/api/v1/engines/{id}/views/{view}/mismatches` | any | From 0.9.0 (in review). A page of the view's source mismatch report (`attribute`, `after`, `limit`, `reveal`) |
+| POST | `/api/v1/engines/{id}/views/{view}/mismatches/export` | any | From 0.9.0 (in review). The report as CSV, at most 100,000 entities, streamed; anchors only with `reveal`. At most four at once (503). Audited as `data.exported` before a byte is sent |
+| GET | `/api/v1/engines/{id}/views/{view}/duplicates` | any | From 0.9.0 (in review). Records of the view's sources (those with `duplicates`) sharing a join key with another record of the same source, a page at a time (`after`, `next`) |
 
 Every search and entity view is audited (`explore.search`, `explore.entity`, `explore.history`,
-`explore.unjoined`, `explore.reveal`, `correlation.join`, `correlation.unjoin`).
+`explore.unjoined`, `explore.reveal`, `correlation.join`, `correlation.unjoin`; from 0.9.0
+`explore.identity`, `explore.mismatches` and `explore.duplicates`). From 0.9.0 an entity's merged
+attributes carry the survivorship `strategy` that chose each value and the `anchor` of the record
+it came from (left out when the anchor is sensitive and not revealed), and the search takes an
+identity key.
 
 ### Data quality
 
@@ -638,7 +696,7 @@ token as a bearer token (or a governance reader's session). Answers are
 
 | Method | Path | Answers |
 |---|---|---|
-| GET | `/Users` | People not gone: `userName` (the login), `externalId` (the engine's entity id), `displayName`, `emails`, `active`, and the enterprise extension's `manager` |
+| GET | `/Users` | People not gone: `userName` (the login), `externalId` (the engine's entity id; from 0.9.0, in review, the attribute the governance setting **SCIM externalId** names, such as a registry's MUID, when it is set and the person has one), `displayName`, `emails`, `active`, and the enterprise extension's `manager` |
 | GET | `/Users/{id}` | One person (404 when gone or unknown) |
 | GET | `/Groups` | Active roles (`displayName`, the role's name), with `members`: who holds each now |
 | GET | `/Groups/{id}` | One role |
@@ -706,8 +764,8 @@ compatible mode; see [Security](security.md#access-tiers).
 
 | Tier | Calls |
 |---|---|
-| `read` | `GetStatus`, `WatchStatus`, `ListDeadLetters`, `ListQuarantined`, `ListQuality`, `ListHeld`, `GetConfig`, `SimulateConfig`, `SearchEntities`, `GetEntity`, `GetEntityHistory`, `GetLineage`, `ListUnjoined`, `SuggestJoins`, `ReconciliationReport`, `GetPasswordKey`, `ListPasswordAgents`, `ListQueuedPasswords`; from 0.7.0 `ListGrantStates`, `GetPasswordPolicy` |
-| `operate` | `StartRun`, `ApproveDeletions`, `CheckDrift`, `CheckUnmanaged`, `AdoptEntry`, `RetryDeadLetters`, `DiscardDeadLetter`, `JoinRecord`, `UnjoinRecord`, `AcceptJoins`, `ReviewGroup`, `PruneHistory`, `ChangeOwnPassword`, `RevokePasswordAgent`, `Backup`, `PullSnapshot`, `SnapshotManifest`, `PullSnapshotFiles`, `FollowPasswordQueue`, `TestConnector`, `DiscoverSchema`, `PreviewConfig`; from 0.7.0 `ListInventory`; and `reveal` on any call that takes it |
+| `read` | `GetStatus`, `WatchStatus`, `ListDeadLetters`, `ListQuarantined`, `ListQuality`, `ListHeld`, `GetConfig`, `SimulateConfig`, `SearchEntities`, `GetEntity`, `GetEntityHistory`, `GetLineage`, `ListUnjoined`, `SuggestJoins`, `ReconciliationReport`, `GetPasswordKey`, `ListPasswordAgents`, `ListQueuedPasswords`; from 0.7.0 `ListGrantStates`, `GetPasswordPolicy`; from 0.9.0 (in review) `ListDuplicates`, `GetIdentity`, `GetIdentityHistory`, `GetIdentityAt`, `ListIdentityEvents`, `ListMismatches` |
+| `operate` | `StartRun`, `ApproveDeletions`, `CheckDrift`, `CheckUnmanaged`, `AdoptEntry`, `RetryDeadLetters`, `DiscardDeadLetter`, `JoinRecord`, `UnjoinRecord`, `AcceptJoins`, `ReviewGroup`, `PruneHistory`, `ChangeOwnPassword`, `RevokePasswordAgent`, `Backup`, `PullSnapshot`, `SnapshotManifest`, `PullSnapshotFiles`, `FollowPasswordQueue`, `TestConnector`, `DiscoverSchema`, `PreviewConfig`; from 0.7.0 `ListInventory`; from 0.9.0 (in review) `ProjectRecord`, `ConfirmIdentityKey`, `EraseIdentity`, `ResolverDrift` (it calls the registry) and `FirstLoadDryRun` (`configure` too for a candidate configuration); and `reveal` on any call that takes it |
 | `operate`, and in strict mode `api.access.passwords` (or the control socket) | `SubmitPasswords`, `AddPasswordAgent`, `BindPasswordAgent`, `RotatePasswordKey`, `RotatePasswordAgentCa`, `ForwardPasswordIngest`; from 0.5.1, on an engine that holds password key material, also `Backup`, `PullSnapshot`, `PullSnapshotFiles` and `FollowPasswordQueue` (`KEY_RPCS`), which hand the keys out; from 0.7.0 `ResetPassword` and `UnlockAccount` |
 | `configure` | `ApplyConfig`, `SetLicense`; from 0.7.0 `ApplyGrants` (only the console grants access) |
 
@@ -729,7 +787,7 @@ On top of the tier, each listener keeps its own limits:
 | RPC | Purpose |
 |---|---|
 | `GetStatus` | A snapshot: version, FIPS mode, start time, counters, sources, publications (held changes, report mode, leavers by stage, groups), targets, orphans, held deletes, configuration version and environment, views (unmatched records), timers, history, backups, HA, password delivery, rule packages, what the engine is busy with, quarantined entities per view, and the process's CPU and memory (Linux only). From 0.4.1 also `runs` (`RunsStatus`: runs ended since the engine started, and the last one's activity, start, end and source failures), `self_service` (the self-service policy, when it is on), and in `passwords` (`PasswordStatus`) `keys_sealed` and per-publication counts (`publications`: delivered, failed, dropped, waiting) |
-| `WatchStatus` | Snapshots every `interval_ms` (at least 100 ms; 0 means one second) until the client disconnects. From 0.5.5 the engine updates its status at most every 250 ms while source events keep coming, and at once when they stop |
+| `WatchStatus` | Snapshots every `interval_ms` (at least 100 ms; 0 means one second) until the client disconnects. From 0.5.5 the engine updates its status at most every 250 ms while source events keep coming, and at once when they stop; from 0.8.1 it publishes it once a second at most, and every 15 s when idle, so a change can show up to a second late |
 | `ListDeadLetters` | Failed exports waiting to be retried. From 0.5.5 at most 10,000 in one answer, whatever `limit` asks for (1,000 without one) |
 | `ListQuarantined` | Entities whose exports a failing rule (`on_error: quarantine`) holds back. From 0.5.5 at most 10,000 |
 | `ListQuality` | Entities failing a view's data-quality checks (`quality`), with the check's message. From 0.5.5 at most 10,000 |
@@ -770,14 +828,37 @@ On top of the tier, each listener keeps its own limits:
 | `PullSnapshot` | The active engine's newest store snapshot, whole, for the passive engine of an HA pair |
 | `SnapshotManifest`, `PullSnapshotFiles` | From 0.5.0: the newest snapshot's manifest (every file with its size and SHA-256), and the files of it the passive engine lacks |
 | `FollowPasswordQueue` | From 0.5.0: the active engine's password queue, write by write, for the passive engine to keep between snapshots; a submission is answered once the passive engine has it |
+| `ProjectRecord` | From 0.9.0 (in review): give an ambiguous or conflicting record of a projecting source an entity of its own (`reason`, `approval`, `dry_run`) |
+| `GetIdentity`, `GetIdentityHistory`, `GetIdentityAt` | From 0.9.0 (in review): one identity of a view's ledger by its key, its history across merged keys, and the identity at an instant |
+| `ListIdentityEvents` | From 0.9.0 (in review): the ledger's event feed (view, a cursor, a limit), which the console turns into `identity.*` webhooks |
+| `ConfirmIdentityKey` | From 0.9.0 (in review): let the records waiting as `reused` with a key go on (`reason`, `approval`) |
+| `EraseIdentity` | From 0.9.0 (in review): erase a retired or merged identity now; refused for an active one |
+| `ResolverDrift` | From 0.9.0 (in review): ask the registry again about the stored answers and report the differences; changes nothing. One at a time |
+| `ListMismatches` | From 0.9.0 (in review): a page of a view's source mismatch report, off the run loop, at most two pages at once and 5,000 entities a page |
+| `ListDuplicates` | From 0.9.0 (in review): records of one source sharing a join key, by group (`after`; `next` and each group's `total`) |
+| `FirstLoadDryRun` | From 0.9.0 (in review): the first-load dry run of the running or a candidate configuration, read-only, one at a time with the simulations |
+
+From 0.9.0 (in review) the existing calls also change by additions only: `ListUnjoined` and
+`SuggestJoins` give each record's reason and filter by it (`ListUnjoined` also gives
+`since_micros`); the status gains `EngineStatus.capabilities` (`correlation-decisions-v1`),
+`resolvers` and `hash_keys`, `ViewStatus.identity`, `correlation` (the view's decision policy)
+and `duplicates`, and `unmatched.by_reason`; `Attribute.strategy` and `anchor`,
+`LineageAttribute.strategy` and `GetEntityRequest.key` (an identity key in place of an id); and
+`reason`, `approval` and `dry_run` on the correlation requests, with `UnjoinRecordRequest.new_identity`.
+On a view with `correlation.four_eyes`, a decision without an approval the console signed for it
+is refused (`PERMISSION_DENIED` for an approval that does not check out; see
+[Signed approvals](master-user-record.md#four-eyes-reasons-and-signed-approvals)).
 
 Errors are gRPC statuses: `PERMISSION_DENIED` for a call above the caller's tier, a password call
 (or, from 0.5.1, a key-carrying call on an engine with password keys) without
 `api.access.passwords`, or a command or reveal on a listener that does not allow it, `UNAVAILABLE` when the engine is busy with a long operation (a command waits up to 10
 seconds first; from 0.5.5 also while it exports after the initial load, releases held changes,
 writes back a target's changes after an outage or delivers queued passwords, which used to queue
-commands behind them; the message names the activity), has too many commands waiting, is
-stopping, or is the passive engine of a pair,
+commands behind them; the message names the activity; from 0.8.1 a full sync or a
+reconciliation answers `ApplyConfig`, `ApplyGrants` and `ListInventory` between its pages, and
+from 0.9.0 also the correlation listings, `ListMismatches`, and, outside a full sync's recompute,
+the correlation decisions, `ConfirmIdentityKey` and `EraseIdentity`), has too many commands
+waiting, is stopping, or is the passive engine of a pair,
 `FAILED_PRECONDITION` for password calls when no publication delivers passwords, `INVALID_ARGUMENT`,
 `NOT_FOUND`, and `INTERNAL` for a command that failed.
 
@@ -785,7 +866,9 @@ The `syncd` command line wraps these calls (`syncd status`, `dlq`, `held`, `reco
 `full-sync`, `approve`, `retry`, `discard`, `check-drift`, `apply-config`, `group review`,
 `correlation suggest`, `lineage`, `report`, `unmanaged`, `adopt`, `password ...`, `backup`, ...;
 from 0.7.0 `grants` (and `grants --apply FILE`, which needs the configure tier), `inventory`,
-and `password reset`, `unlock` and `policy`).
+and `password reset`, `unlock` and `policy`; from 0.9.0 `correlation waiting`, `new-identity`,
+`unjoin` and `duplicates`, `identity show|history|at|confirm|erase`, `resolver drift`,
+`mismatches` and `dry-run first-load --engine`).
 From 0.5.0 `syncd apply-config` is refused on an engine in strict mode (`ApplyConfig needs the
 configure tier`), and on one that requires signed configurations. `syncd quarantine`
 reads the store directly (read-only), not through the API. On the engine's host the command line
@@ -931,6 +1014,29 @@ Added in 0.5.0:
 `SyncdPasswordKeyOld` (a password key older than a year), `SyncdUnmanagedEntriesGrew` and
 `SyncdUnmanagedPrivilegedMembersGrew`. Copy the rule file again, or upgrade the chart with
 `prometheusRule.enabled`; the unmanaged-entries expressions were not run through `promtool`.
+
+Added in 0.9.0 (in review), for the [master user record](master-user-record.md#metrics-and-alerts):
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `syncd_resolver_waiting`, `syncd_resolver_in_flight`, `syncd_resolver_unknown`, `syncd_resolver_unknown_ageing` | gauge | Records with no resolver answer for their current values; requests in flight (one per attribute a record waits on); records the registry does not know, and those past `unknown_alert_after` |
+| `syncd_resolver_waiting_oldest_seconds` | gauge | How long the longest-waiting record has waited for a resolver |
+| `syncd_resolver_calls_total`, `syncd_resolver_failures_total`, `syncd_resolver_request_errors_total`, `syncd_resolver_unknown_answers_total`, `syncd_resolver_seconds_total`, `syncd_resolver_forgotten_total` (`{resolver}`) | counter | Single calls, failed calls, record errors, answers of none, seconds spent, and known answers that came back unknown (kept) |
+| `syncd_resolver_bulk_calls_total`, `syncd_resolver_bulk_requests_total` (`{resolver}`) | counter | Bulk calls and the requests they carried |
+| `syncd_resolver_bulk_batch_size{resolver}` | gauge | The bulk batch size, served only while timeouts have reduced it |
+| `syncd_resolver_bulk_disabled{resolver}` | gauge | 1 while the bulk procedure is turned off |
+| `syncd_resolver_failing{resolver}` | gauge | 1 while the registry fails (not a record error, not a bulk procedure turned off) |
+| `syncd_resolver_last_success_timestamp_seconds{resolver}` | gauge | When a call last succeeded; the engine's start until the first |
+| `syncd_resolver_records_waiting`, `syncd_resolver_records_waiting_oldest_seconds` (`{resolver}`) | gauge | Records waiting for this resolver, and the oldest wait |
+| `syncd_resolver_call_duration_seconds{resolver,kind}` | histogram | Call times, `single` or `bulk` |
+| `syncd_unmatched_by_reason{view,reason}`, `syncd_unmatched_oldest_by_reason_seconds{view,reason}` | gauge | Records waiting to join, per reason, and the oldest per reason |
+| `syncd_identity_keys`, `syncd_identity_held`, `syncd_identity_fingerprint_unknown`, `syncd_identity_other_key` (`{view}`) | gauge | The identity ledger's keys; entities held for an operator; retired identities whose fingerprint is not compared; records kept from an earlier `identity.key` |
+| `syncd_source_duplicates`, `syncd_source_duplicate_groups` (`{view,source,action}`) | gauge | Records of one source sharing a join key with another, and their groups |
+
+0.9.0 adds eight alert rules: `SyncdResolverFailing`, `SyncdResolverNoRecentSuccess`,
+`SyncdResolverWaitingAgeing`, `SyncdResolverUnknownAgeing`, `SyncdUnmatchedConflict`,
+`SyncdEscalationAgeing`, `SyncdIdentityKeyReused` and `SyncdSourceDuplicates`. 0.8.1 adds no
+metric; from 0.8.1 the metrics taken from the engine's status can be up to a second late.
 
 In 0.4.0 the shipped alert rules gained eight (the 0.4.0 release notes said seven): `SyncdChangesNeedApproval`, `SyncdCanaryFailed`,
 `SyncdGroupsExpired`, `SyncdUnmatchedRecordsAgeing`, `SyncdQualityErrors`, `SyncdBackupStale`,

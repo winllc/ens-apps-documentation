@@ -6,7 +6,13 @@ nothing in this flow; it held the same routes to the scope of a scoped governanc
 administrator who calls them (see
 [Delegated administration](governance.md#delegated-administration)). 0.8.0 changes three
 things for a tool: the ticket is required, an item can fail at its last approval, and the
-request read back names people and approvers (below).
+request read back names people and approvers (below). 0.8.1 (tag `v0.8.1`, commit `f102341`,
+the latest release) changes nothing in this flow, except that a request can now answer `503`
+"busy" when the console cannot get what it needs in time (retry it), and that a ServiceNow ticket
+system's done states are the table's own unless set (see
+[Ticket systems](governance.md#ticket-systems)). 0.9.0, in review, adds
+[escalation tickets](#escalation-tickets-from-090): syncd opening tickets in the service desk for
+the records it cannot join.
 
 A service-desk tool can take access requests in its own forms and hand them to syncd, which
 runs the approvals, the policy checks and the provisioning, and tells the tool when it is
@@ -84,6 +90,43 @@ This is an outline for a ServiceNow administrator, not code syncd ships.
   closing it as rejected.
 - **Without inbound access:** a scheduled job polls `GET /api/v1/governance/requests/{id}`
   for open items instead.
+
+## Escalation tickets (from 0.9.0)
+
+In review in 0.9.0 (pull request #200, not yet tagged). The other way round: syncd opens a ticket
+in the service desk for each source record that has waited too long for an operator's decision
+(several identities match it, its registry identifier conflicts, its identity key is reused, it
+fails a requirement, or the registry has not answered), and closes it once the record no longer
+waits. It goes through a ticket adapter set up for governance's
+[ticket systems](governance.md#ticket-systems) (ServiceNow, Jira or a webhook), so the adapter
+needs the Governance pack; an **escalation route** chooses which records go to which adapter.
+Routes are set through the API by an administrator of everything, with a session (an API token
+is refused); there is no page for them yet. With a session cookie from `POST /api/v1/auth/login`:
+
+```bash
+curl -s -b jar -X POST https://syncd.example.com/api/v1/escalation-routes \
+  -H 'Content-Type: application/json' \
+  -d '{"reason": "conflict", "adapter_id": "<ticket adapter id>", "min_age_seconds": 3600}'
+```
+
+- One ticket per record, reason and episode, at most `max_per_hour` (30 by default) per route,
+  after the record has waited `min_age_seconds`. The most specific route wins: one naming the
+  engine and the view, then the engine, then the view, then neither.
+- **No personal data**: the ticket names the engine, the view, the source, the reason, how long
+  the record has waited and a reference (`REC-` and 16 hex digits); the record's anchor only when
+  the route sets `include_anchor`. It carries no attribute value: the operator finds the record
+  on the console's Correlation page.
+- **Closing**: ServiceNow gets a `PATCH` with the resolve state (by default 6 on `incident`, 3 on
+  the task tables, or the adapter's `resolve_state`) and the note as close and work notes; Jira a
+  comment, then the adapter's `close_transition` when it names one; a webhook adapter a signed
+  `correlation.escalation-resolved` (see [Webhooks](webhooks.md#escalation-tickets)).
+- A ticket system that fails is retried after a minute, doubling to 6 hours, and holds back only
+  its own tickets. `GET /api/v1/engines/{id}/correlation/escalations` lists each record's ticket,
+  attempts and last error.
+
+The whole is described in [Master user record](master-user-record.md#tickets). It was tested
+against PostgreSQL with a stand-in engine and ticket adapters, not against a real ServiceNow or
+Jira.
 
 ## Tested, and not yet
 

@@ -3,8 +3,9 @@
 This guide covers running syncd day to day: the services, starting and stopping them, checking
 health, reading logs, the `syncd` and `syncdctl` commands, who may use the control API, held
 changes, unmanaged entries, backups, the support bundle, an active/passive pair, the files of an
-air gap, monitoring, certificates, the master key and the password keys. It describes syncd 0.8.0
-(tag `v0.8.0`, commit `5fc0d9f`). [Running on Kubernetes](#running-on-kubernetes) covers the same for the Helm chart.
+air gap, monitoring, certificates, the master key and the password keys. It describes syncd 0.8.1
+(tag `v0.8.1`, commit `f102341`, the latest release) and 0.9.0, in review (pull request #200,
+not yet tagged), marked "from 0.9.0". [Running on Kubernetes](#running-on-kubernetes) covers the same for the Helm chart.
 Installing and upgrading are in [Installation](install.md); the license is in
 [Licensing](licensing.md); what to do when something goes wrong is in
 [Troubleshooting](troubleshooting.md).
@@ -47,6 +48,24 @@ points](#the-console-and-the-engine-at-different-points)); the governance clock 
 that fails and goes on with the others ([Logs](#logs)); and removing an engine that governance
 has records for is refused unless forced, which leaves the engine's grants in its store (see
 [Governance](governance.md#removing-an-engine)).
+
+0.8.1 fixes lock-ups and slowdowns under load ([Upgrading from 0.8.0 to
+0.8.1](install.md#upgrading-from-080-to-081)). For an operator: the console's database goes from
+schema 58 to 60 (indexes only); the console answers `503` "busy" rather than waiting without
+end (scripts should retry it); saving a configuration starts a full sync only when the rules
+compute something different; a full sync or a reconciliation answers saving a configuration,
+applying grants and inventory reads between its pages ([Commands](#commands)); a source that
+stops sending rows fails after 10 minutes; and `syncd status` and the metrics taken from it can
+be up to a second late.
+
+0.9.0, in review, adds the [master user record](master-user-record.md) ([Upgrading from 0.8.1 to
+0.9.0](install.md#upgrading-from-081-to-090)): registry resolvers and their health in
+`syncd status`, waiting reasons, the identity ledger, survivorship, four-eyes decisions,
+escalation tickets, ID checks, in-source duplicates, hashed keys and a first-load dry run. For an
+operator that means new commands ([Commands](#commands)), new control API calls with their tiers,
+new metrics and eight alert rules ([Monitoring](#monitoring)), the console's database at schema
+62, and a rollback that must restore the store once a view uses `most_recent`
+([Rolling back 0.9.0 to 0.8.1](install.md#rolling-back-090-to-081)).
 
 ## What runs where
 
@@ -362,12 +381,21 @@ Running the engine:
 | `syncd held PUBLICATION [--kind K] [--reason R] [--limit N]` | Lists a publication's [held changes](#held-changes), one per line: entity id, reason, kinds of change, `since=`, DN and a summary without values. `--kind`: `add`, `modify`, `move`, `delete`, `disable`, `strip_groups`, `password`. `--reason`: `window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed`, `report`, `expired`. 100 by default. New in 0.4.0 | Yes |
 | `syncd approve "<scope>"` | Releases what waits for an approval, with the scope exactly as `syncd status` shows it. `syncd approve "publication people_out"` plans every held change of the publication again from the entity's current state and applies it once: changes held by a threshold, an overdue window or a failed canary, and deletes over the deletion threshold. Before 0.4.0 it let deletes through only. See [Approving](change-safety.md#approving) | Yes |
 | `syncd report [--publication P] [--format text\|csv\|json] [--out FILE]` | The reconciliation report: per publication, a summary (entities, exported, the last drift check, held changes by reason, dead letters, leavers, would-dos, groups), then one row per entry with a difference. Reads nothing from the targets. New in 0.4.0. See [syncd report](reports-and-data-quality.md#syncd-report) | Yes |
-| `syncd lineage VIEW ENTITY [--format text\|json] [--reveal] [--out FILE]` | Everything the engine knows about one entity: each attribute with the source record and rule that produced it, its source records and joins, what each publication exported for it over time, its password events (times and outcomes) and its history. The entity id is 32 hex characters, as `syncd report` and the console's explorer show it. Sensitive values only with `--reveal`. New in 0.4.0. See [Lineage export](reports-and-data-quality.md#lineage-export) | Yes |
+| `syncd lineage VIEW ENTITY [--format text\|json] [--reveal] [--out FILE]` | From 0.9.0 also `syncd lineage VIEW --key KEY`, the entity of an identity key (a MUID), and each value's survivorship strategy. Everything the engine knows about one entity: each attribute with the source record and rule that produced it, its source records and joins, what each publication exported for it over time, its password events (times and outcomes) and its history. The entity id is 32 hex characters, as `syncd report` and the console's explorer show it. Sensitive values only with `--reveal`. New in 0.4.0. See [Lineage export](reports-and-data-quality.md#lineage-export) | Yes |
 | `syncd history prune --now` | Prunes entity history now, as the engine does every hour (see [Entity history](#entity-history)). New in 0.4.0 | Yes |
 | `syncd quality [VIEW] [--check C] [--list] [--limit N]` | Each data-quality check with how many entities fail it; with `--list`, the failing entities (ids and messages, never values). Exits 1 while a check of severity `error` fails. New in 0.4.0. See [Data-quality checks](reports-and-data-quality.md#data-quality-checks) | Yes |
 | `syncd group review PUBLICATION GROUP` | Reviews a computed group: its expiry and review clocks start again now, and an expired group comes back. New in 0.4.0. See [Group lifecycle](change-safety.md#group-lifecycle) | Yes |
 | `syncd correlation suggest --view V [--source S] [--above X] [--limit N] [--json]` | Scored suggestions for a view's records that joined no entity. New in 0.4.0. See [Correlation assistance](reports-and-data-quality.md#correlation-assistance) | Yes |
-| `syncd correlation accept --view V [--source S] [--above X \| --from FILE] [--limit N] [--yes]` | Joins the records whose best suggestion scores at least `--above` (the view's `correlation.accept_at` by default), or the decisions in a file `suggest --json` wrote. A dry run unless `--yes` | Yes |
+| `syncd correlation accept --view V [--source S] [--above X \| --from FILE] [--limit N] [--yes] [--reason R]` | Joins the records whose best suggestion scores at least `--above` (the view's `correlation.accept_at` by default), or the decisions in a file `suggest --json` wrote. A dry run unless `--yes`. From 0.9.0 `--reason`, needed where the view requires one; refused on a view with `correlation.four_eyes` (propose in the console) | Yes |
+| `syncd correlation waiting --view V [--source S] [--reason R] [--limit N]` | From 0.9.0 (in review). The records waiting to join, with why each waits: `no-match`, `ambiguous`, `conflict`, `registry`, `reused`, `duplicate` or `require:<name>` (`--reason require` for any requirement). 100 by default | Yes |
+| `syncd correlation new-identity --view V --source C/O --anchor-key HEX [--reason R]` | From 0.9.0 (in review). Gives an ambiguous or conflicting record of a projecting source an entity of its own (not one held for its resolver or a requirement). Refused under four-eyes | Yes |
+| `syncd correlation unjoin --view V --source C/O --anchor-key HEX [--new-identity] [--reason R]` | From 0.9.0 (in review). Takes a record off its entity: it correlates anew, or with `--new-identity` is split off as an entity of its own, pinned. Refused under four-eyes | Yes |
+| `syncd correlation duplicates --view V [--source S] [--limit N] [--after P]` | From 0.9.0 (in review). Records of a source (with `duplicates` set) sharing a join key with another record of it, by group: the attributes the key joins on (never the values) and each record with its entity or why it waits. 100 groups by default; `--after` the next page | Yes |
+| `syncd identity show\|history\|at\|confirm\|erase VIEW KEY [...]` | From 0.9.0 (in review). The [identity ledger](master-user-record.md#syncd-identity): an identity's state, records and events (`show`), its story across rehires and merges (`history [--limit N]`), the identity at an instant (`at --time T`), letting records waiting as `reused` go on (`confirm [--reason R]`, audited; the reason is needed under `correlation.require_reason`; refused under four-eyes, where the console's **Confirm key** proposes it), and erasing a retired or merged identity now (`erase`, audited). `--format text\|json` and `--reveal` on the reads | Yes |
+| `syncd resolver call [--bulk] CONNECTOR/NAME ARG...` | From 0.9.0 (in review). Calls a resolver's stored procedure from this host, with the engine's configuration and credentials, and prints the answer or the error (`NULL` passes NULL; with `--bulk`, one group of arguments per request, in one bulk call) | No |
+| `syncd resolver drift CONNECTOR/NAME [--view V] [--limit N] [--format text\|json\|csv]` | From 0.9.0 (in review). Asks the registry again about every answer the engine keeps and lists those that differ now; changes nothing. One at a time; fails when calls failed. Needs the `operate` tier | Yes |
+| `syncd mismatches VIEW [--attribute A] [--limit N] [--format text\|json] [--reveal]` | From 0.9.0 (in review). The source mismatch report: entities whose records give an attribute different values, with the value kept and the strategy that chose it. 1,000 entities by default | Yes |
+| `syncd dry-run first-load FILE [--format text\|json] [--sample N] [--skip-targets] [--engine] [--scratch-dir DIR] [--max-records N] [--min-free-mb MIB] [--registry-connections N]` | From 0.9.0 (in review). What the first load of a configuration would do, read-only: every source read, the registry asked once per record, the joins, what would wait and why, and the entries adopted or created. Runs in this process, or with `--engine` in the running engine. Exits non-zero when it stopped early. See [The first-load dry run](master-user-record.md#the-first-load-dry-run) | No (`--engine`: yes) |
 | `syncd backup --to DIR\|s3://... [--keep N] [...]` | An [off-host backup](#off-host-backups) of the running engine, without stopping it, with the password keys as they are on disk (sealed or not). From 0.5.1, in strict access on an engine that holds password keys, only through the control socket or a certificate listed under `api.access.passwords`. New in 0.4.0 | Yes |
 | `syncd backup-prune --to DIR\|s3://... --keep N [...]` | Removes the oldest backups there beyond `N`, each with every file of its set. `syncdctl backup --to --keep` runs it once every part of the new backup is stored. Takes the S3 options of `syncd backup`. New in 0.5.5 | No |
 | `syncd restore --from DIR\|s3://... [--name NAME] [--replace]` | Restores a backup into the data directory, with the engine stopped (see [Restore](#restoring-an-off-host-backup)). Run it as the engine's user (`sudo -u syncd`): from 0.5.1 the files it puts in place are mode 0600. New in 0.4.0 | No: refused while it runs |
@@ -380,8 +408,8 @@ Running the engine:
 | `syncd secrets wrap --kms URI [--in FILE] --out FILE` | Wraps a passphrase with a KMS key (`awskms:...`, `azurekv:...`, `vaulttransit:<mount>/<key>`), for `SYNCD_PASSWORD_KEY_PASSPHRASE_KMS`. New in 0.5.0 | No |
 | `syncd license show`, `syncd license verify FILE [--installation ID]` | The license as the running engine sees it (state, usage, installation id); a license file checked with this build's keys, without the engine. New in 0.5.0. See [Licensing](licensing.md) | `show`: yes; `verify`: no |
 | `syncd version` | The version, the build's FIPS support and the license keys it accepts. New in 0.5.0 | No |
-| `syncd store-format [--supported]` | Prints the store's format (`none` without a store); `--supported`, the newest format this `syncd` reads. Works while the engine runs | No |
-| `syncd run [--once]` | Runs the engine. This is what the service runs; `--once` does one full pass (read every source, export, reconcile) and exits | Not with the service running: it holds the store |
+| `syncd store-format [--supported] [--features]` | Prints the store's format (`none` without a store); `--supported`, the newest format this `syncd` reads. From 0.9.0 (in review) `--features` prints, one a line, what the store holds beside its format that a release reading the format may not read (`record-stamps`, once a view used `most_recent`), and `--supported --features` what this `syncd` reads; `syncdctl rollback --keep-data` compares the two. Works while the engine runs | No |
+| `syncd run [--once]` | Runs the engine. This is what the service runs; `--once` does one full pass (read every source, export, reconcile) and exits. From 0.9.0 `--once` refuses to run after a hash key was rekeyed until the daemon has run the rekey's full sync | Not with the service running: it holds the store |
 
 Configuring and testing (mostly for designers):
 
@@ -404,7 +432,11 @@ installed host).
 
 A command that changes something waits up to 10 seconds while the engine is busy with a long
 operation (a full sync, a reconciliation, a reload), then is refused: `the engine is busy
-(<activity>); try again when it is done`. Scripts should retry on that message. From 0.5.5 the
+(<activity>); try again when it is done`. Scripts should retry on that message. From 0.8.1 a
+full sync or a reconciliation takes a few commands between its pages instead: applying a
+configuration (the console's Save and publish), applying grants and inventory reads; from 0.9.0
+also the correlation listings (`waiting`, `duplicates`, `suggest`), the mismatch report and,
+outside a full sync's recompute, correlation decisions and `syncd identity confirm|erase`. From 0.5.5 the
 same holds while the engine is `exporting after the initial load`, `firing timers and releasing
 held changes`, `writing back a target's changes after its outage` or `delivering password
 changes`: before, commands queued behind these, with their callers waiting. The activity in the
@@ -1269,6 +1301,11 @@ stops the engine from starting. The passive engine of a pair serves its metrics 
 | `syncd_groups{publication}`, `syncd_groups_manual_members`, `syncd_groups_expired`, `syncd_groups_review_due` | Computed groups: all, with members added by hand, expired, reviews due. New in 0.4.0 |
 | `syncd_unmatched_records{view,source}`, `syncd_unmatched_oldest_seconds{view}`, `syncd_unmatched_ageing{view}` | Records waiting to join an entity, the longest wait, and those older than `correlation.unmatched_alert_after`. New in 0.4.0 |
 | `syncd_quality_failing{view,check,severity}` | Entities failing a data-quality check. New in 0.4.0 |
+| `syncd_unmatched_by_reason{view,reason}`, `syncd_unmatched_oldest_by_reason_seconds{view,reason}` | Records waiting to join, per reason (`no-match`, `ambiguous`, `conflict`, `registry`, `reused`, `duplicate`, `require:<name>`), and the oldest per reason. From 0.9.0 (in review) |
+| `syncd_resolver_waiting`, `syncd_resolver_waiting_oldest_seconds`, `syncd_resolver_in_flight`, `syncd_resolver_unknown`, `syncd_resolver_unknown_ageing` | Records waiting for a registry's answer and the oldest wait, requests in flight, records the registry does not know and those past `unknown_alert_after`. From 0.9.0 (in review) |
+| `syncd_resolver_calls_total{resolver}`, `_failures_total`, `_request_errors_total`, `_unknown_answers_total`, `_seconds_total`, `_forgotten_total`, `_bulk_calls_total`, `_bulk_requests_total`; `syncd_resolver_bulk_batch_size`, `syncd_resolver_bulk_disabled`, `syncd_resolver_failing`, `syncd_resolver_last_success_timestamp_seconds`, `syncd_resolver_records_waiting`, `syncd_resolver_records_waiting_oldest_seconds`; `syncd_resolver_call_duration_seconds{resolver,kind}` | Each resolver's calls, failures, record errors, unknown answers, time, known answers that came back unknown, bulk calls, the reduced batch size, a bulk procedure turned off, whether it is failing, its last success, the records waiting for it, and its call times (`single`, `bulk`). From 0.9.0 (in review); see [Master user record](master-user-record.md#metrics-and-alerts) |
+| `syncd_identity_keys{view}`, `syncd_identity_held`, `syncd_identity_fingerprint_unknown`, `syncd_identity_other_key` | The identity ledger: keys, entities held for an operator, retired identities whose fingerprint is not compared, records of an earlier key attribute. From 0.9.0 (in review) |
+| `syncd_source_duplicates{view,source,action}`, `syncd_source_duplicate_groups` | Records of one source sharing a join key with another, and their groups. From 0.9.0 (in review) |
 | `syncd_history_entries`, `syncd_history_pruned_total`, `syncd_history_oldest_timestamp_seconds`, `syncd_history_last_prune_timestamp_seconds` | Entity history kept, pruned, its oldest entry and the last prune. New in 0.4.0 |
 | `syncd_backup_interval_seconds`, `syncd_backup_last_success_timestamp_seconds`, `syncd_backup_last_bytes`, `syncd_backup_last_failure_timestamp_seconds`, `syncd_backup_pruned_total` | Scheduled backups. New in 0.4.0 |
 | `syncd_ha_active{pair,name}`, `syncd_ha_snapshot_age_seconds`, `syncd_ha_snapshot_interval_seconds`, `syncd_ha_lease_expires_timestamp_seconds` | An HA pair. New in 0.4.0 |
@@ -1327,6 +1364,14 @@ other rules select on the engine's own metrics.
 | `SyncdGroupsExpired` | warning | A publication's computed groups passed their expiry (new in 0.4.0) |
 | `SyncdGroupReviewsDue` | warning | A computed group's review (`review_every`) has been due for a day (new in 0.5.0) |
 | `SyncdUnmatchedRecordsAgeing` | warning | Records of a view have waited to join an entity longer than its `correlation.unmatched_alert_after`, for an hour (new in 0.4.0) |
+| `SyncdUnmatchedConflict` | warning | Records of a view match only entities holding another value of a `must_agree` attribute (a registry identifier), for an hour (new in 0.9.0) |
+| `SyncdEscalationAgeing` | warning | A record has waited for a decision longer than its reason's threshold, for 30 minutes: `conflict` and `reused` 1 day, `ambiguous` and `require:` 3 days, `no-match` 7 days (new in 0.9.0) |
+| `SyncdIdentityKeyReused` | warning | Records bring an identity key the ledger has with another fingerprint, for 15 minutes: they wait as `reused` (new in 0.9.0) |
+| `SyncdSourceDuplicates` | warning | Records of one source have shared a join key with another record of it for an hour (new in 0.9.0) |
+| `SyncdResolverFailing` | warning | A resolver's calls to the registry have failed for 15 minutes (new in 0.9.0) |
+| `SyncdResolverNoRecentSuccess` | warning | No call of a resolver has succeeded for 15 minutes while records have waited as long; silent while nothing waits (new in 0.9.0) |
+| `SyncdResolverWaitingAgeing` | warning | A record has waited over an hour for a resolver's answer, for 15 minutes: the resolver fails or cannot keep up (new in 0.9.0) |
+| `SyncdResolverUnknownAgeing` | warning | Records have been unknown to the registry longer than their resolver's `unknown_alert_after`, for an hour (new in 0.9.0) |
 | `SyncdQualityErrors` | warning | A data-quality check of severity `error` has failed for an hour (new in 0.4.0) |
 | `SyncdQuarantined` | warning | A view has had quarantined entities for 30 minutes |
 | `SyncdRuleErrors` | warning | Rules failed in the last 30 minutes |
@@ -1346,9 +1391,11 @@ other rules select on the engine's own metrics.
 | `SyncdLicensePublishingBlocked` | critical | Publishing configuration changes is blocked by the license, for 10 minutes; sync keeps running (new in 0.5.0) |
 | `SyncdLicenseDevelopmentKey` | warning | The build accepts the development license key, or the license was signed with it, for an hour (new in 0.5.0) |
 
-The file holds 30 rules. 0.4.0 added the eight rules marked 0.4.0 (its release notes said seven;
-0.4.1's correct it), 0.4.1 the two password rules, and 0.5.0 the nine marked 0.5.0: copy the file
-again after upgrading, or upgrade the chart with the PrometheusRule on. The file and the chart's
+The file holds 30 rules up to 0.8.1, and 38 from 0.9.0 (in review), which adds the eight marked
+0.9.0 for the [master user record](master-user-record.md#metrics-and-alerts). 0.4.0 added the
+eight rules marked 0.4.0 (its release notes said seven; 0.4.1's correct it), 0.4.1 the two
+password rules, and 0.5.0 the nine marked 0.5.0: copy the file again after upgrading, or upgrade
+the chart with the PrometheusRule on. The file and the chart's
 PrometheusRule hold the same rules. The release notes say the two unmanaged-entries rules were not
 run through `promtool` before the release: check the file with `promtool check rules` when you
 load it.
@@ -1872,6 +1919,13 @@ configuration in the console by importing the running one, which copies them.
 - **Once, after upgrading from 0.5.4:** point the console's monitoring at `/healthz`, and probes
   or load balancers of your own at `/livez`; make sure scripts that send control commands retry on
   `the engine is busy`, which they now meet more often.
+- **Once, after upgrading to 0.8.1:** make sure scripts that call the console's API retry a `503`
+  "busy"; reset `enable_nestloop` on the console's database if you turned it off for 0.8.0.
+- **Once, after upgrading to 0.9.0 (in review):** load the new alert rules; before a view uses
+  `correlation.four_eyes`, have the engine trust the console's configuration signing key; keep
+  `hash_keys` and `identity.fingerprint_key` outside `/etc/syncd` and back them up apart; and
+  until you are sure you will not roll back, keep the store's pre-upgrade backup (a view using
+  `most_recent` makes 0.8.1 unable to read the store).
 - **Once, after upgrading from 0.6.1:** change scripts that match the evaluation's whole
   `license:` line (it now ends with `governance`); before using **My password** or reset links,
   list the console's certificate under `api.access.passwords` on the self-service engine's host

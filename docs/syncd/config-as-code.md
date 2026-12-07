@@ -15,7 +15,15 @@ In syncd 0.4.1 the golden tests from Git gate every publish (the API, Git auto-p
 promotion, not only the editor), `syncd config promote` prints each engine's diff summary, and
 `syncd test` finds golden files one directory level down, as the console does.
 
-This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.7.1 and 0.8.0 change nothing on it. 0.5.0 added:
+This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) and 0.9.0,
+in review; 0.7.1, 0.8.0 and 0.8.1 change nothing on it. From 0.9.0 the semantic diff covers the
+[master user record](master-user-record.md)'s settings (resolvers, `resolve`, `must_agree`,
+`require`, `duplicates`, `identity`, survivorship, the new `correlation` settings, `hash_keys`,
+`adopt.key`) and warns when a hash key's secret reference changed or a hash key was removed
+("hash key national_id: its secret reference changed ..."), which changes every value made with
+it; the console's Compare tab, approval view and Publish dialog show the warning. The diff shows
+only that the reference changed, never where the key lives. From 0.8.1 pushing a saved version
+to Git runs after Save answers, each push in its turn, and a stale push is skipped. 0.5.0 added:
 
 - **Each version's own Git commit.** The console keeps the commit a version came from, and reads
   its golden tests and package files there, not at the branch head (see

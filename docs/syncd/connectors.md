@@ -12,7 +12,12 @@ PostgreSQL, MySQL, SQL Server, Oracle and Db2 tables are targets too: see
 templates: see [REST services as targets](#rest-services-as-targets). For anything else, a
 connector can be written with the [connector SDK](connector-sdk.md) (since 0.7.0).
 
-This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.7.1 and 0.8.0 change no
+This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0, in review (pull
+request #200, not yet tagged). 0.9.0 adds [registry resolvers](#registry-resolvers-stored-procedures)
+to SQL Server connectors, and `adopt.key` to LDAP publications (see
+[Master user record](master-user-record.md)). 0.8.1 makes sources that stop answering fail (see
+[Sources that stop answering](#sources-that-stop-answering)), lists large groups for the
+entitlement catalog faster, and lets the JDBC bridge cancel queries; 0.7.1 and 0.8.0 change no
 connector (0.8.0's engine only answers every removal of a grant, see
 [Governance](governance.md#what-the-engine-does-with-a-grant)). Besides those targets,
 0.7.0 has the LDAP, Active Directory, SCIM, Entra ID, table, REST and SDK targets take the
@@ -97,6 +102,25 @@ good. The error names the server: `postgres: db1:5432: no answer within 10s`. Fo
 limit also covers the binary log request and its first event; once a stream is open, a
 quiet binary log is normal and has no limit. LDAP and Active Directory connections are
 bounded by their `operation_timeout_secs`.
+
+### Sources that stop answering
+
+From 0.8.1 a source that stops answering fails, and is restarted as any failed source is
+(`engine.source_retry_max_secs`), rather than holding its read open for ever:
+
+- a PostgreSQL, MySQL, SQL Server or MongoDB read fails when no row arrives for 10 minutes;
+- a SQL source waits at most 60 seconds for a lock;
+- the first export after the engine starts waits for the sources it has read before for 30
+  minutes at most, then exports with a warning;
+- a listing of an [SDK connector](connector-sdk.md) that the engine abandoned closes its stream
+  after 5 minutes;
+- the [JDBC bridge](#jdbc-bridge) accepts the engine's keepalive pings, cancels a query the
+  engine gave up on, and gives queries a 600 s timeout (these changes were compiled but not run
+  against a database for 0.8.1).
+
+For the entitlement catalog, 0.8.1 reads a group's members once per listing rather than once per
+page (a million members over 100 pages: sorting went from 18.7 s to 0.34 s), and LDAP account
+pages hold 1,000 entries.
 
 ## PostgreSQL
 
@@ -344,6 +368,50 @@ GRANT VIEW CHANGE TRACKING ON dbo.people TO syncd;
   table's minimum valid version (the retention passed it, or tracking was switched off and
   on) starts over with a full read. So does switching between change data capture and
   change tracking.
+
+### Registry resolvers (stored procedures)
+
+From 0.9.0 (in review). A `sql_server` connector can also name **stored procedures** that
+return an identifier for each record of a source object, such as the master user identifier a
+registry keeps for life: `resolvers` on the connector, and `resolve` on the object of any source
+connector whose records need it. The record waits (reason `registry`) until the procedure has
+answered for its current arguments, and the answer becomes a record attribute that flows and
+join rules read like any other. syncd only calls the procedure: it never creates, changes or
+writes back an identifier.
+
+```yaml
+- name: registry
+  type: sql_server
+  connection: { host: registry-db.example.com, user: syncd_registry,
+                password: { env: REGISTRY_DB_PASSWORD }, dbname: IdentityRegistry, tls: verify_full }
+  resolvers:
+    - name: muid
+      procedure: dbo.usp_GetMasterId
+      params: ["@EmployeeNumber", "@NationalId", "@EmployeeType"]
+      result: MasterId
+      bulk: { procedure: dbo.usp_GetMasterIds, param: "@Requests" }
+```
+
+- The call is `EXEC [schema].[proc] @P = @P1, ...`, every argument as `nvarchar`; the answer is
+  the `result` column of the first result set. No row or NULL means the registry does not know
+  the record; several different values are an error. The login needs only `EXECUTE` on the
+  procedures. SQL Server 2016 and later, and Azure SQL.
+- Each resolver runs `concurrency` workers (4 by default), each on its own connection, beside
+  the run loop. A **bulk** procedure answers many records in one call (a JSON array in one
+  `nvarchar(max)` parameter) while many wait: a first read, a refresh pass.
+- A failing registry backs off from 5 seconds to 5 minutes, and holds back only new records and
+  changed identifying values: a joined record keeps its last answer. Answers are kept in the
+  store. Errors never carry the values asked about.
+- `syncd resolver call <connector/name> <arg>...` makes one call from the engine's host;
+  `syncd resolver drift` asks again about every stored answer and reports the differences.
+- Only stored procedures of SQL Server: not functions or views, and not other databases.
+- Tested end to end against SQL Server 2019 and 2022, with a login that may only execute the
+  procedures, and live against SQL Server 2022 (single and bulk calls, 2,000 requests in one
+  call, errors reported without values).
+
+The procedures' contract, bulk calls, sizing and what to do when the registry fails are in
+[Master user record](master-user-record.md#the-registry); the keys are in
+[Configuration](configuration.md#resolvers-resolvers-and-resolve).
 
 ## MongoDB
 
@@ -1997,7 +2065,7 @@ Actions before the release's own pull request:
 |---|---|---|
 | PostgreSQL | PostgreSQL 16 | Logical replication of tables and a query with watched tables, a publication completed with a watched table it lacked, delta reads; since 0.5.0 a `TRUNCATE` whose transaction puts rows back, an emptying `TRUNCATE` held by the deletion threshold and approved, a resumed idle stream showing `streaming` |
 | MySQL / MariaDB | The MySQL 8 and MariaDB packages of Ubuntu 24.04 | Binary log streaming and delta reads |
-| SQL Server | SQL Server 2019 and 2022 (Microsoft's container images) | Change data capture, change tracking, delta reads, lost history |
+| SQL Server | SQL Server 2019 and 2022 (Microsoft's container images) | Change data capture, change tracking, delta reads, lost history; from 0.9.0 (in review) registry resolvers: the master user record's end-to-end test (`tests/e2e/master-record.sh`, 112 checks, with OpenLDAP as the target) |
 | MongoDB | MongoDB 8.0 | Change streams and delta reads |
 | LDAP source | OpenLDAP 2.6 | Full reads, delta reads, syncrepl, failover to a second URL, the access log, a container renamed under the base, case-only renames |
 | LDAP source | 389 Directory Server 2.4 | Retro Changelog (`cn=changelog`), anchored on `nsUniqueId` |

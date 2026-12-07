@@ -1,12 +1,33 @@
 # Troubleshooting
 
-Symptoms, likely causes and fixes, for syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`). Start with
+Symptoms, likely causes and fixes, for syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`) and the
+releases after it, up to 0.8.1 (tag `v0.8.1`, commit `f102341`, the latest) and 0.9.0, in review
+(pull request #200, not yet tagged), each noted where it changes something. Start with
 `sudo syncd status`, `sudo syncdctl status` and the journal (`journalctl -u syncd -u syncd-console
 -e`). Commands, metrics and alert rules are in the [Operator guide](operator-guide.md); settings
 are in [Configuration](configuration.md); the license is in [Licensing](licensing.md). The source
 repository's `docs/RUNBOOK.md` has the same entries for each alert, and the support bundle
 (`sudo syncdctl support-bundle`) collects what support needs (see
 [Support bundle](operator-guide.md#support-bundle)).
+
+!!! tip "Just upgraded from 0.8.0?"
+    0.8.1 bounds every wait in the console: a request that cannot get the audit log's lock, a
+    person's or an engine's row, or a database connection in time answers `503` "busy", to try
+    again ([The console and its engines](#the-console-and-its-engines)). Saving a configuration
+    starts a full sync only when the rules compute something different, a full sync or a
+    reconciliation answers the console between its pages, a source that sends no row for 10
+    minutes fails, and `syncd status` can be up to a second late
+    ([The engine at work](#the-engine-at-work)). If you turned `enable_nestloop` off on the
+    console's database to get 0.8.0 past its first projection pass, reset it. The full list is in
+    [Upgrading from 0.8.0 to 0.8.1](install.md#upgrading-from-080-to-081).
+
+!!! tip "Upgrading to 0.9.0 (in review)?"
+    0.9.0 adds the [master user record](master-user-record.md); its symptoms are in
+    [The master user record](#the-master-user-record). It also changes two answers of the console
+    (an engine's `FAILED_PRECONDITION` is `409`, a database deadlock `503`), wakes fewer waiting
+    records, and refuses correlation decisions an engine before 0.9.0 would ignore. Once a view
+    uses `most_recent`, 0.8.1 cannot read the store: roll back with the store's backup (see
+    [Rolling back 0.9.0 to 0.8.1](install.md#rolling-back-090-to-081)).
 
 !!! tip "Just upgraded from 0.4.1?"
     Most surprises after the upgrade are on purpose: role maps that now add up
@@ -377,6 +398,13 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
 ??? failure "`the engine store is in format N, which syncd <old> cannot read`"
     The newer release migrated the store. Roll back without `--keep-data`, which restores the
     backup taken before the upgrade. See [Store format](install.md#store-format).
+
+??? failure "`the engine store holds staged records with the instants their values changed (record-stamps: ...), which syncd <old> cannot read`"
+    From 0.9.0 (in review). A view used `precedence.survivorship: most_recent`, and the store
+    recorded the `record-stamps` feature (`syncd store-format --features`), which 0.8.1 does not
+    read; taking `most_recent` out of the configuration does not undo it. Roll back without
+    `--keep-data`, which restores the store's backup taken before the upgrade. See
+    [Rolling back 0.9.0 to 0.8.1](install.md#rolling-back-090-to-081).
 
 ## Startup
 
@@ -784,6 +812,28 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     New in 0.7.0: they are served from the last measurement, at most about five minutes old, and
     the page shows its time. From 0.8.0 a governance administrator on a scope sees the counts of
     their scope only, and no trends (0.7.0 counted across every scope).
+
+??? failure "A system's inventory run fails: `error returned from database: unsupported Unicode escape sequence`"
+    A value read from the target holds a NUL character, which PostgreSQL stores in neither
+    `text` nor `jsonb`: Active Directory's `userParameters` is the usual one, or a string a
+    tool ended with a NUL. Up to 0.8.1 that one value fails the whole run, and the catalog
+    stays as the last good run left it. From 0.9.0 the console takes the NULs out of what an
+    inventory read, a CSV import and the projection give it, keeps the rest of the value,
+    and logs `the read held values with a NUL character` with how many there were. On 0.8.1,
+    take the attribute holding them out of the publication's `grants.inventory.attributes`
+    (or `entitlement_attributes`) and run the inventory again.
+
+??? warning "A request answers `503` \"busy\": `the console is busy: every connection to its database is in use; try again in a moment`, or `not done: what it changes is held by work under way; try again in a moment`"
+    From 0.8.1 nothing in the console waits without end. An audited change that cannot take the
+    audit log's lock within 10 s, a termination, reinstatement, password action, engine removal
+    or rename that cannot lock the person's or engine's row within 10 s, and any request without
+    a free database connection for 15 s are refused, and nothing was changed: try again. From
+    0.9.0 a database deadlock or serialization failure answers the same (it was `500`). Many of
+    them at once point at long work holding the database (a large inventory, a policy scan): see
+    the console's log. If the governance pages of 0.8.0 did not load, Save spun without end, or
+    the console and PostgreSQL used most of the CPU on a large estate, that is what 0.8.1 fixes:
+    upgrade, and reset `enable_nestloop` if you turned it off
+    (`ALTER DATABASE <console db> RESET enable_nestloop`).
 
 ??? failure "Removing an engine is refused (409): governance acts through it or keeps records for it"
     New in 0.8.0, on purpose. An engine whose people, systems, assignments, grants, requests,
@@ -1569,6 +1619,16 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     `busy: <activity> (for ...)`; alert `SyncdEngineBusy` fires after an hour. Commands wait 10 s,
     then are refused rather than queued.
 
+    From 0.8.1 a full sync or a reconciliation answers some commands between its pages instead
+    of refusing them: applying a configuration (the console's Save and publish), applying grants
+    and inventory reads; from 0.9.0 also the correlation listings, the mismatch report and,
+    outside a full sync's recompute, correlation decisions and identity confirmations and
+    erasures. Others (a reconciliation, an approval) still wait for it; their message reads
+    `the engine is busy (<activity>); <command> waits until it is done: try again then`. From
+    0.8.1 saving a configuration that computes nothing differently (comments, the schedule, the
+    `api` or `passwords` sections, deletion thresholds, source connections, the secrets of target
+    connections) starts no full sync.
+
     From 0.5.5 the same goes for operations that used to hold commands in a queue behind them,
     with their callers waiting: `exporting after the initial load`, `firing timers and releasing
     held changes`, `writing back a target's changes after its outage` and `delivering password
@@ -1985,6 +2045,140 @@ New in 0.6.0. How the files move is in [Air-gapped synchronisation](air-gap.md),
     cannot be set from the console. Set it, restart syncd, and check the log for `metrics
     listening`. In the shipped alert rules, only `SyncdEngineDown` expects the scrape job to be
     called `syncd`. See [Monitoring](operator-guide.md#monitoring).
+
+## The master user record
+
+From 0.9.0 (in review). The source repository's `docs/RUNBOOK.md` has an entry for each alert
+below; the guide is [Master user record](master-user-record.md).
+
+??? failure "Records wait with the reason `registry`; `SyncdResolverFailing`, `SyncdResolverNoRecentSuccess` or `SyncdResolverWaitingAgeing`"
+    The registry's stored procedure has not answered for the records' current values. `syncd
+    status` gives each resolver's last error (`FAILING: ...`), last success and call times; `syncd
+    resolver call <connector/name> <arg>...` (`NULL` for NULL) tries one call from the engine's
+    host. Usual causes: the database is down or unreachable, the login was refused or lacks
+    `EXECUTE` on the procedure, calls take longer than `timeout_secs`. Calls back off from 5 s to
+    5 minutes; nothing needs restarting once the registry answers. Joined records keep their
+    last answer meanwhile. Waiting without failures: the resolver cannot keep up; raise
+    `concurrency`, index what the procedure looks up by, or give it `bulk`. `bulk procedure
+    disabled (...)` in the last error: the bulk procedure refuses records the single one answers
+    (a missing permission or table type, a bug); the single procedure is used and bulk is tried
+    again every 5 minutes. Errors name SQL Server's error number, procedure and line, never the
+    values (`[value]`).
+
+??? warning "`N record errors (last: ...)` under a resolver"
+    The registry answered some records with an error of their own: two different identifiers for
+    one record (fix the registry's data), values it refuses, or a single call that timed out
+    while others were answered. They are asked again every 5 minutes and wait meanwhile; the
+    resolver is not failing. No shipped alert watches them: `syncd_resolver_request_errors_total`
+    counts them.
+
+??? warning "`SyncdResolverUnknownAgeing`: records unknown to the registry"
+    The registry answered that it does not know these records for longer than the resolver's
+    `unknown_alert_after`. They are not held for it: they joined (or wait) on their other join
+    rules, without the identifier, and an identity without one is not published when the
+    publication filters on it (`has(e.muid)`). Have the registry create the identifiers, or
+    correct the values it is asked with; the records are asked again every `retry_unknown_after`.
+    `syncd status` counts them (`N unknown to the registry`, and how many for too long), as do
+    the metrics `syncd_resolver_unknown` and `syncd_resolver_unknown_ageing`; no command lists
+    them by name (records joined without the identifier are not in `syncd correlation
+    waiting`).
+
+??? warning "Records wait as `conflict`; `SyncdUnmatchedConflict`; an entity quarantined for a `must_agree` attribute"
+    The record's join rules find only entities holding another value of a `must_agree` attribute
+    (a MUID) than the registry gave the record; or an entity's records came to disagree, and it is
+    quarantined (the quarantine names the attribute, not the values). Correct the registry or the
+    source, unjoin the record that brought the wrong value, or give the record its own identity:
+    **New identity** on the Correlation page, or `syncd correlation new-identity --view <view>
+    --source <connector/object> --anchor-key <hex>` (a projecting source only).
+
+??? warning "Records wait as `reused`; `SyncdIdentityKeyReused`; webhook `identity.key-reused`"
+    The record brings a key the identity ledger has with another fingerprint (national ID). A
+    key is never given to another person. `syncd identity show <view> <key>` gives the key's
+    story. Another person: correct the registry or the source. The same person, with a corrected
+    value: **Confirm key** on the record on the Correlation page, or `syncd identity confirm
+    <view> <key> [--reason <why>]` (`--reason` is needed under `correlation.require_reason`:
+    without it, "view <view> requires a reason for each correlation decision"). On a view with
+    `correlation.four_eyes` the command is refused: **Confirm key** then proposes the
+    confirmation, and another operator approves it.
+
+??? warning "`syncd quarantine`: `held for the identity key <key>: ...`"
+    The registry moved an entity's records to another key (a merge), but an operator decided
+    about one of them (joined, projected or unjoined it by hand), or the records' join rules do
+    not match the entity they would move to. Nothing is moved over an operator's decision. Join
+    or unjoin the records as they should be; the hold is lifted when the entity is looked at
+    again. `syncd_identity_held` counts them.
+
+??? warning "`SyncdEscalationAgeing`: a record has waited too long for a decision"
+    `syncd correlation waiting --view <view> --reason <reason>` lists the records (the
+    Correlation page filters by reason). Decide them (join, new identity, or dismiss them in a
+    CSV of decisions), or fix the data. A dismissed record still counts in the metric and the
+    alert until it joins or goes. The thresholds are in `syncd-alerts.yaml`: `conflict` and
+    `reused` 1 day, `ambiguous` and `require:` 3 days, `no-match` 7 days.
+
+??? warning "`SyncdSourceDuplicates`; records wait as `duplicate`"
+    Two or more records of one source share a join key (two rows of one person, or a mistyped
+    national ID). `syncd correlation duplicates --view <view>` or the Duplicates card of the Data
+    quality page lists the groups. Fix the source; held records are released at once. A record
+    that joined before its duplicate arrived stays joined: check it joined the right identity.
+    If the source cannot be fixed soon, set `duplicates: report` and decide on the Correlation
+    page.
+
+??? failure "`view <view> requires four-eyes for correlation decisions: propose the decision in the console, where another operator approves it`"
+    The view has `correlation.four_eyes`: `syncd correlation accept`, `new-identity`, `unjoin`
+    and `syncd identity confirm` are refused, and so are the console's direct joins and key
+    confirmations (409).
+    Propose the decision on the Correlation page (or the entity page, or a CSV), and have another
+    operator approve it.
+
+??? failure "A proposal ends `failed`: `the decision's approval is refused: ...`"
+    The engine did not accept the console's signature: it does not trust the console's
+    configuration signing key (add it to `engine.config_signing_keys`; see
+    [Signed configurations](security.md#signed-configurations)), the approval expired (10
+    minutes), or the record, entity or reason changed since it was proposed. Look at the record,
+    then propose again. A proposal left `pending` after an approval was not sent (the engine was
+    unreachable, busy or stopping): approve it again. One `unknown` lost the engine's answer: the
+    entity's history says whether it was applied (`approved by ... signed by key ...`).
+
+??? failure "`... needs an engine of 0.9.0 or later` (409)"
+    The console is 0.9.0 and the engine is older: it does not report the
+    `correlation-decisions-v1` capability, and would ignore reasons, approvals, dry runs and
+    splits. Upgrade the engine.
+
+??? warning "`a hash key is another key than when the engine last ran`; `syncd run --once`: `a hash key was rekeyed ...`"
+    A key of `hash_keys` reads differently than at the last start: every value made with it
+    changes, and the engine runs a full sync that recomputes every entity, with the sources
+    stopped until it is done. If it was not planned (a key file replaced or lost, a secret store
+    returning another version), stop the engine, put the right key back and start it again. If
+    it was, follow [Changing a hash key](master-user-record.md#changing-a-hash-key-rekeying).
+    `syncd run --once` refuses to run until the daemon has finished that full sync.
+
+??? failure "A dead letter: `... holds another identity's <attribute> ...; it is not adopted`"
+    The publication's `adopt.key` found an existing entry holding another identity's key (a
+    retired person's entry, a reused employee number). Nothing changed in the directory. If the
+    entry is another identity's, leave it and correct the `match` attribute on one of them; if it
+    is this person's after all, take it over with `syncd adopt --publication <p> --dn '<dn>'
+    --entity <id>`, then `syncd retry`. "more than one existing entry matches" means several
+    entries match `adopt.match`: remove or correct the extra one.
+
+??? failure "The first-load dry run: `another first-load dry run is running (<dir> is locked)`, or the console answers 503 after nine minutes"
+    One dry run runs per directory, and one at a time in the engine (with the simulations). From
+    the console it is given nine minutes (`the engine did not answer within 540 s`): run a long
+    one with the command line, `syncd dry-run first-load <file>`, which has no such limit. It also
+    stops, incomplete and exiting non-zero, past `--max-records` (2,000,000), with less than
+    `--min-free-mb` free where its scratch store is, or when a resolver failed three times in a
+    row.
+
+??? warning "`syncd mismatches` lists values that look the same"
+    The report compares exact values: `111-11-1111` and `111111111` disagree even when a join
+    normalizes them. Normalize them in the flows if they should agree.
+
+??? failure "After going back to 0.8.1 with the store kept (a package downgrade, a restore of the programs alone), the engine fails reading records: `trailing bytes`"
+    A view used `precedence.survivorship` with `most_recent` under 0.9.0, which stamps staged
+    records in a way 0.8.1 cannot read. `syncdctl rollback --keep-data` refuses such a store
+    (`the engine store holds staged records with the instants their values changed
+    (record-stamps ...), which syncd 0.8.1 cannot read`), but a package downgrade does not
+    check. Restore the store's backup taken before the upgrade (`syncdctl rollback` without
+    `--keep-data`), or go forward to 0.9.0 again.
 
 ## Kubernetes
 

@@ -172,6 +172,17 @@ each connector's pack.
 REST targets need no pack of their own: the `rest` connector is in Cloud and SaaS, as a source
 and as a target.
 
+0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) changes no pack. **0.9.0**, in review,
+adds no pack either: the [master user record](master-user-record.md) is in the packs that hold
+its parts. Its registry **resolvers** are settings of a `sql_server` connector, which is in
+**Enterprise Database**, whatever the sources are (a configuration with a SQL Server connector is
+locked without the pack, as before). The identity ledger, survivorship, waiting reasons,
+four-eyes decisions, CSVs of decisions, the identifier functions, hash keys, in-source
+duplicates, the first-load dry run and `adopt.key` are in **Core**. **Escalation tickets** go
+through a ticket adapter of governance's ticket systems, which only a license with the
+**Governance** pack can add (the escalation routes themselves are not refused without it), and
+the **SCIM externalId** setting is a governance setting.
+
 What the license does not include is **locked**: the console's editor marks the connector type
 and won't add one, the Studio marks WebAssembly functions, validation names the setting and its
 pack, and saving and publishing such a configuration are refused. Without a usable license (the
