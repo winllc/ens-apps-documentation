@@ -15,10 +15,10 @@ changes nothing here. 0.7.0 adds the [governance reports](#governance-reports), 
 table, REST and SDK targets, which take drift checks and the unmanaged-entries pass (a REST
 target with `rest.find` and `rest.read`, and `rest.list`; see
 [Connectors](connectors.md#sql-tables-as-targets)); the engine's reports, lineage, history and
-quality checks are otherwise as they were. 0.8.0 and 0.8.1 (tag `v0.8.1`, commit `f102341`, the
-latest release) change nothing here but the governance reports' limits (from 0.8.1 at most two
-campaign reports and two audit verifications run at once). **0.9.0**, in review (pull request
-#200, not yet tagged), adds for the [master user record](master-user-record.md): each value's
+quality checks are otherwise as they were. 0.8.0 and 0.8.1 (tag `v0.8.1`, commit `f102341`)
+change nothing here but the governance reports' limits (from 0.8.1 at most two campaign reports
+and two audit verifications run at once). **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`, the latest
+release) adds for the [master user record](master-user-record.md): each value's
 survivorship strategy in [lineage](#lineage-export), [identifier checks](#identifier-checks) for
 data-quality checks, [duplicates within a source](#duplicates-within-a-source), the
 [source mismatch report](#the-source-mismatch-report), and why each waiting record waits, with
@@ -300,7 +300,7 @@ syncd lineage person 4f1c...e9 [--format text|json] [--reveal] [--out FILE]
 ```
 
 The entity id is the 32 hex characters the explorer and `syncd report` show. `--reveal` needs a
-control API listener that allows reveals. From 0.9.0 (in review) `syncd lineage <view> --key
+control API listener that allows reveals. From 0.9.0 `syncd lineage <view> --key
 <MUID>` finds the entity of an identity key through the view's identity ledger, and each
 attribute says by which survivorship strategy it was chosen (`from <source> <anchor> by <rule>
 (<strategy>)`; `strategy` in the JSON). A source's anchor that is sensitive is left out unless
@@ -318,7 +318,7 @@ banner on every page.
 
 ## The source mismatch report
 
-New in 0.9.0 (in review). Where the records joined to one entity give an attribute different
+New in 0.9.0. Where the records joined to one entity give an attribute different
 non-empty values, the entity keeps one of them, by the attribute's survivorship strategy. The
 report lists those entities, with each record's value, the value kept and the strategy that chose
 it: `syncd mismatches <view> [--attribute A] [--limit N] [--format text|json] [--reveal]`, the
@@ -472,7 +472,7 @@ which), and adds it to the view. Sensitive attributes are not read for the trial
 
 ### Identifier checks
 
-From 0.9.0 (in review), a check can test an identifier's format and check digits with
+From 0.9.0, a check can test an identifier's format and check digits with
 `valid_national_id(e.nationalId, "us_ssn")` (also `uk_nino` and `nl_bsn`), `luhn()` or `mod11()`,
 after `digits()`: entities with a mistyped or placeholder national ID are counted and listed, and
 nothing is held. The same function as a source's `require` check holds the record back instead
@@ -487,7 +487,7 @@ quality:
 
 ### Duplicates within a source
 
-From 0.9.0 (in review), a view source with `duplicates: report` or `hold` has its records that
+From 0.9.0, a view source with `duplicates: report` or `hold` has its records that
 share a join key with another record of the same source counted and listed: `syncd correlation
 duplicates --view <view>`, the **Duplicates** card of the console's Data quality page,
 `syncd status`, the metrics `syncd_source_duplicates` and `syncd_source_duplicate_groups`, and the
@@ -581,7 +581,7 @@ candidate where it had two. 0.5.4 tried again only when a key was gained.
 | Alert | `SyncdUnmatchedRecordsAgeing`: records older than `unmatched_alert_after` for an hour |
 | Webhook | `correlation.unmatched-ageing` when a view's ageing count rises from 0 |
 
-From 0.9.0 (in review) every waiting record also says **why** it waits: `no-match`, `ambiguous`,
+From 0.9.0 every waiting record also says **why** it waits: `no-match`, `ambiguous`,
 `conflict` (a `must_agree` attribute disagrees), `registry` (a resolver has not answered),
 `reused` (an identity key the ledger has with another fingerprint), `duplicate` or
 `require:<name>`, kept in the store with when it began to wait. `syncd correlation waiting --view

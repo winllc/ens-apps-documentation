@@ -1,7 +1,8 @@
 # Governance
 
 This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`), with what 0.8.1 (tag `v0.8.1`,
-commit `f102341`, the latest release) and 0.9.0 (in review) change noted below. The governance layer is
+commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release) change noted
+below. The governance layer is
 new in 0.7.0; 0.7.1 wired its setup to what the engine runs. Its writes need the
 **Governance** pack (`governance`); during the evaluation every pack is enabled, this one too
 (see [Licensing](licensing.md#the-governance-pack)). What has not been run against real
@@ -60,7 +61,7 @@ systems yet is listed under [Tested, and not yet](#tested-and-not-yet).
       (`GET /api/v1/governance/inventory-runs?last=true`);
     - the schema goes from 58 to 60 (indexes only).
 
-    **0.9.0** (in review) adds one governance setting, **SCIM externalId**
+    **0.9.0** adds one governance setting, **SCIM externalId**
     (`external_id_attribute`): an attribute governance keeps, such as a registry's master
     identifier, that SCIM gives as a User's `externalId` and filters on (see
     [The identity source](#the-identity-source) and the
@@ -330,7 +331,7 @@ typed:
   is wrong with it (not in the view, sensitive). The further attributes are toggles; sensitive
   ones cannot be picked. When the manager attribute is a reference, the attribute it matches is
   offered as the manager key.
-- **SCIM externalId** (from 0.9.0, in review; `external_id_attribute`) names one of the
+- **SCIM externalId** (from 0.9.0; `external_id_attribute`) names one of the
   attributes kept, such as a registry's master identifier (MUID), that SCIM then gives as a
   User's `externalId` and filters on with `externalId eq`. A person without a value keeps the
   entity id; unset, `externalId` is the entity id, as before. Setting it fills the value for

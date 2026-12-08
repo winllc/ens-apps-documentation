@@ -1,8 +1,8 @@
 # Troubleshooting
 
 Symptoms, likely causes and fixes, for syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`) and the
-releases after it, up to 0.8.1 (tag `v0.8.1`, commit `f102341`, the latest) and 0.9.0, in review
-(pull request #200, not yet tagged), each noted where it changes something. Start with
+releases after it, up to 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
+`4a9a6ab`, the latest), each noted where it changes something. Start with
 `sudo syncd status`, `sudo syncdctl status` and the journal (`journalctl -u syncd -u syncd-console
 -e`). Commands, metrics and alert rules are in the [Operator guide](operator-guide.md); settings
 are in [Configuration](configuration.md); the license is in [Licensing](licensing.md). The source
@@ -21,7 +21,7 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     console's database to get 0.8.0 past its first projection pass, reset it. The full list is in
     [Upgrading from 0.8.0 to 0.8.1](install.md#upgrading-from-080-to-081).
 
-!!! tip "Upgrading to 0.9.0 (in review)?"
+!!! tip "Upgrading to 0.9.0?"
     0.9.0 adds the [master user record](master-user-record.md); its symptoms are in
     [The master user record](#the-master-user-record). It also changes two answers of the console
     (an engine's `FAILED_PRECONDITION` is `409`, a database deadlock `503`), wakes fewer waiting
@@ -400,7 +400,7 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     backup taken before the upgrade. See [Store format](install.md#store-format).
 
 ??? failure "`the engine store holds staged records with the instants their values changed (record-stamps: ...), which syncd <old> cannot read`"
-    From 0.9.0 (in review). A view used `precedence.survivorship: most_recent`, and the store
+    From 0.9.0. A view used `precedence.survivorship: most_recent`, and the store
     recorded the `record-stamps` feature (`syncd store-format --features`), which 0.8.1 does not
     read; taking `most_recent` out of the configuration does not undo it. Roll back without
     `--keep-data`, which restores the store's backup taken before the upgrade. See
@@ -1676,6 +1676,22 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
 
     Join rules are in [Sources](configuration.md#sources).
 
+??? warning "The engine uses CPU, and its source database is busy, while nothing changes"
+    Idle, the engine uses well under 1% of a core whatever the store's size (0.2% with 500,000
+    entities, measured for 0.9.0), and about 3% taking 100 changes a second. More than that with
+    nothing changing is often a `delta` object whose `watermark` many rows share. A delta read
+    starts from the highest watermark seen before the previous read, inclusive, so that a row
+    changed while it ran is not missed (see [Read modes](connectors.md#read-modes)). Every row
+    that shares that highest value is read again at every `interval_secs`: a table whose
+    `updated_at` was set for all its rows by one bulk update is read in full every time. The
+    engine skips those rows as unchanged; the read itself is the cost. In 0.9.0's review, 250,000
+    such rows read every 5 seconds cost the engine about 12% of a core, and the database the
+    reads.
+
+    1. Use a watermark that rows rarely share: a `rowversion`, a sequence, or a timestamp set
+       each time a row changes.
+    2. Or give that object a longer `interval_secs`.
+
 ??? warning "`syncd validate` warns: `reference R: e.R is not set by any flow or computed attribute`, or `reads X of view W's entities, which no flow or computed attribute of that view sets`"
     New in 0.5.4. Both are warnings: the configuration is accepted, and the engine logs them at
     start and reload (`configuration: ...`). Each names a rule that reads other entities and,
@@ -2048,7 +2064,7 @@ New in 0.6.0. How the files move is in [Air-gapped synchronisation](air-gap.md),
 
 ## The master user record
 
-From 0.9.0 (in review). The source repository's `docs/RUNBOOK.md` has an entry for each alert
+From 0.9.0. The source repository's `docs/RUNBOOK.md` has an entry for each alert
 below; the guide is [Master user record](master-user-record.md).
 
 ??? failure "Records wait with the reason `registry`; `SyncdResolverFailing`, `SyncdResolverNoRecentSuccess` or `SyncdResolverWaitingAgeing`"

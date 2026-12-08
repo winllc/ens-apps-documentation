@@ -11,8 +11,8 @@ from 0.7.0, people who forgot it use [My password](#my-password-mypassword). The
 administrators use are in [Governance](governance.md); the pages everyone uses under **My
 access** are here.
 
-It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) and 0.9.0, in
-review, whose new screens are marked "from 0.9.0" (both described below). New screens since 0.4.1 are
+It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
+`4a9a6ab`, the latest release), whose new screens are marked "from 0.9.0" (both described below). New screens since 0.4.1 are
 [Unmanaged entries](#unmanaged-entries-enginesidunmanaged),
 [Custom functions](#custom-functions-enginesidfunctions), the **Promote** dialog and the
 **License** page; 0.5.0 also added a message of the day and your previous sign-in on the
@@ -40,7 +40,7 @@ approvals grouped by request, a request's steps as a timeline (see
 [Requesting access](#requesting-access-myrequest)); and the header shows your roles in words,
 in an account menu ([The page layout](#the-page-layout)). The other screens do not change.
 
-0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) changes how the pages wait: a page's
+0.8.1 (tag `v0.8.1`, commit `f102341`) changes how the pages wait: a page's
 reads give up after 60 seconds (publishing, inventory runs, imports and other long actions keep
 10 minutes) and leaving a page cancels them; the live status stream closes while its tab is
 hidden; a save that runs past 2 minutes says the version may already be saved; a timeout or a
@@ -48,7 +48,7 @@ hidden; a save that runs past 2 minutes says the version may already be saved; a
 After a review decision only what it changed is read again. The **Users** page is paged and
 searched (see [Admin guide](admin-guide.md#the-users-page-users)).
 
-0.9.0, in review (pull request #200, not yet tagged), adds the screens of the
+0.9.0 adds the screens of the
 [master user record](master-user-record.md): on [Correlation review](#correlation-review-enginesidcorrelation),
 why each record waits, **New identity**, proposed decisions to approve under four-eyes, and
 **Decisions from a CSV**; in the [object explorer](#the-object-explorer-enginesidexplore), each
@@ -320,7 +320,7 @@ Notices at the top:
   are taken between the task's pages, and a save that computes nothing differently (comments,
   the schedule, connections) starts no full sync.
 
-From 0.9.0 (in review), an engine whose configuration has [resolvers](master-user-record.md#the-registry)
+From 0.9.0, an engine whose configuration has [resolvers](master-user-record.md#the-registry)
 shows a **Resolvers** card: the records waiting for the registry (and the oldest wait), those
 unknown to it (and those unknown too long), and per resolver its last success, calls and failed
 calls, average and 95th-percentile call times for single and bulk calls, the records waiting for
@@ -500,7 +500,7 @@ there are more than shown, `syncd quality <view> --check <check> --list` on the 
 them all. Values are never shown, only entity ids and messages. The page refreshes every
 30 seconds.
 
-From 0.9.0 (in review), a view with a source that has `duplicates` set gets a **Duplicates within
+From 0.9.0, a view with a source that has `duplicates` set gets a **Duplicates within
 a source** card: the groups of records of one source that share a join key, each with the
 attributes the key joins on (never the values), and each record with the entity it joined or why
 it waits; a large group shows its first 100 records and how many it has, and **More** lists the
@@ -578,7 +578,7 @@ uploaded it and when, and its **Approval** (**approved by …** or **waiting for
    in when it checks, previews and publishes the configuration. A module not uploaded or not yet
    approved makes the configuration fail its check.
 
-From 0.9.0 (in review) the page also has **Built-in functions**: the function library by category,
+From 0.9.0 the page also has **Built-in functions**: the function library by category,
 the new `identifier` category (`digits`, `luhn`, `mod11`, `valid_national_id`, `hmac_sha256`)
 first. See [Computed attributes and rules](rules.md#identifiers).
 
@@ -708,7 +708,7 @@ In a view:
   attribute reads, and which target attributes are built from them. Hover an item to trace what it
   depends on and what depends on it.
 
-From 0.9.0 (in review) the forms also edit the [master user record](master-user-record.md)'s
+From 0.9.0 the forms also edit the [master user record](master-user-record.md)'s
 settings: a SQL Server connector's **resolvers** (with `bulk` and `refresh_after`) and an
 object's **resolve** (its arguments keep their positions, nulls included); a view's `must_agree`
 and `identity`; a view source's `require` and `duplicates`; a **Survivorship** list under the
@@ -813,7 +813,7 @@ a side (a version older than 0.5.0 whose file has moved on, a module not approve
 name, version, file and pin, and **How packages were compared** above the changes says which and
 why.
 
-From 0.9.0 (in review) the Compare tab, the approval view and the Publish dialog also show the
+From 0.9.0 the Compare tab, the approval view and the Publish dialog also show the
 diff's warnings, such as a [hash key](master-user-record.md#hashed-join-keys) whose reference
 changed or that was removed ("hash key national_id: its secret reference changed"): every value
 made with it will change.
@@ -846,7 +846,7 @@ to the targets. It reports how many entities change and any rule errors, then pe
 Sensitive values are hidden. If your role may reveal them, **Show sensitive values (audited)** shows
 them, and the reveal is recorded. Every simulation is recorded in the audit trail.
 
-From 0.9.0 (in review) the tab also has **First-load dry run**, for a configuration with a
+From 0.9.0 the tab also has **First-load dry run**, for a configuration with a
 registry before it goes live: **Run first-load dry run** has the engine read every source of the
 version in full, ask the registry about every record and list the LDAP targets, all read-only, and
 report the records read per source; per resolver, how many were asked, answered, unknown and in
@@ -1043,7 +1043,7 @@ Operators can **Unjoin** a source record from an entity that has more than one: 
 the entity and never joins it again by itself. It then correlates anew: it may join another entity,
 become its own, or wait in correlation review.
 
-From 0.9.0 (in review):
+From 0.9.0:
 
 - **Merged entity** says under each value where it came from and how: `from <connector/object> by
   <strategy>` (`precedence`, `most_recent`, `first_non_empty` or `most_common`), with the record's
@@ -1106,7 +1106,7 @@ undone with **Unjoin** on the entity's page. **More** loads further records.
 
 ### What 0.9.0 adds to correlation review
 
-From 0.9.0 (in review), for the [master user record](master-user-record.md#escalation):
+From 0.9.0, for the [master user record](master-user-record.md#escalation):
 
 - **Why the records wait**: each record says why it waits (**registry**, **no-match**,
   **ambiguous**, **conflict**, **reused**, **duplicate** or **require:&lt;name&gt;**), and a filter
@@ -1151,7 +1151,7 @@ suggestions shown, before you accept. How scoring and hints work is in
 
 ## Identities (`/engines/{id}/identities`)
 
-New in 0.9.0 (in review), for a view that keeps an [identity ledger](master-user-record.md#the-identity-ledger)
+New in 0.9.0, for a view that keeps an [identity ledger](master-user-record.md#the-identity-ledger)
 (any role that reaches the engine). Pick the **View**, type the **Identity key** (a master id,
 MUID, such as `M1042`) and open it:
 
@@ -1175,7 +1175,7 @@ erased with [`syncd identity erase`](master-user-record.md#syncd-identity).
 
 ## Source mismatches (`/engines/{id}/mismatches`)
 
-New in 0.9.0 (in review), from the engine page or the explorer (any role that reaches the engine).
+New in 0.9.0, from the engine page or the explorer (any role that reaches the engine).
 For the chosen **View**, and optionally one **Attribute**, the entities whose joined records give
 an attribute different non-empty values: per entity and attribute, the value **Kept** with the
 record and strategy that chose it, and **Each record**'s value. Values are compared exactly (so
@@ -1353,8 +1353,8 @@ again 15 minutes later, until the next scheduled run.
 | "the console is busy: every connection to its database is in use; try again in a moment", "not done: what it changes is held by work under way; try again in a moment" (`503`) | From 0.8.1 the console waits a bounded time for its database, the audit log and the row it changes, then says so rather than waiting without end. Nothing was changed: try again. The page does not retry it by itself |
 | "The console did not answer within a minute. What was asked may still be under way: look again before trying it once more." | From 0.8.1 a page's reads give up after 60 seconds (publishing, inventory runs, imports and other long actions keep 10 minutes, as in 0.5.5). Look again; if it keeps happening, the console is busy with long work |
 | A save that ran past 2 minutes says the version may already be saved | From 0.8.1. Look at **Configuration versions** before you save again |
-| "view X requires four-eyes for correlation decisions: propose the decision in the console, where another operator approves it" (`409`) | From 0.9.0 (in review): the view needs two operators for correlation decisions; use **Propose** and have someone else approve |
-| "… needs an engine of 0.9.0 or later" (`409`) | From 0.9.0 (in review): the console is 0.9.0, the engine older; ask whoever runs it to upgrade |
+| "view X requires four-eyes for correlation decisions: propose the decision in the console, where another operator approves it" (`409`) | From 0.9.0: the view needs two operators for correlation decisions; use **Propose** and have someone else approve |
+| "… needs an engine of 0.9.0 or later" (`409`) | From 0.9.0: the console is 0.9.0, the engine older; ask whoever runs it to upgrade |
 | "this version's author is not known to the console, so nobody can approve it as someone else: save it again in the console, and have another person approve that version" | Since 0.5.5: the version came from a Git commit whose author matches no account, or from an API token whose creator is gone, so four eyes cannot be checked |
 | "refused: a change made with the console's session must come from the console's own pages" | Since 0.5.1 a change made with your session from another site (a link or form elsewhere) is refused; use the console's own pages |
 | "a publish needs a change ticket reference matching …", "the ticket reference … does not match …" | Your administrator requires a change ticket in that form |

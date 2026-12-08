@@ -76,7 +76,7 @@ key is an error, not a silently ignored setting.
 | `publications` | list | empty | What each view writes to a directory, a SCIM application, Entra ID, (since 0.6.0) DSML files or (since 0.7.0) a database table, a REST service or a connector written with the SDK; and (since 0.7.0) the access the console's governance layer may grant there (`grants`). |
 | `passwords` | map | see [Passwords](#passwords-passwords) | The engine's password key, how long a captured change may wait, the capture agents' listener, self-service. |
 | `packages` | list | empty | Rule packages: shared functions and lookup tables; see [Packages](#packages-packages). |
-| `hash_keys` | map | empty | From 0.9.0 (in review). Keys of `hmac_sha256(value, "<name>")`, by name, each a [secret reference](#secret-references) (never an inline value) to at least 32 bytes; see [Hash keys](#hash-keys-hash_keys). |
+| `hash_keys` | map | empty | From 0.9.0. Keys of `hmac_sha256(value, "<name>")`, by name, each a [secret reference](#secret-references) (never an inline value) to at least 32 bytes; see [Hash keys](#hash-keys-hash_keys). |
 
 ```yaml
 version: 1
@@ -629,7 +629,7 @@ Extensibility [pack](licensing.md#packs). The source repository's
 
 ## Hash keys (`hash_keys`)
 
-From 0.9.0 (in review). The keys of the rule function `hmac_sha256(value, "<name>")`, by name, so
+From 0.9.0. The keys of the rule function `hmac_sha256(value, "<name>")`, by name, so
 that a national ID can be joined on and kept as a keyed hash instead of the ID itself. Each is a
 [secret reference](#secret-references) (a file, an environment variable, Vault, AWS Secrets
 Manager or Azure Key Vault) to a key of at least 32 bytes; an inline value does not parse, and a
@@ -657,7 +657,7 @@ settings that match the type, the objects it reads, and an optional deletion thr
 | `connection` | map | required | The settings for the type, below. Settings of another type are refused. |
 | `objects` | list | empty | The object types read from it. A connector used only as a target needs none; a `scim` connector takes none. |
 | `deletion_threshold` | map | unset | Safety limit for deletes detected in one import run: `percent` and/or `count`. A run that deletes more than either is held until an operator approves it. Since 0.5.1 one without either (`{}`), or with a `percent` outside 0 to 100, is refused. |
-| `resolvers` | list | empty | From 0.9.0 (in review), `sql_server` connectors only: stored procedures that look a value up for each record of a source object (an object's `resolve`), such as a registry's master identifier; see [Resolvers](#resolvers-resolvers-and-resolve). |
+| `resolvers` | list | empty | From 0.9.0, `sql_server` connectors only: stored procedures that look a value up for each record of a source object (an object's `resolve`), such as a registry's master identifier; see [Resolvers](#resolvers-resolvers-and-resolve). |
 
 ```yaml
 deletion_threshold:
@@ -685,7 +685,7 @@ pack](licensing.md#packs) each type belongs to.
 
 ### Resolvers (`resolvers` and `resolve`)
 
-From 0.9.0 (in review). A `sql_server` connector lists stored procedures as resolvers; an object
+From 0.9.0. A `sql_server` connector lists stored procedures as resolvers; an object
 of any source connector names one in its `resolve`, and its records wait until the procedure
 has answered for their current arguments. The guide, with the procedures' contract, is
 [Master user record](master-user-record.md#the-registry).
@@ -1056,7 +1056,7 @@ on the connector type:
 | `watermark` | delta | `modifyTimestamp` (LDAP), `uSNChanged` (AD); required for databases and MongoDB | What marks a change: a column or field that grows with every change, or a directory attribute. Since 0.5.1 a directory's mark is taken before the read (Active Directory's `highestCommittedUSN`, elsewhere a search for the marks alone first), so a change made during the read is read again next time. |
 | `binary` | all | empty | Attributes or columns that hold binary data beyond those the connector recognises by type: LDAP attributes the built-in list misses, and Debezium columns, which arrive as base64 text. |
 | `timestamps` | all | empty | Attributes or columns to send as timestamps instead of text. Listed values are read as rules' `timestamp()` reads text, so rules get a timestamp and LDAP targets GeneralizedTime. A value that does not read as one stays text. |
-| `resolve` | all sources | empty | From 0.9.0 (in review): values the object's records get from a [resolver](#resolvers-resolvers-and-resolve), each `{ attribute, resolver, args }`. A record waits (reason `registry`) until every resolve has an answer for its current arguments. |
+| `resolve` | all sources | empty | From 0.9.0: values the object's records get from a [resolver](#resolvers-resolvers-and-resolve), each `{ attribute, resolver, args }`. A record waits (reason `registry`) until every resolve has an answer for its current arguments. |
 
 An object sets exactly one of `table`, `query` (databases, JDBC, Debezium `table` only),
 `base` (LDAP, Active Directory and, since 0.6.0, DSML) or `collection` (MongoDB), and only the options that
@@ -1146,8 +1146,8 @@ A view merges records from one or more sources into entities.
 | `references` | map | empty | Attributes whose values identify other entities; below. |
 | `correlation` | map | unset | How records that joined no entity are scored for suggestions, and when waiting ones are alerted on; [below](#correlation-assistance-correlation) and [the guide](reports-and-data-quality.md#correlation-assistance). |
 | `quality` | list | empty | Data-quality checks run on every entity; [below](#data-quality-checks-quality) and [the guide](reports-and-data-quality.md#data-quality-checks). |
-| `must_agree` | list of attributes | empty | From 0.9.0 (in review). Attributes the records of one entity never disagree on, such as a registry identifier. A record does not join an entity holding another value (it waits as `conflict` when only such entities match); an entity whose records come to disagree is quarantined. |
-| `identity` | map | unset | From 0.9.0 (in review). The identity ledger: `key` (the attribute kept for life), `fingerprint` (attributes that never change under one key, kept only as a keyed hash), `fingerprint_key` (a secret reference to at least 32 bytes, needed with `fingerprint`), `aliases` (an attribute the engine fills with the keys merged into this one) and `retain_for` (a span of at least `1d`; for ever when unset). See [The identity ledger](master-user-record.md#the-identity-ledger). |
+| `must_agree` | list of attributes | empty | From 0.9.0. Attributes the records of one entity never disagree on, such as a registry identifier. A record does not join an entity holding another value (it waits as `conflict` when only such entities match); an entity whose records come to disagree is quarantined. |
+| `identity` | map | unset | From 0.9.0. The identity ledger: `key` (the attribute kept for life), `fingerprint` (attributes that never change under one key, kept only as a keyed hash), `fingerprint_key` (a secret reference to at least 32 bytes, needed with `fingerprint`), `aliases` (an attribute the engine fills with the keys merged into this one) and `retain_for` (a span of at least `1d`; for ever when unset). See [The identity ledger](master-user-record.md#the-identity-ledger). |
 
 ### Sources
 
@@ -1158,8 +1158,8 @@ A view merges records from one or more sources into entities.
 | `project` | boolean | `false` | Whether a record that joins no entity creates a new one. Authoritative sources (the HR database) project; others usually only join. |
 | `join` | list | empty | Ordered join rules. The first that yields exactly one candidate wins; several candidates are an ambiguous join, held for review. A source must project, join, or both. |
 | `flows` | map | empty | View attribute to a CEL expression over `source`, the staged record. |
-| `require` | list | empty | From 0.9.0 (in review). Checks a record must pass before it joins or projects, each `{ name, check }` (CEL over `source`; an error evaluating it is a failure). A record failing one waits with the reason `require:<name>`; one already joined stays. |
-| `duplicates` | `report`, `hold` | unset | From 0.9.0 (in review). Records of this source that share a join key with another record of it: `report` counts and lists them; `hold` also keeps each that has not joined from joining or projecting on the shared key (reason `duplicate`). See [Duplicates within one source](master-user-record.md#duplicates-within-one-source). |
+| `require` | list | empty | From 0.9.0. Checks a record must pass before it joins or projects, each `{ name, check }` (CEL over `source`; an error evaluating it is a failure). A record failing one waits with the reason `require:<name>`; one already joined stays. |
+| `duplicates` | `report`, `hold` | unset | From 0.9.0. Records of this source that share a join key with another record of it: `report` counts and lists them; `hold` also keeps each that has not joined from joining or projecting on the shared key (reason `duplicate`). See [Duplicates within one source](master-user-record.md#duplicates-within-one-source). |
 
 A join rule is either one condition or several that must all match the same entity:
 
@@ -1228,7 +1228,7 @@ in [Joins and first reads](availability-and-sizing.md#joins-and-first-reads).
 |---|---|---|
 | `precedence.default` | list of sources | Source priority for attributes without their own entry: connector names, or (since 0.5.5) `connector/object`. When empty, the order of `sources`. |
 | `precedence.attributes` | map | Attribute to its own list of sources. Since 0.5.5 an attribute listed twice (names ignore case) is refused. |
-| `precedence.survivorship` | map | From 0.9.0 (in review). Attribute to its strategy: `precedence` (the default), `most_recent`, `first_non_empty` or `most_common`. An attribute listed twice, a computed attribute and an attribute no source flows are refused. |
+| `precedence.survivorship` | map | From 0.9.0. Attribute to its strategy: `precedence` (the default), `most_recent`, `first_non_empty` or `most_common`. An attribute listed twice, a computed attribute and an attribute no source flows are refused. |
 
 For each attribute, the highest-ranked source that has a value wins. Sources a list leaves
 out follow, in `sources` order. Every name must be a source of the view. Since 0.5.5 a
@@ -1243,7 +1243,7 @@ precedence:
     title: [corp_ldap, hr_db]
 ```
 
-From 0.9.0 (in review), `precedence.survivorship` chooses another strategy per attribute; every
+From 0.9.0, `precedence.survivorship` chooses another strategy per attribute; every
 strategy but `precedence` passes over empty values, and ties go to the precedence order:
 
 ```yaml
@@ -1322,10 +1322,10 @@ Nothing joins without an operator. See
 | `accept_at` | number | `0.95` | The score from which `syncd correlation accept --above` and the console's **Accept all at or above** take a suggestion by default. Above 0, at most 1. |
 | `unmatched_alert_after` | span | unset | Unjoined records older than this are counted as ageing: in the status, the metric, the `SyncdUnmatchedRecordsAgeing` alert and the `correlation.unmatched-ageing` event. |
 | `other_views` | list of view names | empty | Since 0.5.0. Views whose entities an unjoined record of this view is also looked for in, by the same conditions on attributes of the same name. What is found there is shown beside the suggestions, with its view: a pointer to a look-alike, which cannot be accepted as a join. Not the view itself, each view once. |
-| `four_eyes` | boolean | `false` | From 0.9.0 (in review). Correlation decisions (a join by hand, a new identity, an unjoin or a split, a bulk accept, a confirmation of an identity key) are proposed in the console and applied when another operator approves them; the engine refuses one without an approval the console signed, the command line included. Needs `engine.config_signing_keys`. See [Escalation](master-user-record.md#four-eyes-reasons-and-signed-approvals). |
-| `require_reason` | boolean | `false` | From 0.9.0 (in review). Every correlation decision carries a reason (at most 1,000 characters). Implied by `four_eyes`. |
-| `proposals_expire_after` | span | `7d` | From 0.9.0 (in review). How long a proposed decision waits for its approval; 1h to 90d. |
-| `person` | map | unset | From 0.9.0 (in review). Suggestions also score a person's name and date of birth: `given_name`, `surname`, `birth_date` (each `{ entity, source }`, `source` defaulting to the source's flow of `entity`; a surname or a date of birth is needed, a given name needs a surname), `name_weight` and `birth_date_weight` (above 0, at most 10; `1`) and `name_similar_at` (Jaro-Winkler, 0.5 to 1; `0.85`). See [Person scoring](master-user-record.md#person-scoring). |
+| `four_eyes` | boolean | `false` | From 0.9.0. Correlation decisions (a join by hand, a new identity, an unjoin or a split, a bulk accept, a confirmation of an identity key) are proposed in the console and applied when another operator approves them; the engine refuses one without an approval the console signed, the command line included. Needs `engine.config_signing_keys`. See [Escalation](master-user-record.md#four-eyes-reasons-and-signed-approvals). |
+| `require_reason` | boolean | `false` | From 0.9.0. Every correlation decision carries a reason (at most 1,000 characters). Implied by `four_eyes`. |
+| `proposals_expire_after` | span | `7d` | From 0.9.0. How long a proposed decision waits for its approval; 1h to 90d. |
+| `person` | map | unset | From 0.9.0. Suggestions also score a person's name and date of birth: `given_name`, `surname`, `birth_date` (each `{ entity, source }`, `source` defaulting to the source's flow of `entity`; a surname or a date of birth is needed, a given name needs a surname), `name_weight` and `birth_date_weight` (above 0, at most 10; `1`) and `name_similar_at` (Jaro-Winkler, 0.5 to 1; `0.85`). See [Person scoring](master-user-record.md#person-scoring). |
 
 ```yaml
 correlation:
@@ -1641,7 +1641,7 @@ already exists by themselves.
 | `match` | list, required | Exported target attributes that identify an existing entry (`employeeNumber`, `sAMAccountName`); all must match. Attributes the Active Directory conveniences write count. |
 | `base` | DN, required | Where existing entries are looked for (subtree). A fixed DN. |
 | `filter` | LDAP filter | Candidates must also match it, such as `(objectClass=person)`. |
-| `key` | text | From 0.9.0 (in review). The target attribute holding the identity's key (a registry's MUID, as the publication exports it): a candidate that holds another value there is not adopted, and the add becomes a dead letter naming it. An entry without the attribute is adopted. See [Adopting existing entries by key](master-user-record.md#adopting-existing-entries-by-key). |
+| `key` | text | From 0.9.0. The target attribute holding the identity's key (a registry's MUID, as the publication exports it): a candidate that holds another value there is not adopted, and the add becomes a dead letter naming it. An entry without the attribute is adopted. See [Adopting existing entries by key](master-user-record.md#adopting-existing-entries-by-key). |
 
 ### Drift detection (`drift`)
 
@@ -2053,7 +2053,7 @@ DN. Beyond the per-key rules above, a configuration is refused when:
   itself, an unknown view, or a view twice;
 - a computed attribute uses `on_error: default` without `default`, or has `permanent`
   without `mode: assign_once`, or with a key that is not another attribute of the view;
-- from 0.9.0 (in review): a resolver has a parameter that is not `@Name`, a procedure name that
+- from 0.9.0: a resolver has a parameter that is not `@Name`, a procedure name that
   is not a plain `procedure` or `schema.procedure`, a `timeout_secs`, `concurrency`, `retry_unknown_after`,
   `refresh_after`, `bulk.batch_size` or `bulk.min_batch` out of range, or `result: id` with
   `bulk`; a `resolve` names an unknown resolver, or not one argument per parameter, or an
@@ -2215,10 +2215,10 @@ The `syncd` command reads these; a flag wins over its variable.
 | `AWS_EC2_METADATA_DISABLED` | | unset | Since 0.5.0. `true` skips the instance's role: off EC2 with no other credentials, the error then comes at once instead of after a short wait. |
 | `AWS_REGION`, `AWS_DEFAULT_REGION` | | `us-east-1` | The bucket's region, when `engine.backup.region` is not set; the region of an `aws_secret` without its own. |
 | `AWS_ENDPOINT_URL_S3`, `AWS_ENDPOINT_URL` | | AWS | An S3-compatible endpoint, when `engine.backup.endpoint` is not set. |
-| `SYNCD_DRY_RUN_DIR` | `syncd dry-run first-load --scratch-dir` | the system's temporary directory (the CLI); the data directory (the engine) | From 0.9.0 (in review). Where a [first-load dry run](master-user-record.md#the-first-load-dry-run) makes its scratch store. Set in the engine's environment for a dry run the engine runs (`--engine`, the console). |
-| `SYNCD_DRY_RUN_MAX_RECORDS` | `--max-records` | `2000000` | From 0.9.0 (in review). Records a first-load dry run reads at most (0: no limit); past it, it stops, incomplete. |
-| `SYNCD_DRY_RUN_MIN_FREE_MB` | `--min-free-mb` | `1024` | From 0.9.0 (in review). MiB the scratch store's disk must keep free, checked before the run and every 50,000 records. |
-| `SYNCD_DRY_RUN_REGISTRY_CONNECTIONS` | `--registry-connections` | `0` (half the resolver's `concurrency`, at least one) | From 0.9.0 (in review). Registry connections per resolver a first-load dry run opens, beside the engine's own. |
+| `SYNCD_DRY_RUN_DIR` | `syncd dry-run first-load --scratch-dir` | the system's temporary directory (the CLI); the data directory (the engine) | From 0.9.0. Where a [first-load dry run](master-user-record.md#the-first-load-dry-run) makes its scratch store. Set in the engine's environment for a dry run the engine runs (`--engine`, the console). |
+| `SYNCD_DRY_RUN_MAX_RECORDS` | `--max-records` | `2000000` | From 0.9.0. Records a first-load dry run reads at most (0: no limit); past it, it stops, incomplete. |
+| `SYNCD_DRY_RUN_MIN_FREE_MB` | `--min-free-mb` | `1024` | From 0.9.0. MiB the scratch store's disk must keep free, checked before the run and every 50,000 records. |
+| `SYNCD_DRY_RUN_REGISTRY_CONNECTIONS` | `--registry-connections` | `0` (half the resolver's `concurrency`, at least one) | From 0.9.0. Registry connections per resolver a first-load dry run opens, beside the engine's own. |
 | `RUST_LOG` | | `info` | Log level filter (`debug`, `syncd=debug`). From 0.9.0 the SQL Server driver's own log, which can quote the values a resolver asks about, is off unless `RUST_LOG` names `tiberius`. |
 
 Any other variable in `engine.env` is there for `{ env: NAME }` references.
@@ -2451,7 +2451,7 @@ Signed HTTPS posts in JSON, Slack, Teams or PagerDuty format, added on the
 
 ### Escalation records
 
-From 0.9.0 (in review). The console's escalation loop (tickets for records that wait to be
+From 0.9.0. The console's escalation loop (tickets for records that wait to be
 correlated, CSVs of correlation decisions, dismissals; see
 [Escalation](master-user-record.md#escalation)) prunes what it no longer needs once an hour. 0
 keeps for ever. The audit trail keeps every decision, dismissal and ticket event whatever these
@@ -2788,17 +2788,14 @@ The images (`ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console`) and the H
 (`oci://ghcr.io/winllc/charts/syncd`) run the same two programs with the settings on this
 page. This section is a reference for what differs; [Install](install.md) has the
 procedure. They are pushed to GHCR, signed, when a `v*` tag is built in the repository's
-`release` environment. The latest published images are 0.7.0's
-(`ghcr.io/winllc/syncd:0.7.0`, `ghcr.io/winllc/syncd-console:0.7.0` and their `-fips`
-variants, for amd64 and arm64), signed with cosign, with SBOM attestations. **The 0.7.0 chart
-was not published**: an artifact upload in the push-and-sign job failed on GitHub Actions'
-storage quota, just before the chart step. The latest published chart is still 0.6.0. The
-chart's templates and values are the same at 0.6.0 and 0.7.0 (only its `version` and
-`appVersion` differ), so chart 0.6.0
-runs 0.7.0 with `image.engine.tag` and `image.console.tag` set to `0.7.0` (or `0.7.0-fips`);
-or install the chart from the source at tag `v0.7.0` (`deploy/helm/syncd`), which defaults
-to the 0.7.0 images. The 0.6.1 images and chart were not published either: that tag's
-`Container` run failed building the amd64 binaries, and its push-and-sign job was skipped.
+`release` environment. The latest published images and chart are 0.9.0's
+(`ghcr.io/winllc/syncd:0.9.0`, `ghcr.io/winllc/syncd-console:0.9.0` and their `-fips`
+variants, for amd64 and arm64, and chart 0.9.0), signed with cosign, the images with SBOM
+attestations. Not every release published both: the 0.7.0 chart was not published (an
+artifact upload in the push-and-sign job failed on GitHub Actions' storage quota, just before
+the chart step), and neither were the 0.6.1 images and chart (that tag's `Container` run
+failed building the amd64 binaries). [Install](install.md#getting-the-release) lists what
+each release published.
 
 The images are built for `linux/amd64` and `linux/arm64` (unless a release was built with
 the arm64 jobs switched off). The `<version>-fips` images, for the same platforms since
@@ -2891,10 +2888,10 @@ system. Their base images are pinned by digest.
 
 ### Helm chart values
 
-The chart's `values.yaml`, by key. The chart's version is the release's; `0.6.0` is the latest
-published, and runs 0.7.0 with the image tags set (see above). 0.5.5 adds
-`engine.startupProbe` and `engine.minReadySeconds`, and points the console's probes at
-`/livez`; 0.6.0 and 0.7.0 add no values, and neither did 0.5.2 or 0.5.4.
+The chart's `values.yaml`, by key. The chart's version is the release's; `0.9.0` is the latest
+published. 0.5.5 adds `engine.startupProbe` and `engine.minReadySeconds`, and points the
+console's probes at `/livez`; 0.6.0 to 0.9.0 add no values and change no templates, and
+neither did 0.5.2 or 0.5.4.
 
 | Key | Default | What |
 |---|---|---|

@@ -6,13 +6,13 @@ nothing in this flow; it held the same routes to the scope of a scoped governanc
 administrator who calls them (see
 [Delegated administration](governance.md#delegated-administration)). 0.8.0 changes three
 things for a tool: the ticket is required, an item can fail at its last approval, and the
-request read back names people and approvers (below). 0.8.1 (tag `v0.8.1`, commit `f102341`,
-the latest release) changes nothing in this flow, except that a request can now answer `503`
+request read back names people and approvers (below). 0.8.1 (tag `v0.8.1`, commit `f102341`)
+changes nothing in this flow, except that a request can now answer `503`
 "busy" when the console cannot get what it needs in time (retry it), and that a ServiceNow ticket
 system's done states are the table's own unless set (see
-[Ticket systems](governance.md#ticket-systems)). 0.9.0, in review, adds
-[escalation tickets](#escalation-tickets-from-090): syncd opening tickets in the service desk for
-the records it cannot join.
+[Ticket systems](governance.md#ticket-systems)). 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the
+latest release) adds [escalation tickets](#escalation-tickets-from-090): syncd opening tickets
+in the service desk for the records it cannot join.
 
 A service-desk tool can take access requests in its own forms and hand them to syncd, which
 runs the approvals, the policy checks and the provisioning, and tells the tool when it is
@@ -93,7 +93,7 @@ This is an outline for a ServiceNow administrator, not code syncd ships.
 
 ## Escalation tickets (from 0.9.0)
 
-In review in 0.9.0 (pull request #200, not yet tagged). The other way round: syncd opens a ticket
+New in 0.9.0. The other way round: syncd opens a ticket
 in the service desk for each source record that has waited too long for an operator's decision
 (several identities match it, its registry identifier conflicts, its identity key is reused, it
 fails a requirement, or the registry has not answered), and closes it once the record no longer

@@ -7,7 +7,8 @@ test and delete them; auditors can look. Webhooks belong to the whole console: f
 roles can be limited to an environment or an engine, managing them takes `admin` on everything
 and seeing them `auditor` (or `admin`) on everything. They are for people with a session only: no
 [API token](api-reference.md#api-tokens) can see or change them. This page describes syncd 0.8.1
-(tag `v0.8.1`, commit `f102341`) and 0.9.0, in review (pull request #200, not yet tagged). 0.7.1,
+(tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release).
+0.7.1,
 0.8.0 and 0.8.1 add no event and change no event's data. 0.9.0 adds five events from the
 [identity ledger](master-user-record.md#events-for-other-systems) (`identity.created`,
 `identity.retired`, `identity.rehired`, `identity.merged`, `identity.key-reused`), and the
@@ -77,11 +78,11 @@ delivery log.
 | `governance.assignment-granted` | From 0.7.0: an assignment gave a person an entitlement |
 | `governance.assignment-revoked` | From 0.7.0: an assignment ended, or a revoke assignment was made: the person loses the entitlement |
 | `governance.grant-failed` | From 0.7.0: an engine refused or failed a grant it was sent |
-| `identity.created` | From 0.9.0 (in review): a view's identity ledger saw a key (a registry's master identifier) for the first time |
-| `identity.retired` | From 0.9.0 (in review): every record of an identity is gone; its key is retired, and kept |
-| `identity.rehired` | From 0.9.0 (in review): a retired key came back with a new entity, which takes the old entry over |
-| `identity.merged` | From 0.9.0 (in review): all records of an identity came to hold another key (a merge in the registry) |
-| `identity.key-reused` | From 0.9.0 (in review): a record brought a key the ledger has with another fingerprint; it waits as `reused` |
+| `identity.created` | From 0.9.0: a view's identity ledger saw a key (a registry's master identifier) for the first time |
+| `identity.retired` | From 0.9.0: every record of an identity is gone; its key is retired, and kept |
+| `identity.rehired` | From 0.9.0: a retired key came back with a new entity, which takes the old entry over |
+| `identity.merged` | From 0.9.0: all records of an identity came to hold another key (a merge in the registry) |
+| `identity.key-reused` | From 0.9.0: a record brought a key the ledger has with another fingerprint; it waits as `reused` |
 | `webhook.test` | **Send a test** on the Integrations page |
 
 The governance events are written in the same database transaction as the change they
@@ -113,7 +114,7 @@ pass, a promotion), in the same database transaction. `license.state-changed` is
 console assesses the license and finds its state changed; its first look is a baseline unless the
 state is already a problem.
 
-The `identity.*` events (from 0.9.0, in review) come from each engine's identity event feed
+The `identity.*` events (from 0.9.0) come from each engine's identity event feed
 (`ListIdentityEvents`), which the watcher reads only while an enabled endpoint subscribes to one
 of them. With none, it keeps no position, so a subscription made later starts at the end of each
 feed: what happened before it is not told. Each engine's events are raised in one transaction,
@@ -125,7 +126,7 @@ event tells a change of an identity's values.
 
 ### Escalation tickets
 
-From 0.9.0 (in review), an [escalation route](master-user-record.md#tickets) whose ticket adapter
+From 0.9.0, an [escalation route](master-user-record.md#tickets) whose ticket adapter
 is a webhook posts, signed as webhooks are (`X-Syncd-Signature`), a `correlation.escalation`
 for each record that has waited long enough (`type`, `summary`, `description` and `task`: `id`, the ticket's correlation id
 `esc-<reference>-<episode>`, `engine`, `view`, `source`, `reason`, `waiting_since`, `reference`

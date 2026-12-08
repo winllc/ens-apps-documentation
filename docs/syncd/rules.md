@@ -12,8 +12,8 @@ configurations. The YAML keys are listed in
 [Configuration](configuration.md#views-views); where the values come from is in
 [Connectors](connectors.md).
 
-It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0, in review (pull request
-#200, not yet tagged); 0.7.1, 0.8.0 and 0.8.1 change nothing in the rule language. **0.9.0 adds
+It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
+`4a9a6ab`, the latest release); 0.7.1, 0.8.0 and 0.8.1 change nothing in the rule language. **0.9.0 adds
 five functions** in a new catalog category, `identifier`: `digits()`, `luhn()`, `mod11()`,
 `valid_national_id()` and `hmac_sha256()` (see [Identifiers](#identifiers)), for the
 [master user record](master-user-record.md); and a view's `require` checks and `resolve`
@@ -40,8 +40,8 @@ the merged entity; or, for a group's owner, `group`.
 | View source `flows` | `source` | Yes | No | No |
 | Join rule `source` and `when` | `source` | Yes | No | No |
 | Correlation hint `source` (`correlation.suggest`) | `source` | Yes | No | No |
-| From 0.9.0 (in review): view source `require` checks, `correlation.person` sources | `source` | Yes | No | No |
-| From 0.9.0 (in review): an object's `resolve` arguments | `source` | Yes: those of the views that read the object (a table they have with different entries is refused; one none of them has is a warning, and `lookup()` gives its default) | No | No |
+| From 0.9.0: view source `require` checks, `correlation.person` sources | `source` | Yes | No | No |
+| From 0.9.0: an object's `resolve` arguments | `source` | Yes: those of the views that read the object (a table they have with different entries is refused; one none of them has is a warning, and `lookup()` gives its default) | No | No |
 | Computed attribute `steps` and `output` | `e`, step variables | Yes | Yes | Yes |
 | Data-quality `check` and `unique` | `e` | Yes | No | Yes |
 | Publication `filter`, `attributes`, `dn_attributes`, `external_id` | `e` | Yes | No | No |
@@ -275,7 +275,7 @@ ends.
 
 ### Identifiers
 
-New in 0.9.0 (in review). Checking and hashing identifiers such as national IDs, before they are
+New in 0.9.0. Checking and hashing identifiers such as national IDs, before they are
 joined on. The console's Functions page lists them under `identifier`.
 
 | Function | What it does | Example |

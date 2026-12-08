@@ -10,9 +10,9 @@ Installing, upgrading and backing up are in the [Install guide](install.md) and 
 [Operator guide](operator-guide.md); the screens designers and operators use every day are in the
 [User guide](user-guide.md).
 
-This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) and 0.9.0,
-in review (pull request #200, not yet tagged); what each changes for administrators is at the end
-of this introduction. The biggest change for
+This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`,
+commit `4a9a6ab`, the latest release); what each changes for administrators is at the end of this
+introduction. The biggest change for
 administrators since 0.4.1: roles are held as **assignments** that can be limited to an environment or an engine,
 and role maps add up (see [Roles](#roles)); sign-in gains a policy of its own
 ([Sign-in policy](#sign-in-policy)) and the product a [license](#the-license). 0.5.0 also brought a
@@ -81,7 +81,7 @@ released on its own) and reworks the governance pages. For administrators:
 - The console's database goes from schema 58 to 60 (indexes only). Roles, settings and token
   scopes do not change.
 
-0.9.0, in review, adds the [master user record](master-user-record.md). For administrators:
+0.9.0 adds the [master user record](master-user-record.md). For administrators:
 
 - **Correlation decisions under four-eyes** (`correlation.four_eyes` in a view): an operator
   proposes on the Correlation page, another approves, and the console signs each approval with
@@ -1299,12 +1299,12 @@ The Splunk and syslog TLS connections trust the public roots. A SIEM can also pu
 | `engine.register`, `engine.update`, `engine.re-registered`, `engine.renamed`, `engine.remove` | Engines added, registered again with new credentials or moved to another environment, registered again over a client key the master key no longer opens, renamed, and removed (`system` when the installer, `syncdctl renew-certs`, `syncd-console admin` or the Helm Job does it). From 0.8.0 a forced removal is `engine.remove` with `forced: true` and the governance records it erased, counted |
 | `engine.run`, `engine.approve_deletions`, `engine.check_drift`, `engine.check_unmanaged`, `engine.adopt_entry`, `engine.dead_letters.retry`, `engine.dead_letters.discard`, `group.reviewed` | Operator commands, with the request and the engine's answer or error. **Approve and apply** on held changes is an `engine.approve_deletions` with the publication's scope |
 | `correlation.join`, `correlation.unjoin`, `correlation.accepted` | Records joined or unjoined by hand, and suggestions accepted; from 0.9.0 with the decision's reason |
-| `correlation.new_entity`, `correlation.split`, `correlation.confirm_key` | From 0.9.0 (in review): a waiting record given an identity of its own; a record split off its entity as one; a reused identity key confirmed from the Correlation page |
-| `correlation.proposal.proposed`, `.approved`, `.rejected`, `.withdrawn`, `.expired`, `.unknown` | From 0.9.0 (in review): four-eyes correlation proposals, each with its reason or note; `.approved` is a failure when the engine refused it |
-| `correlation.csv.checked`, `.applied`, `.unknown` | From 0.9.0 (in review): CSVs of correlation decisions |
-| `escalation.route.created`, `escalation.route.deleted`, `escalation.ticket.opened`, `escalation.ticket.resolved` | From 0.9.0 (in review): escalation routes, and the tickets of records that wait |
-| `explore.identity`, `explore.mismatches`, `explore.duplicates` | From 0.9.0 (in review): an identity looked up by its key, the source mismatch report, the duplicates list (a mismatch CSV is `data.exported`) |
-| `config.first_load.started`, `config.first_load` | From 0.9.0 (in review): a first-load dry run asked of the engine, and its outcome |
+| `correlation.new_entity`, `correlation.split`, `correlation.confirm_key` | From 0.9.0: a waiting record given an identity of its own; a record split off its entity as one; a reused identity key confirmed from the Correlation page |
+| `correlation.proposal.proposed`, `.approved`, `.rejected`, `.withdrawn`, `.expired`, `.unknown` | From 0.9.0: four-eyes correlation proposals, each with its reason or note; `.approved` is a failure when the engine refused it |
+| `correlation.csv.checked`, `.applied`, `.unknown` | From 0.9.0: CSVs of correlation decisions |
+| `escalation.route.created`, `escalation.route.deleted`, `escalation.ticket.opened`, `escalation.ticket.resolved` | From 0.9.0: escalation routes, and the tickets of records that wait |
+| `explore.identity`, `explore.mismatches`, `explore.duplicates` | From 0.9.0: an identity looked up by its key, the source mismatch report, the duplicates list (a mismatch CSV is `data.exported`) |
+| `config.first_load.started`, `config.first_load` | From 0.9.0: a first-load dry run asked of the engine, and its outcome |
 | `config.save`, `config.import`, `config.import_file`, `config.export` | Versions saved, imported or exported |
 | `config.approve` | Approvals, and refused approvals |
 | `config.publish.start`, `config.publish` | A publish is recorded before it is sent and again with its outcome, with the ticket, the hook's decision and, for a rollback the license would otherwise block, a `license` note; a publish the engine confirms late is settled with `config.publish` |
@@ -1553,7 +1553,7 @@ by a line naming the setting: "a comment at the end of the line becomes part of 
 | `CONSOLE_CONFIG_GIT_*` | [Git sync](#git-sync) |
 | `CONSOLE_REPORTS_*`, `CONSOLE_EXPORTS_MAX_ROWS`, `CONSOLE_SMTP_*` | [Scheduled reports and mail](#scheduled-reports-and-mail) |
 | `CONSOLE_SELF_SERVICE_ENGINE` | [The self-service password page](#the-self-service-password-page) |
-| `CONSOLE_ESCALATION_KEEP_RESOLVED_DAYS`, `CONSOLE_CORRELATION_CSV_KEEP_DAYS`, `CONSOLE_CORRELATION_DISMISSAL_GRACE_DAYS` | From 0.9.0 (in review): how many days resolved escalation tickets (180), CSVs of correlation decisions (30) and dismissals no escalation scan has seen waiting (7) are kept; 0 keeps for ever. See [Configuration](configuration.md#escalation-records) |
+| `CONSOLE_ESCALATION_KEEP_RESOLVED_DAYS`, `CONSOLE_CORRELATION_CSV_KEEP_DAYS`, `CONSOLE_CORRELATION_DISMISSAL_GRACE_DAYS` | From 0.9.0: how many days resolved escalation tickets (180), CSVs of correlation decisions (30) and dismissals no escalation scan has seen waiting (7) are kept; 0 keeps for ever. See [Configuration](configuration.md#escalation-records) |
 | `SYNCD_FIPS_MODE` | FIPS mode, which changes password hashing |
 | `SYNCD_FIPS_ALLOW_WASM_FUNCTIONS` | In FIPS mode, accept modules of custom functions (refused by default; set it on the engine too). See [Computed attributes and rules](rules.md#custom-functions-in-webassembly) |
 
