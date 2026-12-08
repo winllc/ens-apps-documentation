@@ -34,11 +34,11 @@ changed address, removing an engine no longer erases governance's records withou
 and an emergency termination ends the person's console sessions (see
 [Authorization](#authorization)). This page has not otherwise been read through again for 0.8.0.
 
-0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) changes no security control: it bounds
+0.8.1 (tag `v0.8.1`, commit `f102341`) changes no security control: it bounds
 every wait in the console (a request that cannot get what it needs in time answers `503`
 "busy", and transactions left idle end after 10 minutes), keeps the lease of an HA pair on
 connections of its own, and offers HTTP/2 on the console's own HTTPS listener (the nginx example
-listens with `http2` too). 0.9.0, in review (pull request #200, not yet tagged), adds the
+listens with `http2` too). 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release) adds the
 [master user record](master-user-record.md), with these controls: correlation decisions approved
 by a second operator and **signed by the console**, which the engine checks
 ([Signed approvals](#signed-approvals-of-correlation-decisions)); national IDs kept and joined as
@@ -688,7 +688,7 @@ engine:
 
 ### Signed approvals of correlation decisions
 
-From 0.9.0 (in review). On a view with `correlation.four_eyes`, the engine applies a correlation
+From 0.9.0. On a view with `correlation.four_eyes`, the engine applies a correlation
 decision (a join by hand, a new identity, an unjoin or a split, a bulk accept, a confirmation of
 an identity key) only with an approval the console signed with the same configuration signing
 key, so `four_eyes` needs `engine.config_signing_keys` (validation refuses it without).
@@ -711,7 +711,7 @@ key, so `four_eyes` needs `engine.config_signing_keys` (validation refuses it wi
 
 ### Hash keys and the ledger's fingerprint key
 
-From 0.9.0 (in review). A national ID has few enough values that its plain hash is turned back
+From 0.9.0. A national ID has few enough values that its plain hash is turned back
 into it in minutes, so syncd keeps them only as keyed hashes where it can: `hmac_sha256(value,
 "<name>")` with a key of `hash_keys`, for join keys and stored values, and the identity ledger's
 fingerprint with `identity.fingerprint_key`. Both are secret references (a file, an environment
@@ -1069,7 +1069,7 @@ the browser's history. A connector's schema discovery with values (`reveal`) is 
 configuration treats as sensitive stay hidden in a simulation even if the simulated version
 drops them.
 
-From 0.9.0 (in review), **anchors** are masked when they are sensitive themselves (an employee
+From 0.9.0, **anchors** are masked when they are sensitive themselves (an employee
 number, a national ID): when a source's anchor field is in `attributes.sensitive`, or flows into
 a sensitive attribute, its records' anchors are left out of each value's provenance (entities,
 search results, suggestions, the identity page, lineage) and of the source mismatch report and

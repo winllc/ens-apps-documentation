@@ -20,25 +20,26 @@ It has two parts:
     Everything in this section comes from the `ldap-sync-merge-view` source repository: the
     engine and console code, the packaging under `deploy/packaging/`, the container images and
     Helm chart under `deploy/container/` and `deploy/helm/`, and the repository's `docs/`. The
-    latest published release is **0.8.1** (the tag `v0.8.1` at commit `f102341`). The pages
-    also describe **0.9.0**, the release in review (pull request #200, at commit `09a8438`,
-    not yet tagged): what is new in 0.9.0 is marked as such, and the
+    latest published release is **0.9.0** (the tag `v0.9.0` at commit `4a9a6ab`); the one
+    before it is 0.8.1 (`v0.8.1`, `f102341`). What is new in 0.9.0 is marked as such, and the
     [Master user record](master-user-record.md) is 0.9.0's only. Where the code and a README
     disagree, these pages follow the code and say so. Each page names the release it
     describes. A few long pages (sizing and availability, reports) were not read through again
     for 0.8.0 or later: the changes of 0.8.0, 0.8.1 and 0.9.0 are noted where they apply.
 
 !!! info "Releases"
-    The latest release is **0.8.1** (tag `v0.8.1`, commit `f102341`), published on 6 December
+    The latest release is **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`), published on 8 December
     2026: its bundles, packages, SBOMs (the images' SPDX files included), images and chart
-    0.8.1, the images and chart signed with cosign (see
-    [Getting the release](install.md#getting-the-release)). It fixes lock-ups and slowdowns
-    under load: the console no longer waits without end (more requests answer `503` "busy"),
-    saving a configuration starts a full sync only when the rules compute something
-    different, and the console's database schema goes from 58 to 60 (indexes only); see
-    [Upgrading from 0.8.0 to 0.8.1](install.md#upgrading-from-080-to-081). **0.9.0**, the master
-    user record, is in review (pull request #200) and not yet tagged or published: what its
-    release run publishes is left to its release page. 0.8.0 (3 December 2026) brings the fixes of a review of the governance layer, whose notes are those of 0.7.2 (never tagged or published:
+    0.9.0, the images and chart signed with cosign (see
+    [Getting the release](install.md#getting-the-release)). It adds the
+    [master user record](master-user-record.md) (below), and the console's database schema goes
+    from 60 to 62; see [Upgrading from 0.8.1 to 0.9.0](install.md#upgrading-from-081-to-090).
+    0.8.1 (6 December 2026) fixes lock-ups and slowdowns under load: the console no longer waits
+    without end (more requests answer `503` "busy"), saving a configuration starts a full sync
+    only when the rules compute something different, and the console's database schema goes
+    from 58 to 60 (indexes only); its bundles, packages, SBOMs (the images' SPDX files
+    included), images and chart 0.8.1 are published, the images and chart signed with cosign.
+    0.8.0 (3 December 2026) brings the fixes of a review of the governance layer, whose notes are those of 0.7.2 (never tagged or published:
     its changes are in 0.8.0), and reworks the governance pages; its bundles, packages, SBOMs,
     images and chart 0.8.0 are published. 0.7.1 (1 December 2026) set governance up against what the engine runs; its bundles,
     packages, images and chart 0.7.1 are published. 0.7.0's images are published but not its
@@ -50,7 +51,7 @@ It has two parts:
     repositories are not published yet: install from the files. See
     [Getting the release](install.md#getting-the-release).
 
-!!! tip "New in 0.9.0 (in review): the master user record"
+!!! tip "New in 0.9.0: the master user record"
     One identity per person from several authoritative sources, keyed by a master identifier
     (MUID) for life that an external registry holds. A SQL Server connector's **resolvers** ask
     the registry's stored procedures for each record's MUID, one at a time or in bulk, and a
@@ -174,7 +175,7 @@ It has two parts:
 | **Targets** | OpenLDAP, 389 Directory Server / Red Hat Directory Server, Ping / UnboundID and other LDAP directories, Active Directory (with Exchange addresses, account control, home paths, UPN and `sAMAccountName` helpers), Entra ID through Microsoft Graph (users, groups, licences, app roles), and SaaS applications through SCIM 2.0. From 0.7.0 also the tables of PostgreSQL, MySQL and MariaDB, SQL Server, and Oracle, Db2 and other databases through the JDBC bridge ([SQL tables as targets](connectors.md#sql-tables-as-targets)), JSON REST services ([REST services as targets](connectors.md#rest-services-as-targets)), and connectors written with the [connector SDK](connector-sdk.md). |
 | **Air gaps** | Since 0.6.0, DSML v2 files carry the changes across a gap between networks: written on the connected side in order, numbered and checksummed, read on the far side in order with gaps held and snapshots to resynchronise, in a directory or over SFTP with pinned host keys. See [Air-gapped synchronisation](air-gap.md). |
 | **Full reads and live streams** | Each source object is read in full on a schedule (scrape), read incrementally (delta), or streamed from the source's change log: PostgreSQL logical replication, the MySQL binlog, SQL Server change data capture or change tracking, MongoDB change streams, LDAP syncrepl or a changelog, Active Directory DirSync, Entra ID delta queries. A stream resumes from its checkpoint after a restart. |
-| **Correlation and merge** | Join rules link the records from each source that describe one entity. Attribute precedence decides which source wins for each attribute, and the console's correlation review shows the links and the records left unjoined. From 0.9.0 (in review), a [master user record](master-user-record.md): identifiers looked up in a registry's SQL Server stored procedures, why each waiting record waits, an identity ledger per lifetime identifier, survivorship strategies per attribute with each value's provenance, four-eyes decisions, tickets for the records that wait, and a first-load dry run. |
+| **Correlation and merge** | Join rules link the records from each source that describe one entity. Attribute precedence decides which source wins for each attribute, and the console's correlation review shows the links and the records left unjoined. From 0.9.0, a [master user record](master-user-record.md): identifiers looked up in a registry's SQL Server stored procedures, why each waiting record waits, an identity ledger per lifetime identifier, survivorship strategies per attribute with each value's provenance, four-eyes decisions, tickets for the records that wait, and a first-load dry run. |
 | **Computed attributes** | Rules written in CEL, compiled to native code, with a function library, multi-step transforms, lookup tables, cross-entity references and computed groups. Effective dates, versioned rule packages shared between configurations, custom functions in WebAssembly, and data-quality checks. Each rule carries its own test cases, golden-file tests cover whole publications, and a configuration whose tests fail cannot be published. See [Computed attributes and rules](rules.md). |
 | **Publishing** | Publications write a view's entities to a target: DN templates, attribute mapping, renames and moves (including entries someone else moved or renamed in the target, found again by its own id), group membership with referential integrity, a staged leaver policy (disable, strip groups, move, delete, each after its own delay) with rehires restored, group lifecycle (manual members, owners, expiry), drift detection, reconciliation and write-back of changes made in the target. Target profiles for Active Directory, OpenLDAP, 389 Directory Server / Red Hat Directory Server and Ping / UnboundID. |
 | **Passwords** | Initial passwords set as accounts are created (on Active Directory with `unicodePwd`), people changing their own password on the console's self-service page, and password changes captured on OpenLDAP and 389 Directory Server by the `syncd-capture` agent and delivered to every linked target, encrypted end to end, with the engine's keys sealed at rest and rotated on demand. From 0.7.0 a forgotten password is reset, and a locked account unlocked, after a fresh single sign-on or with a link the person's manager sends. See [Password synchronisation](password-sync.md). |
@@ -290,7 +291,7 @@ exact permissions.
 | [User guide](user-guide.md) | Designers and operators, everyone who uses My access | Every console screen: engines, the configuration editor, the Computed Attribute Studio, the object explorer, and the self-service pages under My access |
 | [Connectors](connectors.md) | Designers | Each source and target type, what it needs on the other side, and its settings |
 | [Computed attributes and rules](rules.md) | Designers | The rule language, the function library, transforms, lookups, references, computing memberOf from groups, effective dates, rule packages, test cases |
-| [Master user record](master-user-record.md) | Designers, operators | From 0.9.0 (in review): registry resolvers, waiting reasons, the identity ledger, survivorship and provenance, four-eyes decisions and tickets, ID checks, duplicates, hashed keys, the first-load dry run and the go-live checklist |
+| [Master user record](master-user-record.md) | Designers, operators | From 0.9.0: registry resolvers, waiting reasons, the identity ledger, survivorship and provenance, four-eyes decisions and tickets, ID checks, duplicates, hashed keys, the first-load dry run and the go-live checklist |
 | [Password synchronisation](password-sync.md) | Designers, security reviewers | Initial passwords, self-service changes, capture on directory servers, password agents, key rotation, delivery |
 | [Governance](governance.md) | Governance administrators, designers | From 0.7.0: grants, the entitlement catalog, certifications, requests, roles, policies, lifecycle, manual systems, reports, delegated administration; from 0.8.0 the setup checklist, people's pages, identity source changes and removing an engine |
 | [Service-desk integration](service-desk.md) | Integrators | From 0.7.0: access requests taken by a service-desk tool and handed to syncd |

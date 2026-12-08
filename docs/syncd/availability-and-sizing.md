@@ -23,8 +23,8 @@ console's schema (30 to 33), which a rollback to 0.5.4 restores
 sequence number and waiting exports are kept in the store; 0.6.1 changes only the host installer.
 Neither changes the store's format or the console's schema.
 
-0.8.0, 0.8.1 (tag `v0.8.1`, commit `f102341`, the latest release) and 0.9.0 (in review) are noted
-where they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
+0.8.0, 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the
+latest release) are noted where they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
 under load at governance's scale (a first projection pass that grew with the square of the people,
 saves waiting on it): see [Sizing the console for governance](#sizing-the-console-for-governance).
 0.9.0 adds the [master user record](master-user-record.md): the registry's calls, the identity
@@ -178,7 +178,7 @@ changed, and records that move because their entity's join attribute changed, ar
 another order than one change at a time would check them: when both find the same entity, they can
 end differently placed. This needs keys that change in the same batch, and was so in 0.5.1.
 
-**From 0.9.0 (in review)**, records waiting to join wait under the combinations of their join
+**From 0.9.0**, records waiting to join wait under the combinations of their join
 rule's values, and one tried before with nothing changed for it is not correlated again: a hire
 with a common employee type no longer wakes every waiting record of that type (2,000 hires against
 4,000 waiting records of the same kind took 259 s, now 0.47 s, against 0.45 s with nothing
@@ -188,7 +188,7 @@ which retries waiting records only when what their rules would find has changed.
 
 ### The master user record
 
-New in 0.9.0 (in review). What the [master user record](master-user-record.md) adds to the
+New in 0.9.0. What the [master user record](master-user-record.md) adds to the
 sizing, from its benches (debug builds on a shared 4 vCPU machine, unless said; the daemon was not
 timed end to end against a registry):
 
@@ -898,7 +898,7 @@ sudo syncdctl rollback
   back, so a rollback whose restore fails can be run again. The automatic rollback of a failed
   upgrade removes the failed release's store first, and needs no more room than the backup took.
 
-**From 0.9.0 (in review) to 0.8.1**, the console's schema changed (60 to 62), so the rollback
+**From 0.9.0 to 0.8.1**, the console's schema changed (60 to 62), so the rollback
 restores the console's database from the backup taken before the upgrade, and the store from the
 same backup. **Restore the store**: once a view has used `precedence.survivorship` with
 `most_recent`, 0.8.1 cannot read the records 0.9.0 stamped. The format number did not change,

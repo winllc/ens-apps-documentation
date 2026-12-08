@@ -60,7 +60,7 @@ The requirements for the [Helm chart](#install-with-helm) are listed with it.
 | **The source and target systems** | Network access from the engine's host to the databases and directories it reads and writes, and the accounts it uses. See [Connectors](connectors.md). |
 
 **Supported platforms.** The source repository's `docs/SUPPORT.md` ("Supported platforms at
-0.8.1", and "at 0.9.0" in the release in review) gives, for each platform, the release file,
+0.9.0", and "at 0.8.1" at the tag `v0.8.1`) gives, for each platform, the release file,
 where it is built and what CI tests; 0.8.1 and 0.8.0 change none of it from 0.7.1, nor 0.7.1 from
 0.7.0, nor 0.7.0 from 0.6.1, and 0.9.0 adds only that SQL Server 2019 and 2022 are tested as the
 registry of the [master user record](master-user-record.md) (stored procedures). Tested: the bundle and the `.deb` on Ubuntu 24.04 x86_64 (install,
@@ -100,7 +100,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
     before it, it is not GPG-signed (see below); its images and chart are signed with cosign.
     The source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.8.0.
 
-!!! note "0.8.1, the latest release"
+!!! note "0.8.1"
     **0.8.1** (tag `v0.8.1`, commit `f102341`) fixes lock-ups and slowdowns under load; the
     console's database goes from schema 58 to 60, with indexes only (see
     [Upgrading from 0.8.0 to 0.8.1](#upgrading-from-080-to-081)). Its notes are
@@ -109,19 +109,20 @@ the `.rpm` files and publishes the apt and dnf repositories.
     it, it is not GPG-signed (see below); its images and chart are signed with cosign. The
     source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.8.1.
 
-!!! note "0.9.0, in review"
-    **0.9.0**, the [master user record](master-user-record.md), is in review in the source
-    repository's pull request #200 and is not yet tagged or published. Its notes are
-    `docs/releases/0.9.0.md`; the console's database goes from schema 60 to 62 (see
-    [Upgrading from 0.8.1 to 0.9.0](#upgrading-from-081-to-090)). The examples on this page name
-    0.9.0's files. This page was brought up to 0.9.0 before its release run, and does not say
-    which of its files, images and chart will be published, or whether it will be signed: see
-    its GitHub release and the **Downloads** page once it is tagged. Until then, 0.8.1 is the
-    latest release: use its files (`0.8.1` in place of `0.9.0` below).
+!!! note "0.9.0, the latest release"
+    **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`) adds the [master user record](master-user-record.md);
+    the console's database goes from schema 60 to 62 (see
+    [Upgrading from 0.8.1 to 0.9.0](#upgrading-from-081-to-090)). Its notes are
+    `docs/releases/0.9.0.md`. It was tagged and published on 8 December 2026, from `main`'s
+    builds of the commit, without building again, like 0.8.0. Like the releases before it, it
+    is not GPG-signed (see below); its images and chart are signed with cosign. The source
+    repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.0. The examples on this
+    page name 0.9.0's files.
 
-!!! warning "0.5.0 to 0.8.1: unsigned, and no package repositories yet"
-    0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1, 0.8.0 and 0.8.1 are tagged (14, 15,
-    18, 19, 20, 20 and 26 November, and 1, 3 and 6 December 2026), and their files are on the portal's **Downloads** page and on the source
+!!! warning "0.5.0 to 0.9.0: unsigned, and no package repositories yet"
+    0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1 and 0.9.0 are tagged
+    (14, 15, 18, 19, 20, 20 and 26 November, and 1, 3, 6 and 8 December 2026), and their files
+    are on the portal's **Downloads** page and on the source
     repository's GitHub releases. They were built without the release signing key: there is no
     `SHA256SUMS.asc`, the `.rpm` files are not signed, and the apt and dnf repositories were not
     published (`https://winllc.github.io/ldap-sync-merge-view` has none). Install and upgrade
@@ -129,7 +130,18 @@ the `.rpm` files and publishes the apt and dnf repositories.
     [Verifying a release](#verifying-a-release)), which shows that a file is complete, not who
     built it. From 0.5.5 the release job refuses to publish without the signing key unless the
     maintainers set the repository variable `ALLOW_UNSIGNED_RELEASE`; they did, for 0.5.5, 0.6.0,
-    0.6.1, 0.7.0, 0.7.1, 0.8.0 and 0.8.1.
+    0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1 and 0.9.0.
+
+    - **0.9.0** (8 December, tag `v0.9.0`, commit `4a9a6ab`) adds the master user record; the
+      console's database goes from schema 60 to 62. Its GitHub release holds 31 files with its
+      notes: the bundles (standard and FIPS, x86_64 and aarch64), the packages (the RHEL 8
+      `.rpm` included), the `syncd-capture` packages, the CycloneDX SBOMs, `SHA256SUMS`,
+      `TESTED-0.9.0.md`, and **the images' eight SPDX SBOMs** (engine and console, standard and
+      FIPS, amd64 and arm64). Its release run took `main`'s builds of the commit, as 0.8.0's
+      did, uploaded the files to the portal's release bucket and pointed its `latest.txt` at
+      0.9.0; the apt and dnf repositories job was skipped (no signing key). Its `Container` run
+      pushed and signed the images, `0.9.0` and `0.9.0-fips` for amd64 and arm64, and chart
+      0.9.0, and this time also attached the images' SPDX SBOMs to the GitHub release.
 
     - **0.8.1** (6 December, tag `v0.8.1`, commit `f102341`) fixes lock-ups and slowdowns under
       load; the console's database goes from schema 58 to 60 (indexes only). Its GitHub release
@@ -189,8 +201,8 @@ the `.rpm` files and publishes the apt and dnf repositories.
     - **0.5.0 and 0.5.1.** Their GitHub releases, marked pre-release, were made by hand; 0.5.1's
       holds only the images' SPDX SBOMs, not the bundles or the packages.
 
-    The 0.8.1, 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4, 0.5.2 and 0.5.1 images and charts, and the
-    0.7.0 images, are on ghcr.io, signed with cosign.
+    The 0.9.0, 0.8.1, 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4, 0.5.2 and 0.5.1 images and charts, and
+    the 0.7.0 images, are on ghcr.io, signed with cosign.
 
 | File | For |
 |---|---|
@@ -1121,7 +1133,7 @@ it ships (`files/syncd-alerts.yaml`, with the eight alerts of the
 [master user record](master-user-record.md#metrics-and-alerts)); charts 0.8.1, 0.8.0 and 0.7.1
 change nothing in chart 0.6.0 but their version and `appVersion`: the templates and values are
 the same (`git diff v0.6.0 v0.8.1 -- deploy/helm`). The image tags default to the `appVersion`,
-so a chart runs its own release's images. Until 0.9.0 is published, install chart 0.8.1. Chart 0.7.0 was not published: to run 0.7.0
+so a chart runs its own release's images. Chart 0.7.0 was not published: to run 0.7.0
 itself, install the chart from a checkout of the source repository at the tag `v0.7.0`, or chart
 0.6.0 with `--set image.engine.tag=0.7.0 --set image.console.tag=0.7.0`, which renders the
 same resources except for their `app.kubernetes.io/version` label.
@@ -1997,12 +2009,10 @@ what changes first.
 
 ### Upgrading from 0.8.1 to 0.9.0
 
-0.9.0 is in review (the source repository's pull request #200) and not yet published: this
-section is written from its notes, `docs/releases/0.9.0.md`, and its code. Upgrade as usual, once
-it is published, with `syncdctl upgrade`, `apt` or `dnf` (with the downloaded files: the
+Upgrade as usual, with `syncdctl upgrade`, `apt` or `dnf` (with the downloaded files: the
 repositories are not published), or `helm upgrade` with chart 0.9.0. 0.9.0 adds the
 [master user record](master-user-record.md); every new setting is optional, and a configuration
-without them runs as before.
+without them runs as before. Its notes are `docs/releases/0.9.0.md`.
 
 **On Kubernetes**, upgrade from chart 0.8.1 to chart 0.9.0: the templates and values are the
 same, and the chart's alert rules gain the eight below (with

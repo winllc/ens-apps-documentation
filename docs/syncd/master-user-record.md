@@ -7,9 +7,9 @@ record's MUID, joins on it, keeps a ledger of each identity over its life, choos
 attribute's value by a rule of its own, and hands the records it cannot join to an operator,
 or to two.
 
-This page describes **syncd 0.9.0**, the release in review (pull request #200 of the source
-repository, not yet tagged or published; see [Releases](index.md)). Everything on it is new in
-0.9.0: 0.8.1, the latest published release, has none of it. It follows the source repository's
+This page describes **syncd 0.9.0** (tag `v0.9.0`, commit `4a9a6ab`), the latest release (see
+[Releases](index.md)). Everything on it is new in 0.9.0: 0.8.1, the release before it, has none
+of it. It follows the source repository's
 operator guide, `docs/connectors/registry-resolvers.md`, its worked example,
 `examples/master-record.yaml`, the runbook (`docs/RUNBOOK.md`), the release notes
 (`docs/releases/0.9.0.md`) and the code where they are unclear. Upgrading to 0.9.0 is in
@@ -349,8 +349,10 @@ overflow, a duplicate key) is dropped, and argument values are replaced with `[v
 elsewhere. The SQL Server driver's own log is off unless `RUST_LOG` names `tiberius`.
 
 **Asking again.** With `refresh_after`, the engine goes through the stored answers 512 at a
-time between source changes, resting a minute after each pass, and asks about those that old.
-A new answer is applied like any other: the record's MUID changes. **An answer of none never
+time between source changes, and asks about those that old. Each pass finds when the next answer
+falls due, and the next starts no sooner, nor within a minute of the last (an answer written
+meanwhile brings it forward): while no answer can be due, the stored answers are not read. A new
+answer is applied like any other: the record's MUID changes. **An answer of none never
 takes a known MUID away**: the engine keeps it, logs a warning and counts it (`syncd status`:
 "known identifiers came back unknown"; `syncd_resolver_forgotten_total`). Without
 `refresh_after`, a known answer is kept until the record's arguments change, so a merge in the
@@ -1108,7 +1110,7 @@ first-load dry run, and source records that disagree. See also
 
 ## Known limitations
 
-From 0.9.0's notes and the code at the commit under review:
+From 0.9.0's notes and the code at the tag `v0.9.0`:
 
 - **Resolvers**: only SQL Server stored procedures, single or bulk; not other databases,
   functions or views. The first-load times are estimates from debug-build benches; the daemon
