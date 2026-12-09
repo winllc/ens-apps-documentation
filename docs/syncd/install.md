@@ -60,10 +60,11 @@ The requirements for the [Helm chart](#install-with-helm) are listed with it.
 | **The source and target systems** | Network access from the engine's host to the databases and directories it reads and writes, and the accounts it uses. See [Connectors](connectors.md). |
 
 **Supported platforms.** The source repository's `docs/SUPPORT.md` ("Supported platforms at
-0.9.0", and "at 0.8.1" at the tag `v0.8.1`) gives, for each platform, the release file,
+0.9.1", and "at 0.9.0" at the tag `v0.9.0`) gives, for each platform, the release file,
 where it is built and what CI tests; 0.8.1 and 0.8.0 change none of it from 0.7.1, nor 0.7.1 from
-0.7.0, nor 0.7.0 from 0.6.1, and 0.9.0 adds only that SQL Server 2019 and 2022 are tested as the
-registry of the [master user record](master-user-record.md) (stored procedures). Tested: the bundle and the `.deb` on Ubuntu 24.04 x86_64 (install,
+0.7.0, nor 0.7.0 from 0.6.1, 0.9.0 adds only that SQL Server 2019 and 2022 are tested as the
+registry of the [master user record](master-user-record.md) (stored procedures), and 0.9.1
+changes none of it from 0.9.0. Tested: the bundle and the `.deb` on Ubuntu 24.04 x86_64 (install,
 and the upgrade from the previous release, under systemd), the `.rpm` on Rocky Linux 9 x86_64 and
 aarch64 and the `.el8.rpm` on Rocky Linux 8 (the package's install, upgrade and removal, in a
 container without systemd), and PostgreSQL 16 and 13 for the console. Ubuntu 22.04, Debian 12,
@@ -109,33 +110,32 @@ the `.rpm` files and publishes the apt and dnf repositories.
     it, it is not GPG-signed (see below); its images and chart are signed with cosign. The
     source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.8.1.
 
-!!! note "0.9.0, the latest release"
+!!! note "0.9.0"
     **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`) adds the [master user record](master-user-record.md);
     the console's database goes from schema 60 to 62 (see
     [Upgrading from 0.8.1 to 0.9.0](#upgrading-from-081-to-090)). Its notes are
     `docs/releases/0.9.0.md`. It was tagged and published on 8 December 2026, from `main`'s
     builds of the commit, without building again, like 0.8.0. Like the releases before it, it
     is not GPG-signed (see below); its images and chart are signed with cosign. The source
-    repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.0. The examples on this
-    page name 0.9.0's files.
+    repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.0.
 
-!!! note "0.9.1, in review"
-    **0.9.1** is in review: pull request #201 of the source repository
-    (`winllc/ldap-sync-merge-view`), branch `claude/modest-mayer-onyb29`, head commit `02022b2`;
-    not yet tagged or published. The latest published release remains 0.9.0 (tag `v0.9.0`,
-    commit `4a9a6ab`): install it, and use its files in the examples on this page. 0.9.1 fixes
-    faults of the [master user record](master-user-record.md) and adds the commands an operator
-    lacked while they happened; the store's format (2), the console's database schema (62) and
-    the configuration are unchanged (see
+!!! note "0.9.1, the latest release"
+    **0.9.1** (tag `v0.9.1`, commit `7919791`) fixes faults of 0.9.0's
+    [master user record](master-user-record.md), found in production and in a review, and adds
+    the commands an operator lacked while they happened; the store's format (2), the console's
+    database schema (62) and the configuration are unchanged (see
     [Upgrading from 0.9.0 to 0.9.1](#upgrading-from-090-to-091)). Its notes are
-    `docs/releases/0.9.1.md` on that branch. That section was written from the notes and the
-    binary built at `02022b2`, before any release run: what the run publishes, and whether it
-    is signed, is not known yet.
+    `docs/releases/0.9.1.md`. It was tagged and published on 9 December 2026. The tag was
+    pushed before `main`'s builds of the commit had finished, so its release runs built the
+    binaries themselves, as 0.8.1's did. Like the releases before it, it is not GPG-signed (see
+    below); its images and chart are signed with cosign. The source repository's
+    `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.1. The examples on this page name
+    0.9.1's files.
 
-!!! warning "0.5.0 to 0.9.0: unsigned, and no package repositories yet"
-    0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1 and 0.9.0 are tagged
-    (14, 15, 18, 19, 20, 20 and 26 November, and 1, 3, 6 and 8 December 2026), and their files
-    are on the portal's **Downloads** page and on the source
+!!! warning "0.5.0 to 0.9.1: unsigned, and no package repositories yet"
+    0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0 and 0.9.1 are
+    tagged (14, 15, 18, 19, 20, 20 and 26 November, and 1, 3, 6, 8 and 9 December 2026), and
+    their files are on the portal's **Downloads** page and on the source
     repository's GitHub releases. They were built without the release signing key: there is no
     `SHA256SUMS.asc`, the `.rpm` files are not signed, and the apt and dnf repositories were not
     published (`https://winllc.github.io/ldap-sync-merge-view` has none). Install and upgrade
@@ -143,7 +143,21 @@ the `.rpm` files and publishes the apt and dnf repositories.
     [Verifying a release](#verifying-a-release)), which shows that a file is complete, not who
     built it. From 0.5.5 the release job refuses to publish without the signing key unless the
     maintainers set the repository variable `ALLOW_UNSIGNED_RELEASE`; they did, for 0.5.5, 0.6.0,
-    0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1 and 0.9.0.
+    0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0 and 0.9.1.
+
+    - **0.9.1** (9 December, tag `v0.9.1`, commit `7919791`) fixes faults of 0.9.0's master
+      user record and adds commands for an operator; the store's format, the console's
+      database schema (62) and the configuration are unchanged. Its GitHub release holds 31
+      files with its notes, the same set as 0.9.0's: the bundles (standard and FIPS, x86_64 and
+      aarch64), the packages (the RHEL 8 `.rpm` included), the `syncd-capture` packages, the
+      CycloneDX SBOMs, `SHA256SUMS`, `TESTED-0.9.1.md`, and the images' eight SPDX SBOMs (engine
+      and console, standard and FIPS, amd64 and arm64). The tag was pushed before `main`'s
+      builds of the commit had finished, so its release run built the binaries itself, as
+      0.8.1's did, uploaded the files to the portal's release bucket and pointed its
+      `latest.txt` at 0.9.1; the apt and dnf repositories job was skipped (no signing key). Its
+      `Container` run built the binaries itself too, pushed and signed the images, `0.9.1` and
+      `0.9.1-fips` for amd64 and arm64, with their SPDX attestations, and chart 0.9.1, and
+      attached the images' SPDX SBOMs to the GitHub release.
 
     - **0.9.0** (8 December, tag `v0.9.0`, commit `4a9a6ab`) adds the master user record; the
       console's database goes from schema 60 to 62. Its GitHub release holds 31 files with its
@@ -214,8 +228,8 @@ the `.rpm` files and publishes the apt and dnf repositories.
     - **0.5.0 and 0.5.1.** Their GitHub releases, marked pre-release, were made by hand; 0.5.1's
       holds only the images' SPDX SBOMs, not the bundles or the packages.
 
-    The 0.9.0, 0.8.1, 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4, 0.5.2 and 0.5.1 images and charts, and
-    the 0.7.0 images, are on ghcr.io, signed with cosign.
+    The 0.9.1, 0.9.0, 0.8.1, 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4, 0.5.2 and 0.5.1 images and
+    charts, and the 0.7.0 images, are on ghcr.io, signed with cosign.
 
 | File | For |
 |---|---|
@@ -227,8 +241,8 @@ the `.rpm` files and publishes the apt and dnf repositories.
 | `syncd-capture_<version>_amd64.deb`, `syncd-capture_<version>_arm64.deb`, `syncd-capture-<version>-1.x86_64.rpm`, `syncd-capture-<version>-1.aarch64.rpm`, `syncd-capture-<version>-1.el8.x86_64.rpm` | The password capture agent alone, for the directory servers' hosts (see [The capture agent's package](#the-capture-agents-package)). New in 0.5.0 |
 | `syncd-<version>.cdx.json`, `syncd-console-<version>.cdx.json`, `syncd-capture-<version>.cdx.json` | The software bill of materials of the engine, of the console and of the capture agent (CycloneDX JSON) |
 | `SHA256SUMS` | The checksums of every file above |
-| `SHA256SUMS.asc` | The release signing key's GPG signature over `SHA256SUMS`. Not in 0.5.0 to 0.8.1, which are unsigned |
-| `sbom-syncd-<version>[-fips]-<arch>.spdx.json`, `sbom-syncd-console-<version>[-fips]-<arch>.spdx.json` | The SPDX bill of materials of each container image and platform, attached to the source repository's GitHub release (not on the **Downloads** page). Not in `SHA256SUMS`: each is also a signed attestation on its image. New in 0.5.0; none for 0.6.1, whose images were not published, and none on 0.7.0's or 0.8.0's GitHub release (their images carry them as attestations only); 0.8.1's release has all eight |
+| `SHA256SUMS.asc` | The release signing key's GPG signature over `SHA256SUMS`. Not in 0.5.0 to 0.9.1, which are unsigned |
+| `sbom-syncd-<version>[-fips]-<arch>.spdx.json`, `sbom-syncd-console-<version>[-fips]-<arch>.spdx.json` | The SPDX bill of materials of each container image and platform, attached to the source repository's GitHub release (not on the **Downloads** page). Not in `SHA256SUMS`: each is also a signed attestation on its image. New in 0.5.0; none for 0.6.1, whose images were not published, and none on 0.7.0's or 0.8.0's GitHub release (their images carry them as attestations only); from 0.8.1 each release has all eight |
 | `TESTED-<version>.md` | What CI ran the release against, row by row with the results. On the source repository's GitHub release only, not in `SHA256SUMS` |
 
 - **aarch64.** From 0.5.0 the aarch64 bundles and packages, and the arm64 images, are built by
@@ -248,7 +262,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
 
 ### Verifying a release
 
-New in 0.4.0. Check what you downloaded before you install it. For 0.5.0 to 0.8.1, which
+New in 0.4.0. Check what you downloaded before you install it. For 0.5.0 to 0.9.1, which
 are unsigned, only step 2 applies: it shows that each file is complete and matches the `SHA256SUMS`
 you downloaded with it, and the **Downloads** page shows each file's SHA-256 as well.
 
@@ -271,11 +285,11 @@ sha256sum -c SHA256SUMS --ignore-missing
 - **`.rpm` signatures.** From 0.5.0 the `.rpm` files of a signed release carry the same key's
   signature, which `dnf` checks when it installs from the repository. To check a downloaded
   file: `sudo rpm --import syncd-release.asc && rpm -K syncd-*.rpm` (`digests signatures OK`).
-  The `.rpm` files of 0.5.0 to 0.8.1 carry no signature.
+  The `.rpm` files of 0.5.0 to 0.9.1 carry no signature.
 - **A release without `SHA256SUMS.asc`** was published without the signing key (the release
-  workflow's summary says so), as 0.5.0 to 0.8.1 were. Its checksums still show that a file is
+  workflow's summary says so), as 0.5.0 to 0.9.1 were. Its checksums still show that a file is
   complete, not who built it.
-- **The bundle alone:** `sha256sum -c syncd-0.9.0-linux-x86_64.tar.gz.sha256`. Inside the bundle,
+- **The bundle alone:** `sha256sum -c syncd-0.9.1-linux-x86_64.tar.gz.sha256`. Inside the bundle,
   every file is listed in `MANIFEST.sha256`, and the installer checks the release against it
   before it copies anything, so a damaged archive is refused even without these steps.
 - **SBOMs.** The two CycloneDX files list the crates and the web console's packages each
@@ -298,9 +312,11 @@ binaries that the run for the same commit on `main` had built and tested, and so
 `v0.8.0` (0.8.0's images and chart). Its run for `v0.8.1` built the binaries itself, then pushed
 and signed the 0.8.1 images, their FIPS variants and the chart, and attached the images' SPDX
 SBOMs to the GitHub release. Its run for `v0.9.0` pushed and signed the 0.9.0 images, their FIPS
-variants and the chart, and attached the images' SPDX SBOMs too: the newest images and chart
-are 0.9.0's (see the note on 0.9.0 in [Getting the release](#getting-the-release)). 0.9.1 is
-in review: no run has built or published it.
+variants and the chart, and attached the images' SPDX SBOMs too. Its run for `v0.9.1` built the
+binaries itself, as its run for `v0.8.1` did (the tag was pushed before `main`'s builds of the
+commit had finished), then pushed and signed the 0.9.1 images, their FIPS variants and the
+chart, and attached the images' SPDX SBOMs: the newest images and chart are 0.9.1's (see the
+note on 0.9.1 in [Getting the release](#getting-the-release)).
 
 | What | Where |
 |---|---|
@@ -308,8 +324,8 @@ in review: no run has built or published it.
 | The console's image | `ghcr.io/winllc/syncd-console:<version>` (with the web UI, `git` and `ssh`), and `<version>-fips` |
 | The Helm chart | `oci://ghcr.io/winllc/charts/syncd`, version `<version>` |
 
-- **Tags.** Each release is tagged with its version, for example `0.9.0`, and its FIPS variant
-  `0.9.0-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
+- **Tags.** Each release is tagged with its version, for example `0.9.1`, and its FIPS variant
+  `0.9.1-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
 - **Platforms.** A tag holds `linux/amd64` and `linux/arm64`, unless the release was built with
   `ARM64_RUNNERS` set to `false`. `docker buildx imagetools inspect
   ghcr.io/winllc/syncd:<version>` lists a tag's platforms. From 0.5.0 the `-fips` tags are built
@@ -333,7 +349,7 @@ in review: no run has built or published it.
 
 ```bash
 # A tag's digest (the image index: every platform)
-docker buildx imagetools inspect ghcr.io/winllc/syncd:0.9.0
+docker buildx imagetools inspect ghcr.io/winllc/syncd:0.9.1
 
 # The image's signature, and its SBOM attestations
 cosign verify ghcr.io/winllc/syncd@<digest> \
@@ -357,10 +373,10 @@ the images (see [Air-gapped clusters](#air-gapped-clusters)).
 **Images you build yourself**, from the source repository:
 
 ```bash
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.0 .
-docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.9.0 .
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.1 .
+docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.9.1 .
 # The FIPS variant
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.0-fips \
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.1-fips \
   --build-arg FEATURES=syncd/fips,syncd-console/fips .
 ```
 
@@ -391,13 +407,13 @@ production.
 ## Install from the bundle
 
 ```bash
-sha256sum -c syncd-0.9.0-linux-x86_64.tar.gz.sha256
-tar -xzf syncd-0.9.0-linux-x86_64.tar.gz
-sudo ./syncd-0.9.0-linux-x86_64/install.sh --local-database
+sha256sum -c syncd-0.9.1-linux-x86_64.tar.gz.sha256
+tar -xzf syncd-0.9.1-linux-x86_64.tar.gz
+sudo ./syncd-0.9.1-linux-x86_64/install.sh --local-database
 ```
 
-On aarch64, use `syncd-0.9.0-linux-aarch64.tar.gz`. For FIPS mode, use
-`syncd-0.9.0-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.9.0-linux-aarch64-fips.tar.gz`)
+On aarch64, use `syncd-0.9.1-linux-aarch64.tar.gz`. For FIPS mode, use
+`syncd-0.9.1-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.9.1-linux-aarch64-fips.tar.gz`)
 and add `--fips`.
 
 `install.sh` runs `bin/syncdctl install` with the options you give it. On a host where syncd is
@@ -486,9 +502,9 @@ left as they are.
 ## Install from a package
 
 ```bash
-sudo apt install ./syncd_0.9.0_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.9.0_arm64.deb)
-sudo dnf install ./syncd-0.9.0-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.9.0-1.aarch64.rpm)
-sudo dnf install ./syncd-0.9.0-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
+sudo apt install ./syncd_0.9.1_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.9.1_arm64.deb)
+sudo dnf install ./syncd-0.9.1-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.9.1-1.aarch64.rpm)
+sudo dnf install ./syncd-0.9.1-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
 sudo syncdctl install --local-database              # or --database-url ...
 ```
 
@@ -514,7 +530,7 @@ release published with the signing key and with GitHub Pages set up; until then 
 answers 404 (see [Getting the release](#getting-the-release)).
 
 !!! warning "Not published yet"
-    0.5.0 to 0.8.1 were released without the signing key, so no repository has been published
+    0.5.0 to 0.9.1 were released without the signing key, so no repository has been published
     and the commands below do not work yet. Install and upgrade from the files on the portal's
     **Downloads** page, as in [Install from a package](#install-from-a-package).
 
@@ -557,9 +573,9 @@ servers people change their passwords in (OpenLDAP, 389 Directory Server). It is
 engine's host, and the bundle's `install.sh` is not for a directory server:
 
 ```bash
-sudo apt install ./syncd-capture_0.9.0_amd64.deb       # from the repositories, once published: apt install syncd-capture
-sudo dnf install ./syncd-capture-0.9.0-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
-                                                       # RHEL 8: ./syncd-capture-0.9.0-1.el8.x86_64.rpm
+sudo apt install ./syncd-capture_0.9.1_amd64.deb       # from the repositories, once published: apt install syncd-capture
+sudo dnf install ./syncd-capture-0.9.1-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
+                                                       # RHEL 8: ./syncd-capture-0.9.1-1.el8.x86_64.rpm
 ```
 
 It installs the agent (`/usr/bin/syncd-capture`), a sample `/etc/syncd-capture/capture.conf`
@@ -1139,13 +1155,14 @@ console:
 Then install:
 
 ```bash
-helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.9.0 \
+helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.9.1 \
   --namespace syncd -f syncd-values.yaml --wait
 ```
 
-Chart 0.9.0 changes nothing in chart 0.8.1 but its version, its `appVersion` and the alert rules
-it ships (`files/syncd-alerts.yaml`, with the eight alerts of the
-[master user record](master-user-record.md#metrics-and-alerts)); charts 0.8.1, 0.8.0 and 0.7.1
+Chart 0.9.1 changes nothing in chart 0.9.0 but its version, its `appVersion` and the alert rules
+it ships (`files/syncd-alerts.yaml` gains `SyncdRegistryHeldNotAsked`); chart 0.9.0 changes
+nothing in chart 0.8.1 but its version, its `appVersion` and the alert rules (the eight alerts
+of the [master user record](master-user-record.md#metrics-and-alerts)); charts 0.8.1, 0.8.0 and 0.7.1
 change nothing in chart 0.6.0 but their version and `appVersion`: the templates and values are
 the same (`git diff v0.6.0 v0.8.1 -- deploy/helm`). The image tags default to the `appVersion`,
 so a chart runs its own release's images. Chart 0.7.0 was not published: to run 0.7.0
@@ -1852,8 +1869,8 @@ kubectl -n syncd get lease syncd -o yaml     # holderIdentity, renewTime, leaseT
 
 ```yaml
 image:
-  engine: { tag: 0.9.0-fips }
-  console: { tag: 0.9.0-fips }
+  engine: { tag: 0.9.1-fips }
+  console: { tag: 0.9.1-fips }
 engine:
   env:
     - { name: SYNCD_FIPS_MODE, value: "true" }
@@ -1893,10 +1910,9 @@ On upgrade, the engine migrates its store if the new release changed its format 
 again. The engine pod has 10 minutes to open its store and listen (its startup probe) before
 Kubernetes restarts it (from 0.5.5 `engine.startupProbe` sets this: raise `failureThreshold` for
 a large store and a release whose notes say it migrates the store; `engine.minReadySeconds` makes
-a new engine pod stay ready that long before it counts as available). `helm rollback` and its limits are in [Rollback](#rollback). What will change
-from chart 0.9.0 to chart 0.9.1 (in review, not yet published) is in
-[Upgrading from 0.9.0 to 0.9.1](#upgrading-from-090-to-091); what changes
-from chart 0.8.1 to chart 0.9.0 is in
+a new engine pod stay ready that long before it counts as available). `helm rollback` and its limits are in [Rollback](#rollback). What changes
+from chart 0.9.0 to chart 0.9.1 is in
+[Upgrading from 0.9.0 to 0.9.1](#upgrading-from-090-to-091), from chart 0.8.1 to chart 0.9.0 in
 [Upgrading from 0.8.1 to 0.9.0](#upgrading-from-081-to-090), from chart 0.8.0 to chart 0.8.1 in
 [Upgrading from 0.8.0 to 0.8.1](#upgrading-from-080-to-081), from chart 0.7.1 to chart 0.8.0 in
 [Upgrading from 0.7.1 to 0.8.0](#upgrading-from-071-to-080), from 0.7.0 (the chart from the tag, or chart 0.6.0 with the 0.7.0 images) to chart 0.7.1 in
@@ -1937,15 +1953,15 @@ the console Secret alone loses the master key (see
 ### Air-gapped clusters
 
 1. On a connected host, get the chart: `helm pull oci://ghcr.io/winllc/charts/syncd --version
-   0.9.0` gives `syncd-0.9.0.tgz`. Verify it and the images with cosign there (see
+   0.9.1` gives `syncd-0.9.1.tgz`. Verify it and the images with cosign there (see
    [Verifying the images and the chart](#verifying-the-images-and-the-chart)).
-2. Copy `ghcr.io/winllc/syncd:0.9.0` and `ghcr.io/winllc/syncd-console:0.9.0` (or the `-fips`
+2. Copy `ghcr.io/winllc/syncd:0.9.1` and `ghcr.io/winllc/syncd-console:0.9.1` (or the `-fips`
    tags) into your registry, for example with `skopeo copy --all` (every platform) or `docker
    pull`, `docker tag` and `docker push`. The chart uses no other image.
 3. Install from the file, with your registry:
 
 ```bash
-helm install syncd ./syncd-0.9.0.tgz --namespace syncd -f syncd-values.yaml \
+helm install syncd ./syncd-0.9.1.tgz --namespace syncd -f syncd-values.yaml \
   --set image.engine.repository=registry.example.gov/winllc/syncd \
   --set image.console.repository=registry.example.gov/winllc/syncd-console
 ```
@@ -2026,18 +2042,11 @@ what changes first.
 
 ### Upgrading from 0.9.0 to 0.9.1
 
-!!! note "0.9.1 is in review"
-    0.9.1 is not yet tagged or published (pull request #201 of the source repository, branch
-    `claude/modest-mayer-onyb29`, head commit `02022b2`): there is nothing to download yet,
-    and 0.9.0 remains the latest release. This section is written from its notes
-    (`docs/releases/0.9.1.md`, "Upgrading from 0.9.0"), its guide and runbook, and the binary
-    built at that commit, so that the upgrade can be planned.
-
-Once it is published, upgrade as usual: replace the binaries and restart (`syncdctl upgrade`,
-`apt` or `dnf` with the downloaded files, or `helm upgrade` with chart 0.9.1). 0.9.1 fixes
-faults of the [master user record](master-user-record.md); an installation that uses no
-`resolve` and no identity ledger sees only the changes to a restart with an edited file, to
-`syncd validate` and to `syncd status` below.
+Upgrade as usual: replace the binaries and restart (`syncdctl upgrade`, `apt` or `dnf` with the
+downloaded files, or `helm upgrade` with chart 0.9.1). 0.9.1 fixes faults of the
+[master user record](master-user-record.md); an installation that uses no `resolve` and no
+identity ledger sees only the changes to a restart with an edited file, to `syncd validate` and
+to `syncd status` below. Its notes are `docs/releases/0.9.1.md` ("Upgrading from 0.9.0").
 
 - **Formats are unchanged.** The store's format stays 2 and holds no new feature, the
   console's database schema stays 62 (no migration), and the configuration's `version` stays
@@ -2186,7 +2195,7 @@ faults of the [master user record](master-user-record.md); an installation that 
 
 **Rolling back** to 0.9.0 needs nothing: see
 [Rolling back 0.9.1 to 0.9.0](#rolling-back-091-to-090). **From 0.8.1 or earlier**, upgrade
-straight to 0.9.1 once it is published: everything in
+straight to 0.9.1: everything in
 [Upgrading from 0.8.1 to 0.9.0](#upgrading-from-081-to-090) applies, and this section on top.
 
 ### Upgrading from 0.8.1 to 0.9.0
@@ -3118,8 +3127,8 @@ Upgrade as below, with `syncdctl upgrade`, `apt` or `dnf`. What to know first:
 Either command upgrades:
 
 ```bash
-sudo syncdctl upgrade syncd-0.9.0-linux-x86_64.tar.gz
-sudo ./syncd-0.9.0-linux-x86_64/install.sh        # on a host that runs syncd
+sudo syncdctl upgrade syncd-0.9.1-linux-x86_64.tar.gz
+sudo ./syncd-0.9.1-linux-x86_64/install.sh        # on a host that runs syncd
 ```
 
 The new release's own `syncdctl` runs the upgrade:
@@ -3179,8 +3188,8 @@ strict pair that delivers passwords to 0.5.1, list the passive engine's certific
 Upgrade with the package manager:
 
 ```bash
-sudo apt install ./syncd_0.9.0_amd64.deb
-sudo dnf upgrade ./syncd-0.9.0-1.x86_64.rpm          # RHEL 8: ./syncd-0.9.0-1.el8.x86_64.rpm
+sudo apt install ./syncd_0.9.1_amd64.deb
+sudo dnf upgrade ./syncd-0.9.1-1.x86_64.rpm          # RHEL 8: ./syncd-0.9.1-1.el8.x86_64.rpm
 # From the package repositories, once they are published:
 sudo apt update && sudo apt install syncd
 sudo dnf upgrade syncd
@@ -3197,7 +3206,7 @@ itself: a failed health check fails the package's configuration step and names t
   package's script does this, whatever the installed release).
 - **Without a working `pg_dump`**, leave the database out of the backup with
   `SYNCD_SKIP_DB_BACKUP=1` in the package manager's environment:
-  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.9.0_amd64.deb`, or the same with `dnf`.
+  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.9.1_amd64.deb`, or the same with `dnf`.
   0.5.0's `syncdctl`, which takes the backup when you upgrade from 0.5.0, honours it only when
   `pg_dump` is not installed at all.
 - **To go back,** install the previous package version (`sudo apt install syncd=<version>`,
@@ -3278,7 +3287,7 @@ See [Security, backups](security.md#backups).
 
 ### Rolling back 0.9.1 to 0.9.0
 
-0.9.1 is in review; this is from its notes. Going back to 0.9.0 needs nothing:
+Going back to 0.9.0 needs nothing:
 
 - **Nothing is restored for the format's sake.** 0.9.1 changes neither the store's format nor
   the console's schema, so `syncdctl rollback --keep-data` is not refused for them, and a
@@ -3566,7 +3575,7 @@ Stores written by 0.2.1 and older record no format: they are format 1. 0.3.0 sta
 it. **0.5.0 moved it to format 2**, which keeps a link from each source record to its entity for
 every view that reads it, where format 1 kept one for all views; 0.5.0 and newer migrate a
 format-1 store at their first start, and 0.4.1 and older refuse a format-2 one. 0.5.1 to 0.9.0
-keep format 2, and so does 0.9.1 (in review), which adds settings only. New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>`,
+keep format 2, and so does 0.9.1, which adds settings only. New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>`,
 0.7.0's grants and 0.9.0's resolver answers and identity ledger, are not a format change: an
 older release passes over them. 0.9.0 also adds, without changing the format, an optional
 section at the end of a staged record (the instants its values changed, written once a view
@@ -3598,7 +3607,7 @@ That stops and disables the services; `/etc/syncd` and `/var/lib/syncd` stay.
 
 - [ ] You verified the download: `sha256sum -c SHA256SUMS --ignore-missing`, and for a signed
       release `gpg --verify SHA256SUMS.asc SHA256SUMS` against the release key's fingerprint
-      (0.5.0 to 0.8.1 are unsigned).
+      (0.5.0 to 0.9.1 are unsigned).
 - [ ] `sudo syncdctl status` shows the engine `active, control API answers` and the console
       `active, http://127.0.0.1:8080 answers`.
 - [ ] The console is served over HTTPS (its own certificate, or nginx with

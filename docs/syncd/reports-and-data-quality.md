@@ -17,12 +17,14 @@ target with `rest.find` and `rest.read`, and `rest.list`; see
 [Connectors](connectors.md#sql-tables-as-targets)); the engine's reports, lineage, history and
 quality checks are otherwise as they were. 0.8.0 and 0.8.1 (tag `v0.8.1`, commit `f102341`)
 change nothing here but the governance reports' limits (from 0.8.1 at most two campaign reports
-and two audit verifications run at once). **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`, the latest
-release) adds for the [master user record](master-user-record.md): each value's
+and two audit verifications run at once). **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`) adds
+for the [master user record](master-user-record.md): each value's
 survivorship strategy in [lineage](#lineage-export), [identifier checks](#identifier-checks) for
 data-quality checks, [duplicates within a source](#duplicates-within-a-source), the
 [source mismatch report](#the-source-mismatch-report), and why each waiting record waits, with
-person scoring, in [correlation assistance](#correlation-assistance).
+person scoring, in [correlation assistance](#correlation-assistance). 0.9.1 (tag `v0.9.1`,
+commit `7919791`, the latest release) adds `syncd correlation explain` for one record, noted
+there.
 
 - **Reconciliation reports**: what each publication holds, what the last drift check found, what
   is held or dead-lettered, and (from 0.5.0) the target's unmanaged entries, as text, CSV, JSON,
@@ -588,7 +590,7 @@ From 0.9.0 every waiting record also says **why** it waits: `no-match`, `ambiguo
 <view> [--reason R]`, `syncd status` (`waiting: N <reason> (oldest since ...)`), the Correlation
 page's filter, the metrics `syncd_unmatched_by_reason` and
 `syncd_unmatched_oldest_by_reason_seconds`, and the alert `SyncdEscalationAgeing` show them.
-From 0.9.1 (in review, not yet published) `syncd correlation explain --view <view> --source
+From 0.9.1 `syncd correlation explain --view <view> --source
 <connector/object> --anchor <anchor>` explains one record: its registry answer, its place in
 the resolvers' queue, the entity it is joined to or why it waits, and how many entities each of
 its join rules finds now (see

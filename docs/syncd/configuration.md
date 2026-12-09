@@ -305,7 +305,7 @@ directory is fixed whatever a configuration says.
   edited while it was stopped is loaded by the restart. Up to 0.9.0 that is all: nothing is
   recomputed, and an entity keeps what the old rules made of it until its records change. A
   join rule or a publication's `filter` changed that way does nothing for the entities
-  already there until `syncd full-sync` is run by hand. **From 0.9.1 (in review)** the engine
+  already there until `syncd full-sync` is run by hand. **From 0.9.1** the engine
   keeps a digest of what its configuration computes in its store (the setting
   `config_computed`), at every start and for every applied configuration, and compares at a
   start. When the file computes differently it says so (`the configuration file computes
@@ -381,7 +381,7 @@ directory is fixed whatever a configuration says.
   about, both of which left a rule that reads other entities without values (see
   [Validation rules](#validation-rules)). Since 0.5.5 a computed group's `filter` is checked
   as a publication's is, and an attribute listed only in `attributes.multi_valued` no longer
-  counts as set. From 0.9.1 (in review) six more are warned about, all for the
+  counts as set. From 0.9.1 six more are warned about, all for the
   [master user record](master-user-record.md#the-registrys-resolver): a resolver argument that
   reads an attribute an LDAP object does not list, a `refresh_after` shorter than `1h`, an
   `unknown_alert_after` shorter than `retry_unknown_after`, a `bulk.batch_size` above 2,000, a
@@ -733,8 +733,7 @@ pack](licensing.md#packs) each type belongs to.
 From 0.9.0. A `sql_server` connector lists stored procedures as resolvers; an object
 of any source connector names one in its `resolve`, and its records wait until the procedure
 has answered for their current arguments. The guide, with the procedures' contract, is
-[Master user record](master-user-record.md#the-registry). What 0.9.1 changes is in review
-(pull request #201 of the source repository, not yet tagged or published) and marked.
+[Master user record](master-user-record.md#the-registry). What 0.9.1 changes is marked.
 
 | Resolver key | Type | Default | What |
 |---|---|---|---|
@@ -745,19 +744,19 @@ has answered for their current arguments. The guide, with the procedures' contra
 | `timeout_secs` | integer | `10` | Seconds a call may take; 1 to 300. |
 | `concurrency` | integer | `4` | Calls at once, each on its own connection; 1 to 64. |
 | `retry_unknown_after` | span | `15m` | When a record the procedure did not know is asked again; at least `1m`. |
-| `unknown_alert_after` | span | `1d` | Records unknown for longer count as ageing (`SyncdResolverUnknownAgeing`). From 0.9.1 (in review) a value shorter than `retry_unknown_after` is warned about. |
-| `refresh_after` | span | unset (never) | When a known answer is asked again, so that a merge in the registry reaches syncd; at least `1m`. From 0.9.1 (in review) a value under `1h` is warned about: every known record is asked about again that often. |
+| `unknown_alert_after` | span | `1d` | Records unknown for longer count as ageing (`SyncdResolverUnknownAgeing`). From 0.9.1 a value shorter than `retry_unknown_after` is warned about. |
+| `refresh_after` | span | unset (never) | When a known answer is asked again, so that a merge in the registry reaches syncd; at least `1m`. From 0.9.1 a value under `1h` is warned about: every known record is asked about again that often. |
 | `bulk.procedure`, `bulk.param` | text | unset | A set-based procedure taking one `nvarchar(max)` parameter, a JSON array of requests, and answering `id` and the `result` column. |
-| `bulk.batch_size` | integer | `500` | Requests per bulk call; 2 to 5,000. The engine hands the resolvers at most 2,000 requests in one pass (`HAND_PER_PASS` in the source), so a bulk call seldom carries more: from 0.9.1 (in review) a value above 2,000 is warned about. |
+| `bulk.batch_size` | integer | `500` | Requests per bulk call; 2 to 5,000. The engine hands the resolvers at most 2,000 requests in one pass (`HAND_PER_PASS` in the source), so a bulk call seldom carries more: from 0.9.1 a value above 2,000 is warned about. |
 | `bulk.min_batch` | integer | `50`, or `batch_size` when smaller | The bulk procedure is used only while at least this many requests wait; 1 to `batch_size`. |
 
 | `resolve` key (on an object) | What |
 |---|---|
 | `attribute` | The record attribute the answer becomes (`source.<attribute>`). It replaces an attribute of the same name the source sends. |
 | `resolver` | `connector/name`. |
-| `args` | CEL over `source`, one per parameter, in order; `null` (or an absent attribute) passes NULL. `lookup()` reads the lookup tables of the views that read this object: a table two of them have with different entries is refused, one none of them has is a warning (and gives its default). From 0.9.1 (in review): arguments that are all `null` are refused, and so is an argument that reads an attribute a `resolve` of the object sets; an argument that reads an attribute an LDAP or Active Directory object does not list in `attributes` is warned about. |
+| `args` | CEL over `source`, one per parameter, in order; `null` (or an absent attribute) passes NULL. `lookup()` reads the lookup tables of the views that read this object: a table two of them have with different entries is refused, one none of them has is a warning (and gives its default). From 0.9.1: arguments that are all `null` are refused, and so is an argument that reads an attribute a `resolve` of the object sets; an argument that reads an attribute an LDAP or Active Directory object does not list in `attributes` is warned about. |
 
-- **Tuning starts no full sync** (from 0.9.1, in review). `timeout_secs`, `concurrency`,
+- **Tuning starts no full sync** (from 0.9.1). `timeout_secs`, `concurrency`,
   `retry_unknown_after`, `unknown_alert_after`, `refresh_after` and `bulk` say how a resolver is
   called, not what its records are asked with. In 0.9.0 changing one through the control API
   (the console's publish) counts as a change to what is computed, and starts a full sync for
@@ -765,13 +764,13 @@ has answered for their current arguments. The guide, with the procedures' contra
   the file ([Changing the configuration](#changing-the-configuration)).
 - **A new or changed `resolve`** (its arguments, a lookup table they name, a rekeyed hash key)
   has the staged records of its source looked through at the next start and in every full sync,
-  from 0.9.1 (in review), and those with no answer for their current values asked about. 0.9.0
+  from 0.9.1, and those with no answer for their current values asked about. 0.9.0
   asks only about the records the source sends. See
   [Adding a registry to sources already loaded](master-user-record.md#adding-a-registry-to-sources-already-loaded).
-- **A record whose arguments are all NULL** is not asked about from 0.9.1 (in review): the
+- **A record whose arguments are all NULL** is not asked about from 0.9.1: the
   engine answers none itself. 0.9.0 makes the call with every argument NULL, and again every
   `retry_unknown_after`.
-- **An answer** is taken without the spaces around it from 0.9.1 (in review), and an empty one
+- **An answer** is taken without the spaces around it from 0.9.1, and an empty one
   is "unknown".
 
 ```yaml
@@ -2133,7 +2132,7 @@ DN. Beyond the per-key rules above, a configuration is refused when:
   beyond a million either way, or `hmac_sha256()` a key `hash_keys` does not have. `syncd
   validate` warns about a resolver argument made with `hmac_sha256()`, which a rekey changes
   for every record;
-- from 0.9.1 (in review), which 0.9.0 accepts: every argument of a `resolve` is `null` (`every
+- from 0.9.1, which 0.9.0 accepts: every argument of a `resolve` is `null` (`every
   argument is null: at least one must read the record`), or an argument reads an attribute a
   `resolve` of the same object sets (`reads source.<name>, which a resolver's answer is given
   as: it has no value before the registry answers, and another one after`). Check a
@@ -2292,10 +2291,10 @@ The `syncd` command reads these; a flag wins over its variable.
 | `AWS_EC2_METADATA_DISABLED` | | unset | Since 0.5.0. `true` skips the instance's role: off EC2 with no other credentials, the error then comes at once instead of after a short wait. |
 | `AWS_REGION`, `AWS_DEFAULT_REGION` | | `us-east-1` | The bucket's region, when `engine.backup.region` is not set; the region of an `aws_secret` without its own. |
 | `AWS_ENDPOINT_URL_S3`, `AWS_ENDPOINT_URL` | | AWS | An S3-compatible endpoint, when `engine.backup.endpoint` is not set. |
-| `SYNCD_DRY_RUN_DIR` | `syncd dry-run first-load --scratch-dir` | the system's temporary directory (the CLI); the data directory (the engine) | From 0.9.0. Where a [first-load dry run](master-user-record.md#the-first-load-dry-run) makes its scratch store. Set in the engine's environment for a dry run the engine runs (`--engine`, the console). From 0.9.1 (in review) also where a [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) (`syncd dry-run existing --scratch-dir`) makes its copy of the store: the data directory by default, where the copy costs hard links only. |
-| `SYNCD_DRY_RUN_MAX_RECORDS` | `--max-records` | `2000000` | From 0.9.0. Records a first-load dry run reads at most (0: no limit); past it, it stops, incomplete. From 0.9.1 (in review) also the staged records above which a rehearsal refuses to start. |
-| `SYNCD_DRY_RUN_MIN_FREE_MB` | `--min-free-mb` | `1024` | From 0.9.0. MiB the scratch store's disk must keep free, checked before the run and every 50,000 records. From 0.9.1 (in review) also what a rehearsal leaves free beside the store's size, checked before and while it runs. |
-| `SYNCD_DRY_RUN_REGISTRY_CONNECTIONS` | `--registry-connections` | `0` (half the resolver's `concurrency`, at least one) | From 0.9.0. Registry connections per resolver a first-load dry run opens, beside the engine's own; from 0.9.1 (in review) a rehearsal too. |
+| `SYNCD_DRY_RUN_DIR` | `syncd dry-run first-load --scratch-dir` | the system's temporary directory (the CLI); the data directory (the engine) | From 0.9.0. Where a [first-load dry run](master-user-record.md#the-first-load-dry-run) makes its scratch store. Set in the engine's environment for a dry run the engine runs (`--engine`, the console). From 0.9.1 also where a [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) (`syncd dry-run existing --scratch-dir`) makes its copy of the store: the data directory by default, where the copy costs hard links only. |
+| `SYNCD_DRY_RUN_MAX_RECORDS` | `--max-records` | `2000000` | From 0.9.0. Records a first-load dry run reads at most (0: no limit); past it, it stops, incomplete. From 0.9.1 also the staged records above which a rehearsal refuses to start. |
+| `SYNCD_DRY_RUN_MIN_FREE_MB` | `--min-free-mb` | `1024` | From 0.9.0. MiB the scratch store's disk must keep free, checked before the run and every 50,000 records. From 0.9.1 also what a rehearsal leaves free beside the store's size, checked before and while it runs. |
+| `SYNCD_DRY_RUN_REGISTRY_CONNECTIONS` | `--registry-connections` | `0` (half the resolver's `concurrency`, at least one) | From 0.9.0. Registry connections per resolver a first-load dry run opens, beside the engine's own; from 0.9.1 a rehearsal too. |
 | `RUST_LOG` | | `info` | Log level filter (`debug`, `syncd=debug`). From 0.9.0 the SQL Server driver's own log, which can quote the values a resolver asks about, is off unless `RUST_LOG` names `tiberius`. |
 
 Any other variable in `engine.env` is there for `{ env: NAME }` references.
@@ -2865,9 +2864,9 @@ The images (`ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console`) and the H
 (`oci://ghcr.io/winllc/charts/syncd`) run the same two programs with the settings on this
 page. This section is a reference for what differs; [Install](install.md) has the
 procedure. They are pushed to GHCR, signed, when a `v*` tag is built in the repository's
-`release` environment. The latest published images and chart are 0.9.0's
-(`ghcr.io/winllc/syncd:0.9.0`, `ghcr.io/winllc/syncd-console:0.9.0` and their `-fips`
-variants, for amd64 and arm64, and chart 0.9.0), signed with cosign, the images with SBOM
+`release` environment. The latest published images and chart are 0.9.1's
+(`ghcr.io/winllc/syncd:0.9.1`, `ghcr.io/winllc/syncd-console:0.9.1` and their `-fips`
+variants, for amd64 and arm64, and chart 0.9.1), signed with cosign, the images with SBOM
 attestations. Not every release published both: the 0.7.0 chart was not published (an
 artifact upload in the push-and-sign job failed on GitHub Actions' storage quota, just before
 the chart step), and neither were the 0.6.1 images and chart (that tag's `Container` run
@@ -2965,9 +2964,9 @@ system. Their base images are pinned by digest.
 
 ### Helm chart values
 
-The chart's `values.yaml`, by key. The chart's version is the release's; `0.9.0` is the latest
+The chart's `values.yaml`, by key. The chart's version is the release's; `0.9.1` is the latest
 published. 0.5.5 adds `engine.startupProbe` and `engine.minReadySeconds`, and points the
-console's probes at `/livez`; 0.6.0 to 0.9.0 add no values and change no templates, and
+console's probes at `/livez`; 0.6.0 to 0.9.1 add no values and change no templates, and
 neither did 0.5.2 or 0.5.4.
 
 | Key | Default | What |

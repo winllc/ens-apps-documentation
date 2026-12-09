@@ -13,7 +13,8 @@ configurations. The YAML keys are listed in
 [Connectors](connectors.md).
 
 It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
-`4a9a6ab`, the latest release); 0.7.1, 0.8.0 and 0.8.1 change nothing in the rule language. **0.9.0 adds
+`4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing in the rule language, nor does 0.9.1 (tag
+`v0.9.1`, commit `7919791`, the latest release). **0.9.0 adds
 five functions** in a new catalog category, `identifier`: `digits()`, `luhn()`, `mod11()`,
 `valid_national_id()` and `hmac_sha256()` (see [Identifiers](#identifiers)), for the
 [master user record](master-user-record.md); and a view's `require` checks and `resolve`

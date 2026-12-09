@@ -1,6 +1,6 @@
 # Migrating from IdentityIQ
 
-This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.8.1 and 0.9.0 (the latest
+This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.8.1, 0.9.0 and 0.9.1 (the latest
 release) change nothing in the import, except that 0.8.1 answers `503` "busy" to a
 request that cannot get what it needs in time. The import is new in 0.7.0,
 with the rest of [Governance](governance.md). The review before 0.7.0 changed nothing in the

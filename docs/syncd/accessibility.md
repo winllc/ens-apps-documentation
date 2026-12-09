@@ -16,10 +16,10 @@ noted below. 0.5.2, 0.5.4 and 0.6.1 change nothing for accessibility. 0.7.0 adds
 both themes; 0.8.0 reworks them, with labels, focus and status words in common (see
 [What 0.8.0 changes](#what-080-changes)). **The screen-reader pass of the reviewer's and the
 requester's pages, which the plan asks for, has not been done**. 0.8.1 (tag `v0.8.1`, commit
-`f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release) are in
-[What 0.8.1 and 0.9.0 change](#what-081-and-090-change). 0.9.1, which is in review (pull request
-#201 of the source repository, head commit `02022b2`; not yet tagged or published), changes no
-console page: the console compiles against the new engine API and shows nothing new.
+`f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`) are in
+[What 0.8.1 and 0.9.0 change](#what-081-and-090-change). 0.9.1 (tag `v0.9.1`, commit `7919791`,
+the latest release) changes no console page: the console compiles against the new engine API
+and shows nothing new.
 
 ## How it is checked
 

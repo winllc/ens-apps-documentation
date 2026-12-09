@@ -10,8 +10,9 @@ Installing, upgrading and backing up are in the [Install guide](install.md) and 
 [Operator guide](operator-guide.md); the screens designers and operators use every day are in the
 [User guide](user-guide.md).
 
-This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`,
-commit `4a9a6ab`, the latest release); what each changes for administrators is at the end of this
+This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`,
+commit `4a9a6ab`) and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release); what each
+changes for administrators is at the end of this
 introduction. The biggest change for
 administrators since 0.4.1: roles are held as **assignments** that can be limited to an environment or an engine,
 and role maps add up (see [Roles](#roles)); sign-in gains a policy of its own
@@ -106,8 +107,7 @@ released on its own) and reworks the governance pages. For administrators:
   is `data.exported` ([What is recorded](#what-is-recorded)).
 - The console's database goes from schema 60 to 62. Roles and token scopes do not change.
 
-0.9.1, which is in review (pull request #201 of the source repository, head commit `02022b2`;
-not yet tagged or published), changes nothing in the console: no page, route, role, audit
+0.9.1 changes nothing in the console: no page, route, role, audit
 event or setting, and its database stays at schema 62. What it adds for the master user record
 (`syncd resolver ask`, `syncd correlation explain`, the rehearsal `syncd dry-run existing`,
 the status lines per source) is the engine's and the command line's; see

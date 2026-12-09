@@ -400,7 +400,7 @@ install), with LZ4 compression and a shared block cache of `engine.cache_mb`.
 | `entities/<view>` | entity id | Merged entity |
 | `links/<view>` | source id and anchor | The entity of the view the source record belongs to. From 0.5.0 (format 2), one per view |
 | `links` | source id and anchor | The format-1 layout, one link for every view; empty from format 2 on |
-| `resolver_answers`, `resolver_waiting` | source id and anchor | From 0.9.0: each record's [registry answers](master-user-record.md#the-registry), by the hash of the arguments they were given for, and the queue of records waiting for one, ordered by when each is due. 0.9.1 (in review) adds no column family, only three settings in `meta`: `resolve_spec/<source>` (the `resolve` a source's staged records were last looked through with), `last_full_read_mode/<source>` and `config_computed` (a digest of what the configuration computes, with the syncd version) |
+| `resolver_answers`, `resolver_waiting` | source id and anchor | From 0.9.0: each record's [registry answers](master-user-record.md#the-registry), by the hash of the arguments they were given for, and the queue of records waiting for one, ordered by when each is due. 0.9.1 adds no column family, only three settings in `meta`: `resolve_spec/<source>` (the `resolve` a source's staged records were last looked through with), `last_full_read_mode/<source>` and `config_computed` (a digest of what the configuration computes, with the syncd version) |
 | `unjoined_reasons/<view>` | source id and anchor | From 0.9.0: why each waiting record waits, and since when |
 | `identity/<view>`, `identity_feed` | identity key; event number | From 0.9.0: the [identity ledger](master-user-record.md#the-identity-ledger) (per key its state, spans, aliases, fingerprint hash and events) and its event feed. The ledger's descriptor and the hash keys' identifiers are settings in `meta`, and so is `feature/record-stamps`, written with the first staged record that carries the change instants of `most_recent` (a section 0.8.1 cannot read; `syncd store-format --features`) |
 | `exported/<publication>` | entity id | Last exported entry, with the entry's target id (`syncd-target-id`) when known, and the leaver clocks (`syncd-left-at`, `syncd-stripped`, `syncd-disabled`) |
@@ -527,9 +527,8 @@ inventory reads; from 0.9.0 also the correlation listings, the mismatch report a
 outside a full sync's recompute, correlation decisions and identity confirmations and erasures.
 From 0.8.1 a configuration that computes nothing differently (comments, the engine's intervals, the `api` or
 `passwords` sections, a connector's deletion threshold, source connections, target connections' secrets;
-from 0.9.1, in review, also a resolver's tuning)
-reloads without a full sync, and a full sync already pending resumes where it was. From 0.9.1 (in
-review) the same comparison is made at a start, for a configuration file edited while the engine
+from 0.9.1, also a resolver's tuning)
+reloads without a full sync, and a full sync already pending resumes where it was. From 0.9.1 the same comparison is made at a start, for a configuration file edited while the engine
 was stopped: a single engine then runs the full sync before it starts its sources (see
 [Changing the configuration](configuration.md#changing-the-configuration)); and a full sync, a
 reconciliation and a check for unmanaged entries give the registry's resolvers a turn between

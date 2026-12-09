@@ -14,8 +14,9 @@ monitoring, recovery, security and the limits as of 0.7.0. The connector itself 
 file format detail and setting) is in [DSML files (air gap)](connectors.md#dsml-files-air-gap),
 and every key with its default in [Configuration](configuration.md#connectors-connectors).
 It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
-`4a9a6ab`, the latest release), whose DSML connector is 0.6.0's unchanged: 0.7.0 only refuses governance's grants on a
-`dsml` target, and 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing here (see
+`4a9a6ab`), whose DSML connector is 0.6.0's unchanged: 0.7.0 only refuses governance's grants on a
+`dsml` target, and 0.7.1, 0.8.0, 0.8.1, 0.9.0 and 0.9.1 (tag `v0.9.1`, commit `7919791`, the
+latest release) change nothing here (see
 [Governance across the gap](#governance-across-the-gap)). The source repository's own guide is `docs/connectors/dsml.md`, with
 `examples/airgap-export.yaml` and `examples/airgap-import.yaml`.
 

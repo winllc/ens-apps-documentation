@@ -1,8 +1,9 @@
 # Governance
 
 This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`), with what 0.8.1 (tag `v0.8.1`,
-commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release) change noted
-below. The governance layer is
+commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`) change noted
+below; 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release) changes nothing on it.
+The governance layer is
 new in 0.7.0; 0.7.1 wired its setup to what the engine runs. Its writes need the
 **Governance** pack (`governance`); during the evaluation every pack is enabled, this one too
 (see [Licensing](licensing.md#the-governance-pack)). What has not been run against real
