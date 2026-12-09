@@ -13,7 +13,8 @@ ways to install it:
 !!! note "syncd"
     syncd's pipeline differs from the others'. On a version tag it uploads the release to the same
     bucket, under `syncd/<version>/`, so syncd appears on the **Downloads** page like the other products
-    (from 0.5.0; the latest is 0.9.0): offline bundles (`.tar.gz`, x86_64 and aarch64, each also as
+    (from 0.5.0; the latest is 0.9.0, and 0.9.1 is in review: pull request #201 of the source
+    repository, not yet tagged or published): offline bundles (`.tar.gz`, x86_64 and aarch64, each also as
     a FIPS build), `.deb` and `.rpm` packages for a Linux host with systemd, the `syncd-capture` package
     for directory servers, CycloneDX SBOMs (`.cdx.json`), and `SHA256SUMS`. With the release key set it
     also signs `SHA256SUMS` (`SHA256SUMS.asc`) and the `.rpm` files and publishes apt and dnf

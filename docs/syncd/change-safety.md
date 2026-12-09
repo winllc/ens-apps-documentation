@@ -7,7 +7,13 @@ disabled at once and deleted ninety days later, a group that expires. All of thi
 0.4.0. This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`,
 commit `4a9a6ab`, the latest release); 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
 record](master-user-record.md) uses its thresholds: an `add_threshold` holds a first load's adds,
-and a `modification_threshold` the values a hash key's change rewrites). 0.5.0 added group
+and a `modification_threshold` the values a hash key's change rewrites). 0.9.1, which is in
+review (pull request #201 of the source repository, head commit `240c025`; not yet tagged or
+published), changes three things for a publication whose view asks a registry: the thresholds
+judge a load's answers together, an approval covers the answers still on their way
+([Approving](#approving), [Modification and add thresholds](#modification-and-add-thresholds)),
+and the removal of an entry waits while the registry is asked about its entity
+([Staged leaver policy](#staged-leaver-policy)). 0.5.0 added group
 reviews that reach a person, `placeholder_member`, leavers stripped of groups syncd does not
 manage, unique `sAMAccountName`s, and held changes kept in the store; 0.5.1 checks deletion
 thresholds as strictly as the others, follows `effective()` dates in group filters and join
@@ -107,6 +113,16 @@ window, thresholds and canary notwithstanding. The publication is then reconcile
 held by its deletion threshold go through once too. The approval is used up by that release:
 the thresholds stay in force for later changes.
 
+**An approval while a registry's answers come in** (from 0.9.1, in review). With the
+[master user record](master-user-record.md), a registry's answers arrive after the sources are
+quiet, a commit each. In 0.9.0 an approval releases what is held, and what the next answers
+bring a moment later is held again. From 0.9.1 an approval of a publication given while the
+registry is asked about records also lets through what those answers bring, for ten minutes at
+most from the approval; what comes after is judged anew. With no record being asked about and
+the sources quiescent, it releases what is held, as before. A load whose answers take longer
+than ten minutes is judged in windows of ten minutes: an approval covers the rest of its
+window, and what arrives after is held again.
+
 In the console, an operator or administrator uses **Approve and apply** on the Held changes card.
 It is the same approval (`POST /api/v1/engines/{id}/approvals` with the scope
 `publication <name>`), and API tokens need `runs:run`. From 0.5.0 an operator's role may be
@@ -203,6 +219,22 @@ configuration with `syncd validate` and the new binary before the upgrade.
 - A **stream of changes** is judged batch by batch, counting what is held already and what went
   through since the sources were last quiet. So a mass change that arrives in small pieces is
   caught too.
+- **A registry's answers count with their load** (from 0.9.1, in review). A registry's answers
+  ([master user record](master-user-record.md)) arrive after the sources went quiet. In 0.9.0
+  every commit of answers is a change of its own, judged alone. From 0.9.1 the count is kept
+  open while records with no answer for their current values are being asked about (a request
+  for one is out, staged records are still looked through, or one is due and requests were
+  handed out in the last ten seconds): the adds, modifications and deletes the answers bring
+  count as one change, ten minutes at most from when the sources went quiet or from an
+  approval. A load whose every commit of answers stayed under a threshold in 0.9.0 may now
+  cross it, and wait for `syncd approve`. A registry that is down keeps nothing open: a call
+  that failed and waits for its retry, a resolver that takes no request, a person the registry
+  does not know, and a known answer asked for again (`refresh_after`) do not count.
+- **Entities that merge are deletes** (from 0.9.1, in review). When two entities of one person
+  become one as the registry's answers arrive, the one left empty is deleted: many at once
+  cross `deletion_threshold` and wait for approval. The
+  [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) counts them
+  beside each threshold beforehand.
 - Deletes still go through `deletion_threshold`. Its holds now also show among the held changes
   as `deletions` when a reconciliation finds them.
 - **Leavers count as deletes** (since 0.5.5). A leaver's entry disabled or moved aside
@@ -423,6 +455,19 @@ publications:
   for the window unless listed in `immediate`.
 - **A rehire** (the entity comes back into scope) moves the entry back, updates and enables it,
   puts it back in its groups and clears the clocks. Leaving again starts new clocks.
+- **A removal waits while the registry is asked** (from 0.9.1, in review; for a view whose
+  records get an identifier from a [registry](master-user-record.md#adding-a-registry-to-sources-already-loaded)).
+  An entity that leaves the publication's `filter` keeps its entry, and no clock starts, while
+  the registry is asked about one of its records: one with no answer for its current values
+  (also while the registry is down), or one of a source whose staged records are still looked
+  through. The log says how many a pass left (`removals held back: their entities wait for the
+  registry`); they are not among the held changes, and `syncd status` does not show them. When
+  the answer comes the entity is planned again, and deprovisioned then if it is still out of
+  the filter. So **a leaver the filter takes out keeps the entry for as long as one of their
+  records waits for the registry**. A deleted entity (its records gone), an emergency
+  termination and an entry already leaving by a staged policy are not held: they go on by
+  their clocks. In 0.9.0 the removal is planned at once, which deprovisions entries whose
+  entities only lack an identifier the registry has not given yet.
 - **An entry recreated under a new entity** (new in 0.5.0): an entity added at the DN of a leaver's
   disabled entry takes the entry over and enables it, and the log says `a leaver's disabled entry
   is taken over by the entity added at its DN, and enabled`. 0.4.1 converged onto the entry and
@@ -684,6 +729,11 @@ starts another ninety days.
 
 - **Held changes** are kept in the store from 0.5.0 but still counted in memory per
   publication, and passes over a publication with very many of them are slower.
+- **A registry's answers** (0.9.1, in review): a load whose answers take longer than ten
+  minutes is judged in windows of ten minutes, and an approval covers the rest of its window
+  only; removals held back while the registry is asked are in the log, not in `syncd status`
+  or `syncd held`; and only the removal waits, not a DN, an attribute or a computed group's
+  filter that reads the identifier.
 - **Long operations:** source changes still wait during the end-of-pass checks of thresholds and
   canaries, the release of held changes, `syncd approve`'s reconciliation, a full read's deletes,
   the first export after an initial load, drift checks, dead-letter retries and write-back.

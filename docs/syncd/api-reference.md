@@ -2,6 +2,12 @@
 
 syncd has these programmable interfaces. This page describes syncd 0.8.1 (tag `v0.8.1`, commit
 `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release).
+**0.9.1**, which is in review (pull request #201 of the source repository, head commit
+`240c025`; not yet tagged or published), adds nothing to the console's API (333 operations, as
+0.9.0: the console compiles against the new engine API and exposes none of it) and, on the
+engine's control API, three RPCs (`ResolverAsk`, `ExplainRecord`, `ExistingDryRun`), status
+fields and seven metrics, marked "from 0.9.1 (in review)" under
+[Engine control API](#engine-control-api-grpc) and [Prometheus metrics](#prometheus-metrics).
 **0.9.0** adds 23 operations to the console's API (310 to 333), all for the
 [master user record](master-user-record.md): correlation proposals and their approval, CSVs of
 decisions, splits, new identities, confirmations of reused identity keys, escalation routes and tickets, identities by key, the source
@@ -394,6 +400,12 @@ allowed under (`details.assignment`).
 | GET | `/api/v1/engines/{id}/correlation/csv/{upload}/report` | any | `engines:read` | From 0.9.0. The checked rows and their outcome, as CSV, with the formula guard |
 | GET | `/api/v1/engines/{id}/correlation/escalations` | any | `engines:read` | From 0.9.0. The tickets of the engine's waiting records, newest first (at most 500): state, attempts, last error |
 
+0.9.1 (in review) adds no route here. The engine's new commands for the registry and for one
+record (`syncd resolver ask`, `syncd correlation explain`, the rehearsal `syncd dry-run
+existing`) are **not exposed by the console**: they are the command line's (the control API's
+`ResolverAsk`, `ExplainRecord` and `ExistingDryRun`), and the engine page's Resolvers card
+shows the totals and each resolver, not the lines per source.
+
 From 0.9.0 the unjoined records and the suggestions carry each record's reason
 (`registry`, `no-match`, `ambiguous`, `conflict`, `reused`, `duplicate`, `require:<name>`), are
 filtered by it, and give when the record began to wait. The four-eyes decisions, the CSV of
@@ -764,8 +776,8 @@ compatible mode; see [Security](security.md#access-tiers).
 
 | Tier | Calls |
 |---|---|
-| `read` | `GetStatus`, `WatchStatus`, `ListDeadLetters`, `ListQuarantined`, `ListQuality`, `ListHeld`, `GetConfig`, `SimulateConfig`, `SearchEntities`, `GetEntity`, `GetEntityHistory`, `GetLineage`, `ListUnjoined`, `SuggestJoins`, `ReconciliationReport`, `GetPasswordKey`, `ListPasswordAgents`, `ListQueuedPasswords`; from 0.7.0 `ListGrantStates`, `GetPasswordPolicy`; from 0.9.0 `ListDuplicates`, `GetIdentity`, `GetIdentityHistory`, `GetIdentityAt`, `ListIdentityEvents`, `ListMismatches` |
-| `operate` | `StartRun`, `ApproveDeletions`, `CheckDrift`, `CheckUnmanaged`, `AdoptEntry`, `RetryDeadLetters`, `DiscardDeadLetter`, `JoinRecord`, `UnjoinRecord`, `AcceptJoins`, `ReviewGroup`, `PruneHistory`, `ChangeOwnPassword`, `RevokePasswordAgent`, `Backup`, `PullSnapshot`, `SnapshotManifest`, `PullSnapshotFiles`, `FollowPasswordQueue`, `TestConnector`, `DiscoverSchema`, `PreviewConfig`; from 0.7.0 `ListInventory`; from 0.9.0 `ProjectRecord`, `ConfirmIdentityKey`, `EraseIdentity`, `ResolverDrift` (it calls the registry) and `FirstLoadDryRun` (`configure` too for a candidate configuration); and `reveal` on any call that takes it |
+| `read` | `GetStatus`, `WatchStatus`, `ListDeadLetters`, `ListQuarantined`, `ListQuality`, `ListHeld`, `GetConfig`, `SimulateConfig`, `SearchEntities`, `GetEntity`, `GetEntityHistory`, `GetLineage`, `ListUnjoined`, `SuggestJoins`, `ReconciliationReport`, `GetPasswordKey`, `ListPasswordAgents`, `ListQueuedPasswords`; from 0.7.0 `ListGrantStates`, `GetPasswordPolicy`; from 0.9.0 `ListDuplicates`, `GetIdentity`, `GetIdentityHistory`, `GetIdentityAt`, `ListIdentityEvents`, `ListMismatches`; from 0.9.1 (in review) `ExplainRecord` (`operate` to reveal values) |
+| `operate` | `StartRun`, `ApproveDeletions`, `CheckDrift`, `CheckUnmanaged`, `AdoptEntry`, `RetryDeadLetters`, `DiscardDeadLetter`, `JoinRecord`, `UnjoinRecord`, `AcceptJoins`, `ReviewGroup`, `PruneHistory`, `ChangeOwnPassword`, `RevokePasswordAgent`, `Backup`, `PullSnapshot`, `SnapshotManifest`, `PullSnapshotFiles`, `FollowPasswordQueue`, `TestConnector`, `DiscoverSchema`, `PreviewConfig`; from 0.7.0 `ListInventory`; from 0.9.0 `ProjectRecord`, `ConfirmIdentityKey`, `EraseIdentity`, `ResolverDrift` (it calls the registry) and `FirstLoadDryRun` (`configure` too for a candidate configuration); from 0.9.1 (in review) `ResolverAsk` and `ExistingDryRun` (`configure` too for a candidate configuration: `PERMISSION_DENIED`, "a rehearsal of another configuration than the running one needs the configure tier", below it); and `reveal` on any call that takes it |
 | `operate`, and in strict mode `api.access.passwords` (or the control socket) | `SubmitPasswords`, `AddPasswordAgent`, `BindPasswordAgent`, `RotatePasswordKey`, `RotatePasswordAgentCa`, `ForwardPasswordIngest`; from 0.5.1, on an engine that holds password key material, also `Backup`, `PullSnapshot`, `PullSnapshotFiles` and `FollowPasswordQueue` (`KEY_RPCS`), which hand the keys out; from 0.7.0 `ResetPassword` and `UnlockAccount` |
 | `configure` | `ApplyConfig`, `SetLicense`; from 0.7.0 `ApplyGrants` (only the console grants access) |
 
@@ -834,9 +846,20 @@ On top of the tier, each listener keeps its own limits:
 | `ConfirmIdentityKey` | From 0.9.0: let the records waiting as `reused` with a key go on (`reason`, `approval`) |
 | `EraseIdentity` | From 0.9.0: erase a retired or merged identity now; refused for an active one |
 | `ResolverDrift` | From 0.9.0: ask the registry again about the stored answers and report the differences; changes nothing. One at a time |
+| `ResolverAsk` | From 0.9.1 (in review): have the registry asked again about the records of one source object with a `resolve` (`source` as `connector/object`; `unknown`, `all`). The source's staged records are looked through and those with no answer for their current values are asked about; `unknown` also asks now about the records the registry did not know, `all` about every record. Answers at once with what was queued (a `RunResult`); refused for a source not in the configuration or without `resolve`. Answered between the pages of a full sync or a reconciliation |
+| `ExplainRecord` | From 0.9.1 (in review): explain one source record, read-only (`view`, `source`, `anchor` or `anchor_key`, `reveal`): whether it is staged, each `resolve`'s arguments (which are NULL), whether it has an answer for its current values, its age and whether the registry knew the record, where it is in the resolvers' queue, and in the view the entity it is joined to or why it waits, with how many entities each join rule finds. Argument values and the answer's value only with `reveal` |
 | `ListMismatches` | From 0.9.0: a page of a view's source mismatch report, off the run loop, at most two pages at once and 5,000 entities a page |
 | `ListDuplicates` | From 0.9.0: records of one source sharing a join key, by group (`after`; `next` and each group's `total`) |
 | `FirstLoadDryRun` | From 0.9.0: the first-load dry run of the running or a candidate configuration, read-only, one at a time with the simulations |
+| `ExistingDryRun` | From 0.9.1 (in review): the [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) of the running or a candidate configuration (`yaml`) against the records already loaded, on a checkpoint of the engine's store, off its run loop (`sample_limit`, `no_registry`, `max_seconds`). The report gives, per source, the records staged, to ask about, known, unknown, in error, with nothing to ask with and not asked; per resolver the calls and their times; per view the entities before and after, merged, and what newly waits; per publication the adds, modifications, renames, removals, removals held back and each threshold; and `complete` with why not. Nothing is written to the store, a source, the registry or a target. One at a time with the first-load dry runs and the simulations |
+
+From 0.9.1 (in review) the status gains, by additions only: `ResolversStatus.sources`, one
+`ResolverSourceStatus` per source object with a `resolve` (`source`, `staged`, `known` with
+`known_valid`, `unknown`, `waiting`, `nothing_to_ask`, `looking` with `looked`, and
+`asking_again`); `ResolverStatus.slow_calls` (single calls that timed out while others were
+answered, no longer counted in its record errors); and `SourceStatus.next_read_micros` (when a
+scheduled scrape reads next). `ResolversStatus` is there from the engine's start, not only
+after its first event.
 
 From 0.9.0 the existing calls also change by additions only: `ListUnjoined` and
 `SuggestJoins` give each record's reason and filter by it (`ListUnjoined` also gives
@@ -857,7 +880,8 @@ writes back a target's changes after an outage or delivers queued passwords, whi
 commands behind them; the message names the activity; from 0.8.1 a full sync or a
 reconciliation answers `ApplyConfig`, `ApplyGrants` and `ListInventory` between its pages, and
 from 0.9.0 also the correlation listings, `ListMismatches`, and, outside a full sync's recompute,
-the correlation decisions, `ConfirmIdentityKey` and `EraseIdentity`), has too many commands
+the correlation decisions, `ConfirmIdentityKey` and `EraseIdentity`; from 0.9.1, in review, also
+`ResolverAsk` and `ExplainRecord`), has too many commands
 waiting, is stopping, or is the passive engine of a pair,
 `FAILED_PRECONDITION` for password calls when no publication delivers passwords, `INVALID_ARGUMENT`,
 `NOT_FOUND`, and `INTERNAL` for a command that failed.
@@ -868,7 +892,8 @@ The `syncd` command line wraps these calls (`syncd status`, `dlq`, `held`, `reco
 from 0.7.0 `grants` (and `grants --apply FILE`, which needs the configure tier), `inventory`,
 and `password reset`, `unlock` and `policy`; from 0.9.0 `correlation waiting`, `new-identity`,
 `unjoin` and `duplicates`, `identity show|history|at|confirm|erase`, `resolver drift`,
-`mismatches` and `dry-run first-load --engine`).
+`mismatches` and `dry-run first-load --engine`; from 0.9.1, in review, `resolver ask`,
+`correlation explain` and `dry-run existing --engine`).
 From 0.5.0 `syncd apply-config` is refused on an engine in strict mode (`ApplyConfig needs the
 configure tier`), and on one that requires signed configurations. `syncd quarantine`
 reads the store directly (read-only), not through the API. On the engine's host the command line
@@ -1033,6 +1058,18 @@ Added in 0.9.0, for the [master user record](master-user-record.md#metrics-and-a
 | `syncd_identity_keys`, `syncd_identity_held`, `syncd_identity_fingerprint_unknown`, `syncd_identity_other_key` (`{view}`) | gauge | The identity ledger's keys; entities held for an operator; retired identities whose fingerprint is not compared; records kept from an earlier `identity.key` |
 | `syncd_source_duplicates`, `syncd_source_duplicate_groups` (`{view,source,action}`) | gauge | Records of one source sharing a join key with another, and their groups |
 
+Added in 0.9.1 (in review):
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `syncd_resolver_source_staged{source}` | gauge | Records staged of a source object with a `resolve`, as of the last commit |
+| `syncd_resolver_source_known{source}` | gauge | Its records with an answer of a value for their current values; absent while the source's staged records are looked through |
+| `syncd_resolver_source_unknown{source}`, `syncd_resolver_source_waiting{source}` | gauge | Its records the registry answered none for; its records with no answer for their current values |
+| `syncd_resolver_source_nothing_to_ask{source}` | gauge | Its records with nothing to ask the registry with (every argument is NULL): not asked about |
+| `syncd_resolver_source_looking{source}` | gauge | 1 while the source's staged records are looked through for ones to ask about, or a look is due |
+| `syncd_resolver_slow_calls_total{resolver}` | counter | Single calls that timed out while other calls of the resolver were answered (0.9.0 counts them in `syncd_resolver_request_errors_total`) |
+
+0.9.1 (in review) adds one alert rule, `SyncdRegistryHeldNotAsked`.
 0.9.0 adds eight alert rules: `SyncdResolverFailing`, `SyncdResolverNoRecentSuccess`,
 `SyncdResolverWaitingAgeing`, `SyncdResolverUnknownAgeing`, `SyncdUnmatchedConflict`,
 `SyncdEscalationAgeing`, `SyncdIdentityKeyReused` and `SyncdSourceDuplicates`. 0.8.1 adds no

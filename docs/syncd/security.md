@@ -1405,7 +1405,10 @@ the sign-in limit see client addresses.
       HIGH or CRITICAL finding fails the build. Accepted risks are listed in `.trivyignore`, each with its reason, who accepted
       it and until when. At 0.5.4, and still at 0.7.0, it holds one: CVE-2026-84782 (OpenSSL's
       DTLS, in the distroless base's `libssl3`, which syncd does not link), accepted until
-      2026-12-08; the fix is not in the distroless image yet.
+      2026-12-08; the fix is not in the distroless image yet. The 0.9.1 pull request adds a
+      second: CVE-2026-136270 (glibc passes `OUTPUT_CHARSET` on to setuid programs, in the
+      base's `libc6`; the images hold no setuid program, have no shell and run as uid 65532),
+      published on 2026-12-08 and accepted until 2027-01-08.
     - **Pinned:** the base images are referenced by digest, and Dependabot proposes updates.
 
     CI also checks that the images run as uid 65532 and that only the FIPS images accept

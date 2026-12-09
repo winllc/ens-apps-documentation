@@ -119,6 +119,19 @@ the `.rpm` files and publishes the apt and dnf repositories.
     repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.0. The examples on this
     page name 0.9.0's files.
 
+!!! note "0.9.1, in review"
+    **0.9.1** is in review: pull request #201 of the source repository
+    (`winllc/ldap-sync-merge-view`), branch `claude/modest-mayer-onyb29`, head commit `240c025`;
+    not yet tagged or published. The latest published release remains 0.9.0 (tag `v0.9.0`,
+    commit `4a9a6ab`): install it, and use its files in the examples on this page. 0.9.1 fixes
+    faults of the [master user record](master-user-record.md) and adds the commands an operator
+    lacked while they happened; the store's format (2), the console's database schema (62) and
+    the configuration are unchanged (see
+    [Upgrading from 0.9.0 to 0.9.1](#upgrading-from-090-to-091)). Its notes are
+    `docs/releases/0.9.1.md` on that branch. That section was written from the notes and the
+    binary built at `240c025`, before any release run: what the run publishes, and whether it
+    is signed, is not known yet.
+
 !!! warning "0.5.0 to 0.9.0: unsigned, and no package repositories yet"
     0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1 and 0.9.0 are tagged
     (14, 15, 18, 19, 20, 20 and 26 November, and 1, 3, 6 and 8 December 2026), and their files
@@ -284,8 +297,10 @@ for `v0.7.1` pushed and signed the 0.7.1 images, their FIPS variants and the cha
 binaries that the run for the same commit on `main` had built and tested, and so did its run for
 `v0.8.0` (0.8.0's images and chart). Its run for `v0.8.1` built the binaries itself, then pushed
 and signed the 0.8.1 images, their FIPS variants and the chart, and attached the images' SPDX
-SBOMs to the GitHub release: the newest images and chart are 0.8.1's. 0.9.0's run has not
-happened yet (see the note on 0.9.0 in [Getting the release](#getting-the-release)).
+SBOMs to the GitHub release. Its run for `v0.9.0` pushed and signed the 0.9.0 images, their FIPS
+variants and the chart, and attached the images' SPDX SBOMs too: the newest images and chart
+are 0.9.0's (see the note on 0.9.0 in [Getting the release](#getting-the-release)). 0.9.1 is
+in review: no run has built or published it.
 
 | What | Where |
 |---|---|
@@ -1878,7 +1893,9 @@ On upgrade, the engine migrates its store if the new release changed its format 
 again. The engine pod has 10 minutes to open its store and listen (its startup probe) before
 Kubernetes restarts it (from 0.5.5 `engine.startupProbe` sets this: raise `failureThreshold` for
 a large store and a release whose notes say it migrates the store; `engine.minReadySeconds` makes
-a new engine pod stay ready that long before it counts as available). `helm rollback` and its limits are in [Rollback](#rollback). What changes
+a new engine pod stay ready that long before it counts as available). `helm rollback` and its limits are in [Rollback](#rollback). What will change
+from chart 0.9.0 to chart 0.9.1 (in review, not yet published) is in
+[Upgrading from 0.9.0 to 0.9.1](#upgrading-from-090-to-091); what changes
 from chart 0.8.1 to chart 0.9.0 is in
 [Upgrading from 0.8.1 to 0.9.0](#upgrading-from-081-to-090), from chart 0.8.0 to chart 0.8.1 in
 [Upgrading from 0.8.0 to 0.8.1](#upgrading-from-080-to-081), from chart 0.7.1 to chart 0.8.0 in
@@ -2006,6 +2023,171 @@ Run it with a restart policy (systemd `Restart=always`, or a container with
 On Kubernetes, upgrade with `helm upgrade` (see [Upgrade with Helm](#helm-upgrade)). On a host,
 upgrade as in [Bundle installs](#bundle-installs) or [Package installs](#package-installs). Read
 what changes first.
+
+### Upgrading from 0.9.0 to 0.9.1
+
+!!! note "0.9.1 is in review"
+    0.9.1 is not yet tagged or published (pull request #201 of the source repository, branch
+    `claude/modest-mayer-onyb29`, head commit `240c025`): there is nothing to download yet,
+    and 0.9.0 remains the latest release. This section is written from its notes
+    (`docs/releases/0.9.1.md`, "Upgrading from 0.9.0"), its guide and runbook, and the binary
+    built at that commit, so that the upgrade can be planned.
+
+Once it is published, upgrade as usual: replace the binaries and restart (`syncdctl upgrade`,
+`apt` or `dnf` with the downloaded files, or `helm upgrade` with chart 0.9.1). 0.9.1 fixes
+faults of the [master user record](master-user-record.md); an installation that uses no
+`resolve` and no identity ledger sees only the changes to a restart with an edited file, to
+`syncd validate` and to `syncd status` below.
+
+- **Formats are unchanged.** The store's format stays 2 and holds no new feature, the
+  console's database schema stays 62 (no migration), and the configuration's `version` stays
+  `1` with no new setting. The console compiles against the new engine API and shows nothing
+  new. The engine keeps three new settings in its store, which 0.9.0 ignores:
+  `resolve_spec/<source>` (the `resolve` a source's staged records were last looked through
+  with), `last_full_read_mode/<source>` and `config_computed`.
+- **The first start looks through the staged records of every source with a `resolve`.** The
+  store has no record yet of a look made with the current `resolve`, so each such source is
+  looked through once, about 500 records a turn of the loop between its other work, and the
+  registry is asked about the records that have no answer for their current values. On an
+  engine where everything was asked already it makes no call. Where records were never asked
+  about (a `resolve` added to sources loaded from a stream or by delta reads, which 0.9.0
+  never asks about), expect **one call per such record**: check the registry can take it, as
+  for a first load (see [Sizing the registry](master-user-record.md#sizing-the-registry)).
+- **Rehearse that start before production**, with
+  [`syncd dry-run existing`](master-user-record.md#the-rehearsal-for-sources-already-loaded),
+  new in 0.9.1. It goes through the start on a copy of the store and changes nothing: the
+  records the registry will be asked about, its answers, the entities that merge, and what
+  each publication will then add, modify and remove, beside its thresholds. It has to be made
+  by the 0.9.1 binary, and the running engine is 0.9.0, so use the **offline form** (no
+  `--engine`, no file: the configuration the engine runs), one of two ways:
+    - **with the engine stopped for the upgrade**, before the first 0.9.1 start: run
+      `syncd dry-run existing --no-registry` with the 0.9.1 binary and the engine's
+      configuration, as the engine's user, for the number of calls; then the same without
+      `--no-registry`. The store's files are read, none is written;
+    - **without a stop**: restore a backup on another host (`syncd restore`), install 0.9.1
+      there and run the same against the restored store. That host needs to reach the
+      registry, and no source or target.
+- **Where the rehearsal fits in an upgrade.** `syncdctl upgrade` and the packages stop the
+  engine, replace the programs and start the new engine in one go, with no pause for a
+  rehearsal. So for the first way, make the rehearsal before the upgrade, with the 0.9.1
+  `syncd` run from the unpacked bundle while the engine is stopped (the source repository's
+  install guide, "Rehearsing an upgrade's first start"):
+
+    ```sh
+    # 1. Unpack the new release where the engine's account can read it. Nothing is installed.
+    sudo install -d -m 0755 /opt/syncd-rehearsal
+    sudo tar -xzf syncd-0.9.1-linux-x86_64.tar.gz -C /opt/syncd-rehearsal --no-same-owner
+
+    # 2. Stop the engine: the rehearsal refuses while one runs on the store.
+    sudo systemctl stop syncd
+
+    # 3. Rehearse as the engine's account, with its environment file. First the number of
+    #    calls (--no-registry), then the same without it.
+    sudo systemd-run --wait --pipe --collect \
+      -p User=syncd -p Group=syncd -p EnvironmentFile=-/etc/syncd/engine.env \
+      /opt/syncd-rehearsal/syncd-0.9.1-linux-x86_64/bin/syncd \
+      -c /etc/syncd/engine/engine.yaml --data-dir /var/lib/syncd/engine \
+      dry-run existing --no-registry
+
+    # 4. Start the installed release again, or go on to the upgrade.
+    sudo systemctl start syncd          # or: sudo syncdctl upgrade syncd-0.9.1-linux-x86_64.tar.gz
+    sudo rm -rf /opt/syncd-rehearsal
+    ```
+
+    The engine is down for as long as the rehearsal takes, and catches up from its checkpoints
+    afterwards. On a package install the same works: the bundle is only unpacked for its
+    `bin/syncd`. The offline rehearsal itself is covered by the release's tests; this wrapper
+    around it (the bundle unpacked beside an installation, `systemd-run` as the engine's
+    account) was not tried against a packaged install.
+- **The registry gets the calls twice**: the rehearsal's and the real start's.
+- **Entities may merge at that start.** Where two entities hold one identifier (each with one
+  source's records), the record that got it second joins the other entity and its own is
+  deleted. A publication's deletion threshold holds many such deletes for approval
+  (`syncd held`, `syncd approve`): the rehearsal says how many beside each threshold.
+- **The first start records what the configuration computes, and recomputes nothing.** The
+  engine now keeps a digest of what its configuration computes in the store, to find a file
+  edited while it was stopped. The store has none yet, so the first start only records it: no
+  full sync, whatever the file says. **If you edit `engine.yaml` in the same restart as the
+  upgrade, run `syncd full-sync` afterwards.** The same holds for every later upgrade.
+- **A later restart with an edited file may run a full sync.** From the second start on, a
+  file that computes differently from the one the engine last ran with is recomputed at the
+  start, before the sources start: allow for it where a restart was used to load a new file.
+  How long one takes, how to watch it and what starts none are in
+  [Start, stop and status](operator-guide.md#start-stop-and-status) and
+  [Changing the configuration](configuration.md#changing-the-configuration). An engine of an
+  HA pair, and one run only by single passes, start none: publish the configuration or run
+  `syncd full-sync`.
+- **`syncd validate` refuses more.** A `resolve` whose arguments are all `null`, and one whose
+  argument reads the attribute a resolver's answer is given as, no longer load. Check the
+  configuration with the 0.9.1 binary's `syncd validate` before the upgrade: the engine does
+  not start on a configuration it refuses.
+- **`syncd validate` warns about more, and refuses nothing more for it**: an argument that
+  reads an attribute an LDAP object does not list in `attributes`, a `refresh_after` shorter
+  than `1h`, an `unknown_alert_after` shorter than `retry_unknown_after`, a `bulk.batch_size`
+  above 2,000, a source with `project: true` that joins on an attribute it has no flow for,
+  and sources that join only on the registry's identifier in a view with no `identity`
+  ledger. The engine logs the same warnings at every start, and an applied configuration's
+  answer lists them. See [The registry's resolver](master-user-record.md#the-registrys-resolver).
+- **An identity ledger holds an entity where it took a record off it.** With
+  `identity.fingerprint`, a joined record that came to bring another live identity's key with
+  another fingerprint left its entity and waited as `reused`. It now stays, and its entity is
+  held (`syncd quarantine`, `SyncdQuarantined`) instead of counted under
+  `syncd_unmatched_by_reason{reason="reused"}`. See
+  [Keys are never reused](master-user-record.md#keys-are-never-reused).
+- **A registry's answers are trimmed.** `M1   ` (a `char(n)` column) is `M1` from now on, and
+  an empty string is "unknown". An answer stored padded before stays as it is until its record
+  is asked about again: when its arguments change, or after the resolver's `refresh_after`.
+  Set `refresh_after` for a while if the registry answers from a `char` column.
+- **Thresholds count a load's answers together**, and **an approval covers the answers still
+  on their way.** The adds, modifications and deletes the answers bring count as one change
+  while records are being asked about, ten minutes at most; a load whose every commit of
+  answers stayed under a threshold may now cross it, and wait for `syncd approve`. An approval
+  given meanwhile also lets through what those answers bring, for ten minutes at most. With no
+  record being asked about and the sources quiescent, it releases what is held, as before. See
+  [Approving](change-safety.md#approving).
+- **An entry may stay longer.** An entity that leaves its publication's `filter` keeps its
+  entry while the registry is asked about one of its records, also while the registry is
+  down. That includes a leaver the filter takes out.
+- **Records with nothing to ask are no longer asked about.** A record every argument of whose
+  `resolve` is NULL was asked about with nothing, answered unknown, and asked again every
+  `retry_unknown_after`. From 0.9.1 no call is made for it. At the first start the answers of
+  none kept for such records are counted as "nothing to ask" per source, no longer as unknown:
+  `syncd_resolver_unknown` and `syncd_resolver_unknown_ageing` drop by that many, and the
+  registry sees fewer calls. The records join as they did.
+- **A single slow call is not a record error.** A single call that timed out while others
+  were answered is asked about again after 1 second, doubling to 5 minutes, and counted apart
+  (`syncd_resolver_slow_calls_total`); `syncd_resolver_request_errors_total` no longer counts
+  it.
+- **A scheduled scrape that was a stream reads at the start.** An object with `schedule` whose
+  last full read was made as `mode: stream` or `delta` reads in full at the start, then at its
+  scheduled times. This holds at the first start after the upgrade too, for a scheduled scrape
+  whose source still has a committed position from when it streamed: one full read, once.
+- **`syncd status` changes.** Lines per source under `resolvers:`, which are there from the
+  start; `scheduled` and `next read at` for a scheduled scrape that waits for its time;
+  `streaming` at once for a resumed SQL Server change data capture, MySQL binary log or
+  OpenLDAP syncrepl stream with nothing to read. A script that reads the status text may need
+  the new lines. See [Health checks](operator-guide.md#health-checks).
+- **Load the new alert rules.** `syncd-alerts.yaml` gains one, `SyncdRegistryHeldNotAsked` (39
+  rules): install the rules file of the release (`share/monitoring/syncd-alerts.yaml`, or the
+  Helm chart's, which is the same file). See [Alert rules](operator-guide.md#alert-rules).
+- **API clients.** Additions only on the engine's control API: three RPCs (`ResolverAsk`,
+  `ExplainRecord`, `ExistingDryRun`) and status fields (see
+  [API reference](api-reference.md#engine-control-api-grpc)). The console's REST API is
+  unchanged: it does not expose them.
+- **Tuning a resolver through the console no longer starts a full sync**: `concurrency`,
+  `timeout_secs`, `bulk`, `retry_unknown_after`, `refresh_after` and `unknown_alert_after`.
+- **Helm.** Chart 0.9.1 changes nothing in chart 0.9.0 but its version, its `appVersion` and
+  the alert rules file. No new values. The engine pod's first start does the look described
+  above. The chart replaces the pod in one step, so for the rehearsal the second way applies
+  (a backup restored where the 0.9.1 `syncd` can run against it and reach the registry).
+- **Files.** The example custom-functions module is byte for byte 0.9.0's (`732b8651…`).
+- **Known limitations:** 0.9.0's still apply where 0.9.1 does not fix them; 0.9.1's are in
+  [Master user record](master-user-record.md#known-limitations).
+
+**Rolling back** to 0.9.0 needs nothing: see
+[Rolling back 0.9.1 to 0.9.0](#rolling-back-091-to-090). **From 0.8.1 or earlier**, upgrade
+straight to 0.9.1 once it is published: everything in
+[Upgrading from 0.8.1 to 0.9.0](#upgrading-from-081-to-090) applies, and this section on top.
 
 ### Upgrading from 0.8.1 to 0.9.0
 
@@ -3094,6 +3276,26 @@ restored:
 
 See [Security, backups](security.md#backups).
 
+### Rolling back 0.9.1 to 0.9.0
+
+0.9.1 is in review; this is from its notes. Going back to 0.9.0 needs nothing:
+
+- **Nothing is restored for the format's sake.** 0.9.1 changes neither the store's format nor
+  the console's schema, so `syncdctl rollback --keep-data` is not refused for them, and a
+  package downgrade or `helm rollback` to chart 0.9.0 works on the data as it is.
+- **0.9.0 ignores the new settings** in the store (`resolve_spec/<source>`,
+  `last_full_read_mode/<source>`, `config_computed`), and the configuration has none it would
+  refuse.
+- **What 0.9.0 does again:** it asks about the records with nothing to ask the registry with,
+  every `retry_unknown_after`, as it did; it no longer looks through staged records, holds
+  removals back or joins two entities of one person; and an entity 0.9.1 holds for a key's
+  fingerprint is treated as 0.9.0 treats it when it next changes: its record leaves it and
+  waits as `reused` (alone on it, the entity is deleted and its entry deprovisioned). Sort
+  such holds out before going back.
+- Entities that merged and entries that were removed under 0.9.1 stay as they are, unless the
+  store's backup from before the upgrade is restored (`syncdctl rollback` without
+  `--keep-data`).
+
 ### Rolling back 0.9.0 to 0.8.1
 
 - **The console's database is restored**, since 0.9.0 changed its schema (60 to 62):
@@ -3364,7 +3566,7 @@ Stores written by 0.2.1 and older record no format: they are format 1. 0.3.0 sta
 it. **0.5.0 moved it to format 2**, which keeps a link from each source record to its entity for
 every view that reads it, where format 1 kept one for all views; 0.5.0 and newer migrate a
 format-1 store at their first start, and 0.4.1 and older refuse a format-2 one. 0.5.1 to 0.9.0
-keep format 2. New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>`,
+keep format 2, and so does 0.9.1 (in review), which adds settings only. New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>`,
 0.7.0's grants and 0.9.0's resolver answers and identity ledger, are not a format change: an
 older release passes over them. 0.9.0 also adds, without changing the format, an optional
 section at the end of a staged record (the instants its values changed, written once a view

@@ -587,7 +587,12 @@ From 0.9.0 every waiting record also says **why** it waits: `no-match`, `ambiguo
 `require:<name>`, kept in the store with when it began to wait. `syncd correlation waiting --view
 <view> [--reason R]`, `syncd status` (`waiting: N <reason> (oldest since ...)`), the Correlation
 page's filter, the metrics `syncd_unmatched_by_reason` and
-`syncd_unmatched_oldest_by_reason_seconds`, and the alert `SyncdEscalationAgeing` show them. A
+`syncd_unmatched_oldest_by_reason_seconds`, and the alert `SyncdEscalationAgeing` show them.
+From 0.9.1 (in review, not yet published) `syncd correlation explain --view <view> --source
+<connector/object> --anchor <anchor>` explains one record: its registry answer, its place in
+the resolvers' queue, the entity it is joined to or why it waits, and how many entities each of
+its join rules finds now (see
+[Master user record](master-user-record.md#health-and-what-to-do-when-it-fails)). A
 record waiting under a join key that more than 256 waiting records share is not woken when an
 entity gains that key: it is tried again at the next full read of its source. Decisions on these
 records can need a reason, or a second operator, and can come from a CSV; see
