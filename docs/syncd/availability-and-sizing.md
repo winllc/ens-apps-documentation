@@ -31,6 +31,10 @@ saves waiting on it): see [Sizing the console for governance](#sizing-the-consol
 ledger and the first-load dry run have sizes of their own
 ([The master user record](#the-master-user-record)), and its store, still in format 2, gains data
 0.8.1 cannot always read back ([Rolling back an upgrade](#rolling-back-an-upgrade)).
+0.9.1, which is in review (pull request #201 of the source repository, head commit `02022b2`;
+not yet tagged or published), is noted in [The master user record](#the-master-user-record):
+its notes measure the first load with release builds, it adds a rehearsal that runs beside
+the engine, and from it a restart with an edited configuration file may run a full sync.
 
 ## Sizing
 
@@ -109,6 +113,12 @@ store):
 
 These times were measured with releases before 0.5.0; at 100,000 people with debug builds, 0.5.0
 changed them little (a reconciliation 3.6 s before, 3.9 s after; a reload 27.4 s and 27.5 s).
+
+From 0.9.1 (in review) a restart of a single engine with an `engine.yaml` that computes
+differently from the one it last ran with runs a full sync before the sources start, so such a
+restart takes the restart's time and the full sync's (and the reconciliation that follows it).
+Up to 0.9.0 a restart never recomputes. See
+[Start, stop and status](operator-guide.md#start-stop-and-status).
 
 While a full sync, reconciliation or reload runs, commands are refused. **From 0.5.0 source
 changes no longer wait for it to end**: the engine takes them between the operation's pages.
@@ -190,7 +200,9 @@ which retries waiting records only when what their rules would find has changed.
 
 New in 0.9.0. What the [master user record](master-user-record.md) adds to the
 sizing, from its benches (debug builds on a shared 4 vCPU machine, unless said; the daemon was not
-timed end to end against a registry):
+timed end to end against a registry). The first table is 0.9.0's, from **debug builds**: read
+its times as an upper bound. The second is from 0.9.1's notes (in review), measured with
+**release builds**.
 
 | Measure | Figure |
 |---|---|
@@ -203,6 +215,25 @@ timed end to end against a registry):
 | The identity ledger | Lowers the rate answers are applied at by 5 to 17 % (20,000 people); bringing it up for 100,000 existing identities takes about 6 s at start |
 | Person scoring (release build, 100,000 people) | 0.14 ms a record; a page of 100 suggestions in 15 ms at p95 |
 
+The same bench (`syncd-bench --master-record --people 100000`: the first load of two sources of
+100,000 records, every record asked about, with the identity ledger) with **release builds**
+on 4 vCPU, from 0.9.1's notes (in review). The registry is a sleep in the bench, as before:
+
+| Measure (release builds) | 0.9.0 | 0.9.1 (in review) |
+|---|---|---|
+| First load of 2 × 100,000, single calls, `concurrency: 4`, 0.74 ms a call | 78.5 s (2,593 answers a second) | 78.5 s (2,593 answers a second) |
+| First load of 2 × 100,000, bulk calls of 500, `concurrency: 4`, 1.9 ms + 0.032 ms a record | 11.8 s (19,700 answers a second) | 11.6 s (19,800 answers a second) |
+| First reads | About 160,000 records a second (A) and 125,000 (B) | The same |
+| An unchanged full read | About 540,000 records a second | The same |
+| Peak memory of the bench | About 700 MiB | The same |
+
+So with single calls the hand-out is the limit in a release build too (about 2,600 answers a
+second at `concurrency: 4`: 78.5 s, against the debug build's estimate of 91 s), while with
+bulk calls a release build is several times faster than the debug-build estimate (11.6 s
+against 67 s). What 0.9.1 adds per record is counters kept as records change: no status publication,
+command or hand-out walks the records. A debug build of 0.9.1 is about 5% slower than 0.9.0's
+on the same load.
+
 - **The registry** is asked once per record, then again when the record's arguments change, and
   every `refresh_after` for known records; an unchanged full read asks nothing. Index what the
   procedures look up by. With single calls, a registry further away matters a lot (raise
@@ -213,6 +244,22 @@ timed end to end against a registry):
   as the engine does: it stops past 2,000,000 records by default (`--max-records`), needs 1,024 MiB
   free where its scratch store is (`--min-free-mb`), and keeps a 64 MiB cache. **The registry
   gets the first load's calls twice**, once for the dry run and once for the real load.
+- **The rehearsal** (`syncd dry-run existing`, from 0.9.1, in review) runs on a copy of the
+  store: hard links in the data directory, an engine of its own with its indexes, and what it
+  writes for every record the registry answers. With `--engine` it runs beside the running
+  engine: allow in memory what a simulation takes, and on disk up to the store's size (it
+  refuses to start without that free, and `--min-free-mb` beside it; twice the store's size
+  when `--scratch-dir` is on another file system). It refuses above 2,000,000 staged records
+  unless `--max-records` (`SYNCD_DRY_RUN_MAX_RECORDS` in the engine's environment, for
+  `--engine`) says otherwise; on a host without the memory for a second engine, rehearse
+  elsewhere against a restored backup. One runs at a time, and not beside a simulation or a
+  first-load dry run. The registry gets the calls twice here too. **It has not been measured
+  on a large store yet.**
+- **The first start of 0.9.1** looks through the staged records of every source with a
+  `resolve`, about 500 a turn between the engine's other work, and makes one registry call
+  per record that has no answer for its current values: none where everything was asked, one
+  per record of a source that was loaded before its `resolve` was added. Size the registry for
+  it as for a first load.
 - **The store** keeps each record's registry answers, the waiting reasons, the ledger (per key,
   its newest 500 events and 500 closed spans) and its event feed (pruned with
   `engine.history.keep_days`, 30 days without history), and, for a view with `most_recent`, the

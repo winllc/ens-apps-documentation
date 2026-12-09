@@ -324,7 +324,11 @@ From 0.9.0, an engine whose configuration has [resolvers](master-user-record.md#
 shows a **Resolvers** card: the records waiting for the registry (and the oldest wait), those
 unknown to it (and those unknown too long), and per resolver its last success, calls and failed
 calls, average and 95th-percentile call times for single and bulk calls, the records waiting for
-it, why it is failing (**Failing: …**) and its record errors.
+it, why it is failing (**Failing: …**) and its record errors. 0.9.1 (in review, not yet
+published) changes no console page: the card shows the totals and each resolver, not the lines
+per source that `syncd status` gains, and having the registry asked again, explaining one
+record and the rehearsal against the store already loaded are commands of the engine's host
+(see [Master user record](master-user-record.md#health-and-what-to-do-when-it-fails)).
 - **The engine's control API is in compatible mode** (an engine upgraded from 0.4.x): any client
   certificate of its CA may apply a configuration and approve held changes without the console.
   Whoever runs the engine host opts in to strict access; see
@@ -856,7 +860,10 @@ DN already, adopted, refused as conflicts, or created. **Leave the targets alone
 targets. Nothing is written anywhere. The console waits nine minutes: a run that needs longer
 answers 503 and is run with `syncd dry-run first-load` instead. It is audited as
 `config.first_load.started` and `config.first_load`. See
-[The first-load dry run](master-user-record.md#the-first-load-dry-run).
+[The first-load dry run](master-user-record.md#the-first-load-dry-run). The dry run starts from
+an empty store: for a registry added to sources that are loaded already, 0.9.1 (in review)
+has [a rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) on the
+command line, `syncd dry-run existing`; the console has no page for it.
 
 ### Approve and publish (designers)
 

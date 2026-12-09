@@ -301,6 +301,46 @@ directory is fixed whatever a configuration says.
   takes only configurations the console signed for it. `syncd simulate new.yaml` shows
   what applying it would send each target, without applying it. `syncd config diff
   old.yaml new.yaml` (or `--running`) says what changed, by meaning.
+- **In the file on the host.** The engine reads `engine.yaml` when it starts, so a file
+  edited while it was stopped is loaded by the restart. Up to 0.9.0 that is all: nothing is
+  recomputed, and an entity keeps what the old rules made of it until its records change. A
+  join rule or a publication's `filter` changed that way does nothing for the entities
+  already there until `syncd full-sync` is run by hand. **From 0.9.1 (in review)** the engine
+  keeps a digest of what its configuration computes in its store (the setting
+  `config_computed`), at every start and for every applied configuration, and compares at a
+  start. When the file computes differently it says so (`the configuration file computes
+  differently from the one the engine last ran with: running a full sync`) and runs the full
+  sync before it starts the sources, as for an applied configuration. A full sync a stop
+  interrupts goes on at the next start.
+    - **What counts** is what counts for an applied configuration: attributes, rule packages
+      (a package's file, a value of the environment file the configuration uses), objects,
+      views, publications and a target's address. When in doubt, a full sync.
+    - **What does not**: comments, layout and defaults written out; the `api` and `passwords`
+      sections; of `engine`, `data_dir`, `shards`, `scrape_interval_secs`,
+      `reconcile_interval_secs`, `source_retry_max_secs`, `history`, `cache_mb`, `backup`,
+      `ha`, `require_signed_config`, `config_signing_keys` and `license_file`; a connector's
+      `deletion_threshold`; when a source object is read (its `interval_secs`,
+      `full_interval_secs`, `poll_interval_secs`, `schedule` and `schedule_zone`); the
+      connection of a connector no publication writes to; a target's credentials and secret
+      files; and a resolver's tuning (below).
+    - **A publication's thresholds count.** Only a connector's `deletion_threshold` is set
+      aside. A publication's `deletion_threshold`, `modification_threshold` or
+      `add_threshold` counts as computing differently, because what one held back is judged
+      again: a restart after changing one in the file runs a full sync.
+    - **An object's `mode` counts too**, unlike when it is read: switching an object between
+      `scrape`, `stream` and `delta` runs a full sync.
+    - **A store with no digest** (a new store, the first start of 0.9.1) records it and runs
+      nothing.
+    - **Not across an upgrade.** The digest is recorded with the syncd version, and a new
+      version records it anew instead of comparing (`syncd was upgraded: what the
+      configuration computes is recorded anew`). A file edited in the same restart as an
+      upgrade is not recomputed: run `syncd full-sync`, or edit it in a restart of its own.
+    - **Not at a takeover.** An engine of an HA pair starts no full sync for this, and every
+      start of an engine of a pair is a takeover; it warns when the file computes differently
+      (`no full sync is started when an engine takes a pair over`). Publish the configuration,
+      or run `syncd full-sync`.
+    - **Not in a single pass.** `syncd run --once` compares and records nothing; the daemon's
+      next start finds the change.
 - **Host-only settings.** `engine.data_dir`, `engine.ha`, the whole `api` section,
   since 0.5.0 `engine.require_signed_config`, `engine.config_signing_keys` and
   `engine.license_file`, and since 0.5.1 `passwords.key_file` can only be changed in the
@@ -341,7 +381,12 @@ directory is fixed whatever a configuration says.
   about, both of which left a rule that reads other entities without values (see
   [Validation rules](#validation-rules)). Since 0.5.5 a computed group's `filter` is checked
   as a publication's is, and an attribute listed only in `attributes.multi_valued` no longer
-  counts as set. At start, a PostgreSQL stream whose
+  counts as set. From 0.9.1 (in review) six more are warned about, all for the
+  [master user record](master-user-record.md#the-registrys-resolver): a resolver argument that
+  reads an attribute an LDAP object does not list, a `refresh_after` shorter than `1h`, an
+  `unknown_alert_after` shorter than `retry_unknown_after`, a `bulk.batch_size` above 2,000, a
+  projecting source that joins on an attribute it has no flow for, and projecting sources that
+  join only on the registry's identifier (see [Validation rules](#validation-rules)). At start, a PostgreSQL stream whose
   publication does not publish `TRUNCATE`, and since 0.5.1 a streamed query whose watched
   table's replica identity leaves out the watched column, are warned about in the log; see
   [Connectors](connectors.md#postgresql).
@@ -688,7 +733,8 @@ pack](licensing.md#packs) each type belongs to.
 From 0.9.0. A `sql_server` connector lists stored procedures as resolvers; an object
 of any source connector names one in its `resolve`, and its records wait until the procedure
 has answered for their current arguments. The guide, with the procedures' contract, is
-[Master user record](master-user-record.md#the-registry).
+[Master user record](master-user-record.md#the-registry). What 0.9.1 changes is in review
+(pull request #201 of the source repository, not yet tagged or published) and marked.
 
 | Resolver key | Type | Default | What |
 |---|---|---|---|
@@ -699,17 +745,34 @@ has answered for their current arguments. The guide, with the procedures' contra
 | `timeout_secs` | integer | `10` | Seconds a call may take; 1 to 300. |
 | `concurrency` | integer | `4` | Calls at once, each on its own connection; 1 to 64. |
 | `retry_unknown_after` | span | `15m` | When a record the procedure did not know is asked again; at least `1m`. |
-| `unknown_alert_after` | span | `1d` | Records unknown for longer count as ageing (`SyncdResolverUnknownAgeing`). |
-| `refresh_after` | span | unset (never) | When a known answer is asked again, so that a merge in the registry reaches syncd; at least `1m`. |
+| `unknown_alert_after` | span | `1d` | Records unknown for longer count as ageing (`SyncdResolverUnknownAgeing`). From 0.9.1 (in review) a value shorter than `retry_unknown_after` is warned about. |
+| `refresh_after` | span | unset (never) | When a known answer is asked again, so that a merge in the registry reaches syncd; at least `1m`. From 0.9.1 (in review) a value under `1h` is warned about: every known record is asked about again that often. |
 | `bulk.procedure`, `bulk.param` | text | unset | A set-based procedure taking one `nvarchar(max)` parameter, a JSON array of requests, and answering `id` and the `result` column. |
-| `bulk.batch_size` | integer | `500` | Requests per bulk call; 2 to 5,000. |
+| `bulk.batch_size` | integer | `500` | Requests per bulk call; 2 to 5,000. The engine hands the resolvers at most 2,000 requests in one pass (`HAND_PER_PASS` in the source), so a bulk call seldom carries more: from 0.9.1 (in review) a value above 2,000 is warned about. |
 | `bulk.min_batch` | integer | `50`, or `batch_size` when smaller | The bulk procedure is used only while at least this many requests wait; 1 to `batch_size`. |
 
 | `resolve` key (on an object) | What |
 |---|---|
 | `attribute` | The record attribute the answer becomes (`source.<attribute>`). It replaces an attribute of the same name the source sends. |
 | `resolver` | `connector/name`. |
-| `args` | CEL over `source`, one per parameter, in order; `null` (or an absent attribute) passes NULL. `lookup()` reads the lookup tables of the views that read this object: a table two of them have with different entries is refused, one none of them has is a warning (and gives its default). |
+| `args` | CEL over `source`, one per parameter, in order; `null` (or an absent attribute) passes NULL. `lookup()` reads the lookup tables of the views that read this object: a table two of them have with different entries is refused, one none of them has is a warning (and gives its default). From 0.9.1 (in review): arguments that are all `null` are refused, and so is an argument that reads an attribute a `resolve` of the object sets; an argument that reads an attribute an LDAP or Active Directory object does not list in `attributes` is warned about. |
+
+- **Tuning starts no full sync** (from 0.9.1, in review). `timeout_secs`, `concurrency`,
+  `retry_unknown_after`, `unknown_alert_after`, `refresh_after` and `bulk` say how a resolver is
+  called, not what its records are asked with. In 0.9.0 changing one through the control API
+  (the console's publish) counts as a change to what is computed, and starts a full sync for
+  nothing; from 0.9.1 it reloads without one, and neither does a restart with such an edit in
+  the file ([Changing the configuration](#changing-the-configuration)).
+- **A new or changed `resolve`** (its arguments, a lookup table they name, a rekeyed hash key)
+  has the staged records of its source looked through at the next start and in every full sync,
+  from 0.9.1 (in review), and those with no answer for their current values asked about. 0.9.0
+  asks only about the records the source sends. See
+  [Adding a registry to sources already loaded](master-user-record.md#adding-a-registry-to-sources-already-loaded).
+- **A record whose arguments are all NULL** is not asked about from 0.9.1 (in review): the
+  engine answers none itself. 0.9.0 makes the call with every argument NULL, and again every
+  `retry_unknown_after`.
+- **An answer** is taken without the spaces around it from 0.9.1 (in review), and an empty one
+  is "unknown".
 
 ```yaml
 connectors:
@@ -2070,6 +2133,20 @@ DN. Beyond the per-key rules above, a configuration is refused when:
   beyond a million either way, or `hmac_sha256()` a key `hash_keys` does not have. `syncd
   validate` warns about a resolver argument made with `hmac_sha256()`, which a rekey changes
   for every record;
+- from 0.9.1 (in review), which 0.9.0 accepts: every argument of a `resolve` is `null` (`every
+  argument is null: at least one must read the record`), or an argument reads an attribute a
+  `resolve` of the same object sets (`reads source.<name>, which a resolver's answer is given
+  as: it has no value before the registry answers, and another one after`). Check a
+  configuration with the new binary's `syncd validate` before the upgrade. 0.9.1 also adds six
+  warnings, which refuse nothing (the engine logs them at every start, and an applied
+  configuration's answer lists them): a `resolve` argument that reads an attribute an LDAP or
+  Active Directory object does not list in `attributes` (the registry is asked with NULL for
+  every record); a resolver's `refresh_after` under `1h`; `unknown_alert_after` shorter than
+  `retry_unknown_after`; `bulk.batch_size` above 2,000; a source with `project: true` that joins
+  on an attribute it has no flow for; and two or more sources with `project: true` that join
+  only on a resolved attribute, in a view with no `identity` ledger and no `require` on it
+  (for information). Each names the connector or the view and source, what follows and what to
+  set; see [Master user record](master-user-record.md#the-registrys-resolver);
 - a quality check has both or neither of `check` and `unique`, a `unique` check does not
   only report, or `skip_publication` names a publication of another view; a correlation
   hint's weight or `accept_at` is out of range;
@@ -2215,10 +2292,10 @@ The `syncd` command reads these; a flag wins over its variable.
 | `AWS_EC2_METADATA_DISABLED` | | unset | Since 0.5.0. `true` skips the instance's role: off EC2 with no other credentials, the error then comes at once instead of after a short wait. |
 | `AWS_REGION`, `AWS_DEFAULT_REGION` | | `us-east-1` | The bucket's region, when `engine.backup.region` is not set; the region of an `aws_secret` without its own. |
 | `AWS_ENDPOINT_URL_S3`, `AWS_ENDPOINT_URL` | | AWS | An S3-compatible endpoint, when `engine.backup.endpoint` is not set. |
-| `SYNCD_DRY_RUN_DIR` | `syncd dry-run first-load --scratch-dir` | the system's temporary directory (the CLI); the data directory (the engine) | From 0.9.0. Where a [first-load dry run](master-user-record.md#the-first-load-dry-run) makes its scratch store. Set in the engine's environment for a dry run the engine runs (`--engine`, the console). |
-| `SYNCD_DRY_RUN_MAX_RECORDS` | `--max-records` | `2000000` | From 0.9.0. Records a first-load dry run reads at most (0: no limit); past it, it stops, incomplete. |
-| `SYNCD_DRY_RUN_MIN_FREE_MB` | `--min-free-mb` | `1024` | From 0.9.0. MiB the scratch store's disk must keep free, checked before the run and every 50,000 records. |
-| `SYNCD_DRY_RUN_REGISTRY_CONNECTIONS` | `--registry-connections` | `0` (half the resolver's `concurrency`, at least one) | From 0.9.0. Registry connections per resolver a first-load dry run opens, beside the engine's own. |
+| `SYNCD_DRY_RUN_DIR` | `syncd dry-run first-load --scratch-dir` | the system's temporary directory (the CLI); the data directory (the engine) | From 0.9.0. Where a [first-load dry run](master-user-record.md#the-first-load-dry-run) makes its scratch store. Set in the engine's environment for a dry run the engine runs (`--engine`, the console). From 0.9.1 (in review) also where a [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) (`syncd dry-run existing --scratch-dir`) makes its copy of the store: the data directory by default, where the copy costs hard links only. |
+| `SYNCD_DRY_RUN_MAX_RECORDS` | `--max-records` | `2000000` | From 0.9.0. Records a first-load dry run reads at most (0: no limit); past it, it stops, incomplete. From 0.9.1 (in review) also the staged records above which a rehearsal refuses to start. |
+| `SYNCD_DRY_RUN_MIN_FREE_MB` | `--min-free-mb` | `1024` | From 0.9.0. MiB the scratch store's disk must keep free, checked before the run and every 50,000 records. From 0.9.1 (in review) also what a rehearsal leaves free beside the store's size, checked before and while it runs. |
+| `SYNCD_DRY_RUN_REGISTRY_CONNECTIONS` | `--registry-connections` | `0` (half the resolver's `concurrency`, at least one) | From 0.9.0. Registry connections per resolver a first-load dry run opens, beside the engine's own; from 0.9.1 (in review) a rehearsal too. |
 | `RUST_LOG` | | `info` | Log level filter (`debug`, `syncd=debug`). From 0.9.0 the SQL Server driver's own log, which can quote the values a resolver asks about, is off unless `RUST_LOG` names `tiberius`. |
 
 Any other variable in `engine.env` is there for `{ env: NAME }` references.

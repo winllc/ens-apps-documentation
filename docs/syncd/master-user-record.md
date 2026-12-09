@@ -15,6 +15,21 @@ operator guide, `docs/connectors/registry-resolvers.md`, its worked example,
 (`docs/releases/0.9.0.md`) and the code where they are unclear. Upgrading to 0.9.0 is in
 [Upgrading from 0.8.1 to 0.9.0](install.md#upgrading-from-081-to-090).
 
+It also describes **syncd 0.9.1**, which is **in review**: pull request #201 of the source
+repository (`winllc/ldap-sync-merge-view`), branch `claude/modest-mayer-onyb29`, head commit
+`02022b2`; not yet tagged or published. The latest published release remains 0.9.0. What 0.9.1
+changes is marked "from 0.9.1 (in review)", from its notes (`docs/releases/0.9.1.md`), the guide
+and runbook at that commit, and the binary built from it. Upgrading is in
+[Upgrading from 0.9.0 to 0.9.1](install.md#upgrading-from-090-to-091).
+
+!!! warning "0.9.0: a registry added to sources already loaded asks about nothing"
+    In 0.9.0 a record is asked about only when its source sends it. A stream resumed from its
+    checkpoint and a delta read send only what changes, so after `resolve` is added to an object
+    that is loaded already, its records never get their identifier, and `syncd status` shows
+    `0 records waiting`. 0.9.1 (in review) fixes this and the faults around it: see
+    [Adding a registry to sources already loaded](#adding-a-registry-to-sources-already-loaded),
+    which also says what to do on 0.9.0.
+
 !!! info "Licensing"
     The master user record needs no pack of its own: resolvers, the identity ledger,
     survivorship, four-eyes decisions and the data-quality functions are part of the engine.
@@ -50,6 +65,18 @@ rehires, merges and a changed MUID, bulk calls and a drift report, a refused rec
 survivorship, mismatches and lookups by MUID, a split, four-eyes refusing the command line and
 made-up approvals, the first-load dry run, adoption by key, hashed national IDs and held
 duplicates: 112 checks.
+
+0.9.1 (in review) adds two scripts. `tests/e2e/master-record-existing.sh` (in CI, SQL Server
+2019 and 2022 and OpenLDAP, with single calls and, with `BULK=1`, a bulk procedure) adds a
+registry to two change data capture sources that are loaded already, after rehearsing it, and
+goes through what an operator does then: the status lines per source, `syncd resolver ask`,
+`syncd correlation explain`, a record with nothing to ask with, an entry kept while the registry
+refuses calls, and a flow edited in the file while the engine was stopped. Its registry notes
+every request in a table, so the script counts what the registry was asked.
+`tests/e2e/master-record-streams.sh` does the same for the other kinds of stream: OpenLDAP's
+access log and syncrepl and PostgreSQL's logical replication run in CI; 389 Directory Server's
+Retro Changelog, MySQL's binary log and Active Directory's DirSync (a Samba domain controller)
+run only where the script is run by hand on a host that has those servers.
 
 ```mermaid
 flowchart LR
@@ -176,6 +203,31 @@ gets new arguments on a later build, and its records are asked about again.)
 the arguments compile, and the bulk procedure's name, parameter, `batch_size`, `min_batch` and
 that `result` is not `id`. The console's configuration editor edits resolvers (with `bulk` and
 `refresh_after`) and `resolve`, keeping the arguments' positions.
+
+**From 0.9.1 (in review), `syncd validate` refuses two more `resolve` settings**, which 0.9.0
+loads:
+
+| Refused | The message |
+|---|---|
+| Every argument is `null`: the registry would be asked the same for every record | `connector hr_a: object person: resolve 1: every argument is null: at least one must read the record (source.<attribute>)` |
+| An argument reads the attribute a resolver's answer is given as (`source.muid` in the arguments of the `resolve` that sets `muid`, or of another `resolve` of the object) | `... resolve muid: argument 1 reads source.muid, which a resolver's answer is given as: it has no value before the registry answers, and another one after` |
+
+**And it warns about setups that load and cannot do what was meant.** A warning refuses
+nothing: a configuration that loaded before still loads. The engine logs the same warnings at
+every start, and the answer to an applied configuration lists them.
+
+| Warning | What follows | What to set |
+|---|---|---|
+| An argument reads an attribute an LDAP or Active Directory object does not list in `attributes` | The directory never sends it, so the argument is NULL for every record, and a record whose arguments are all NULL is not asked about (see [How records go through](#how-records-go-through)) | Add the attribute to the object's `attributes` |
+| `refresh_after` shorter than `1h` | Every record the registry knows is asked about again each time it passes, for as long as the engine runs: for 100,000 records, `1m` is about 6 million calls an hour | `1d` is usual; at least `1h` |
+| `unknown_alert_after` shorter than `retry_unknown_after` | A record the registry does not know counts as ageing, and `SyncdResolverUnknownAgeing` fires, before it was asked about a second time | Several times `retry_unknown_after` |
+| `bulk.batch_size` above 2,000 | The engine hands the resolvers 2,000 requests at most in one pass, so a bulk call seldom carries more | 2,000 or less |
+| A source with `project: true` joins on an attribute it has no flow for | The entities it creates do not hold the key, so another source's record of the same person does not find them by it: whether the two become one entity depends on which arrives first | Add the flow, or take `project: true` off the source |
+| Two or more sources with `project: true` join only on the identifier, in a view with no `identity` ledger and no `require` on the identifier | For information: a person the registry does not know yet gets an entity per source, and they become one when the identifier arrives | A second join rule (national ID and type, as below) or a `require`, if the entities should not exist meanwhile |
+
+The source repository's `examples/master-record.yaml` gives none of them. The warning about a
+missing flow looks at flows only: an attribute a source sets on some records and not on others
+is not seen.
 
 ### Joins that wait: `require` and `must_agree`
 
@@ -339,10 +391,36 @@ How the engine uses it:
    again; requests counted as handed out that no worker holds are handed out again within
    about 10 seconds.
 5. A record the registry answers with an error of its own (two different identifiers, values
-   it refuses, a single call timing out while others are answered) is a **record error**:
-   asked again after 5 minutes, waiting meanwhile. The resolver goes on and is not failing.
+   it refuses) is a **record error**: asked again after 5 minutes, waiting meanwhile. The
+   resolver goes on and is not failing. In 0.9.0 a single call that times out while other calls
+   of the resolver are answered is a record error too, and its record waits 5 minutes.
+6. **From 0.9.1 (in review), that single call is a slow call**, not a record error: the
+   registry was slow for it, which says nothing of the record. The record is asked about again
+   after 1 second, then 2, 4 and so on each time its call times out again, up to 5 minutes.
+   Three single calls timing out in a row, with no call answered between them, are the
+   registry failing, and it backs off as in 4. `syncd status` counts slow calls apart from
+   record errors ("N single calls timed out while others were answered (asked again
+   shortly)"), and so does `syncd_resolver_slow_calls_total`.
+7. **A record with nothing to ask the registry with.** When every argument of a record's
+   `resolve` is NULL (the attributes they read are missing on the record), the registry cannot
+   tell it from another. 0.9.0 makes the call all the same, with every argument NULL: it is
+   answered unknown, stored, and made again every `retry_unknown_after`, for ever. **From 0.9.1
+   (in review) no call is made**: the engine answers none itself, the record joins as one the
+   registry does not know (on the view's other rules, without the MUID), and it is not asked
+   about again while its values stay so. When the record gets a value, it is asked about as any
+   other. `syncd status` counts these per source ("N records have nothing to ask the registry
+   with (every argument is empty)"; `syncd_resolver_source_nothing_to_ask`), and the log says
+   so once per source and start, as a warning. `refresh_after`, `syncd resolver drift` and
+   `syncd resolver ask` leave such records out too.
 
-Answers are kept in the store, so a restart asks only about what was waiting. Error messages
+Answers are kept in the store, so a restart asks only about what was waiting; from 0.9.1 (in
+review) a start also looks through the staged records of a source whose `resolve` is new or
+changed (see [Adding a registry to sources already loaded](#adding-a-registry-to-sources-already-loaded)).
+**From 0.9.1 (in review) an answer is taken without the spaces around it** (a `char(n)` column
+pads its values: `M1   ` is `M1`), and an empty answer is no identifier: the registry does not
+know the person. 0.9.0 takes the answer as sent. An answer stored padded by 0.9.0 stays as it
+is until its record is asked about again, when its arguments change or after `refresh_after`:
+set `refresh_after` for a while if the registry answers from a `char` column. Error messages
 never carry the values the registry was asked with: SQL Server's error number, severity, state,
 procedure and line are kept, the message of an error that quotes values (245, 2628, an
 overflow, a duplicate key) is dropped, and argument values are replaced with `[value]`
@@ -357,6 +435,180 @@ takes a known MUID away**: the engine keeps it, logs a warning and counts it (`s
 "known identifiers came back unknown"; `syncd_resolver_forgotten_total`). Without
 `refresh_after`, a known answer is kept until the record's arguments change, so a merge in the
 registry never reaches syncd.
+
+### Adding a registry to sources already loaded
+
+A record is asked about when its source sends it. A source read in full every time
+(`mode: scrape`) sends every record at its next read. A stream resumed from its checkpoint
+(`mode: stream`: change data capture, a directory's changelog, replication) and a delta read
+send only what changes.
+
+**In 0.9.0 nothing else asks.** After `resolve` is added to an object that is loaded already,
+or its arguments, a lookup table they name or a hash key change, the staged records of a
+stream or a delta source are never asked about: `syncd status` shows `0 records waiting` and no
+call, the entities never get their identifier, and a publication filtered on it publishes
+nothing. A full sync does not ask either. On 0.9.0 the ways out are to switch the source to
+`mode: scrape` for one read (which sends every record), or to change each record at the
+source.
+
+**From 0.9.1 (in review) the engine does not wait for the source:**
+
+- **At a start**, when an object's `resolve` is new or changed (its arguments, a lookup table
+  they name, a rekeyed hash key), the engine looks through that source's staged records, 500
+  a turn between its other work, and asks the registry about each one that has no answer for
+  its current values. The log says so, per source: `staged records looked through for ones to
+  ask the registry about source=hr_a/person records=120000 asked=120000`, with `why=`. A
+  finished look is recorded in the store, so the next start makes none; one a stop interrupted
+  starts over.
+- **A full sync** (`syncd full-sync`, or the one a new configuration starts) looks through
+  every resolving source the same way. Records that have their answer are not asked about
+  again: on a store with nothing missing it makes no call. A `resolve` added in the
+  configuration file while the engine was stopped starts one too, on a single engine: the file
+  computes differently from the one the engine last ran with (see
+  [Changing the configuration](configuration.md#changing-the-configuration)). The sources
+  start when it is done; the registry is asked meanwhile.
+- **When an operator asks**: [`syncd resolver ask`](#syncd-resolver-ask) looks through one
+  source's staged records the same way, now, with no restart, full sync or change of the
+  source's mode.
+
+While a look is under way or due, the source's line in `syncd status` says so, with how many
+records it has read (see [Health](#health-and-what-to-do-when-it-fails)).
+
+**What happens to the entities while the answers come in:**
+
+- A record that is joined already keeps its entity. Its identifier is set when the answer
+  arrives, and the entity is recomputed. Such a record waits for the registry (it counts under
+  `resolvers:` in `syncd status`), not to join: `syncd correlation waiting --reason registry`
+  does not list it.
+- **Two entities of one person become one** (from 0.9.1, in review). Two projecting sources
+  that join only on the identifier each projected an entity per person while the records had
+  no identifier to join on: sources loaded before the registry was added, or a person the
+  registry did not know. When the second of a person's records gets the identifier the first
+  one's entity holds, it leaves the entity it projected alone and joins the other, as a first
+  load would have placed it; the entity it projected is deleted, and its entry too if it had
+  one. It happens only when the record's join rules find exactly one other entity it may join.
+  It does not happen to a record an operator gave an identity of its own, to one whose keys
+  find several entities, or to one that disagrees on a `must_agree` attribute.
+- **In 0.9.0 the two entities stay two** unless the view has an `identity` ledger: two
+  entities with one MUID, each holding one source's attributes, both exported to one entry
+  (the log warns `two entities are exported to one entry`), so only one source's values show.
+- A view with an `identity` ledger moves the records by its key, in both releases.
+
+Merging entities deletes the ones left empty: many at once cross a publication's
+`deletion_threshold`, and wait for `syncd approve` (see
+[Change safety](change-safety.md#modification-and-add-thresholds)).
+
+**Entries are not removed before the registry has answered** (from 0.9.1, in review). A
+publication's `filter` may read the identifier (`filter: has(e.muid)`). In 0.9.0 a
+reconciliation or an export that runs before the answers are in deprovisions the entry of
+every entity that has no identifier yet, and the answers add them again: an outage in the
+target for as long as the registry takes. So does a change to a record's arguments that takes
+its entity out of the filter while the registry is asked again. From 0.9.1 an entity that no
+longer passes the filter keeps its entry while the registry is asked about one of its records
+(one with no answer for its current values, or one of a source whose staged records are still
+looked through):
+
+- A reconciliation or an export that would deprovision the entry leaves it as it is, and the
+  log says how many a pass left: `removals held back: their entities wait for the registry
+  publication=identities_out removals=120000`. They are in the log, not in `syncd status`.
+- When the answer comes, the entity is planned again, also when the answer changes nothing of
+  it. With an identifier it stays. A person the registry does not know is no longer waited
+  for: the entry is deprovisioned then, as the filter says (a deletion threshold holds many of
+  those for approval).
+- While the registry is down the entry stays, and so does that of a record whose call failed,
+  until the call is answered. This holds for any reason the filter has: **a leaver the filter
+  takes out keeps the entry while one of their records waits for an answer** (changed values
+  not answered yet, a registry that is down). `syncd status` shows how many records wait, and
+  for how long.
+- Only this removal waits. Modifications and renames go on, an entity that is deleted (its
+  records gone) is deprovisioned at once, an emergency termination is not held, and an entry
+  already leaving by a staged `deprovision` goes on by its clock.
+
+**Still do it in two steps** when a publication's `dn` or an attribute it writes reads the
+identifier (`dn: uid={uid}` with `uid: e.muid`), or a computed group's filter does: only the
+removal of an entry waits for the registry, not these.
+
+1. Add `resolvers` and `resolve`, and the flow and join on the identifier. Leave the
+   publications as they are. Start, and wait until `syncd status` shows no record waiting and
+   the look through each source is logged.
+2. Then change the publications. Changed first, an entry whose DN needs the identifier is left
+   where it is until the answer (`entity lost a DN attribute; leaving the exported entry as
+   is` in the log), an attribute mapped from it is cleared until then, and a computed group
+   whose filter reads it loses the member until then.
+
+**Thresholds judge a load's answers together** (from 0.9.1, in review). A publication's add,
+modification and deletion thresholds judge together what one change brings, until the sources
+are quiescent. A registry's answers arrive after that, a commit each. In 0.9.0 every commit of
+answers is a change of its own: an approval releases what is held, and what the next answers
+bring a moment later is held again. From 0.9.1 the adds, modifications and deletes of the
+commits made while records are being asked about count together, and an approval given
+meanwhile releases what is held and covers what the answers still on their way bring. This
+lasts ten minutes at most, from when the sources went quiet or from the approval; what comes
+later is judged anew, so a load whose answers take longer is judged in windows of ten minutes.
+Records the registry is not asked about now keep nothing open: a call that failed and waits
+for its retry, a registry that is down, a person it does not know, a known answer asked for
+again after `refresh_after`. A load whose every commit of answers stayed under a threshold in
+0.9.0 may now cross it, and wait for `syncd approve`. See
+[Approving](change-safety.md#approving).
+
+**During long operations** (from 0.9.1, in review) records are handed to the resolvers, and
+their answers applied, between the pages of a full sync, of a reconciliation and of a check
+for unmanaged entries. In 0.9.0 the registry is not asked, and no answer applied, for as long
+as one runs. Still not: during the full sync of a rekeyed hash key (whose sources are stopped
+as well), during the export that ends an initial load, and during the reconciliation an
+approval runs. The registry is asked again when they end.
+
+**A single pass** (`syncd run --once`) waits, from 0.9.1 (in review), until the registry has
+answered for what its sources sent before it exports; a call that fails is left to the next
+pass. In 0.9.0 it exports the records of the source that finished last without their
+identifier, pass after pass. A single pass runs no full sync for a configuration file edited
+since the last run, and records nothing of what the file computes: the daemon's next start
+finds the change, or run `syncd full-sync` against the running engine.
+
+**Rehearse it first**, with
+[`syncd dry-run existing`](#the-rehearsal-for-sources-already-loaded): how many records the
+registry will be asked about, what it answers, how many entities merge, and what each
+publication will add, modify, rename and remove, beside its thresholds.
+
+### `syncd resolver ask`
+
+From 0.9.1 (in review). `syncd resolver ask <connector/object> [--unknown | --all]` has the
+registry asked again about one source's records, with no restart, full sync or change of the
+source's mode:
+
+```text
+$ syncd resolver ask hr_a/person
+looking through 120000 staged records of hr_a/person: those with no answer for their current values are asked about (syncd status shows the progress)
+```
+
+| Form | What is asked about |
+|---|---|
+| no flag | The source's staged records are looked through, 500 a turn between the engine's other work, and those with no answer for their current values are asked about: what a start with a new `resolve` does. On a source where everything has its answer it makes no call |
+| `--unknown` | Also, now, the records the registry answered none for, without waiting for `retry_unknown_after` |
+| `--all` | Also every answered record, known ones included: plan for one call per record, as for a first read |
+
+- `--unknown` and `--all` cannot be given together.
+- A record keeps its answer while it is asked again, as with `refresh_after`: nothing is
+  dropped, and no record waits. The answered records are gone through 512 at a time, handed
+  out as the resolver has room (in bulk when it has a bulk procedure). A known record the
+  registry now answers none for keeps its identifier. A record with nothing to ask with is not
+  asked about.
+- The command returns at once with what was queued. The source's line in `syncd status` shows
+  the look and the pass while they go on ("its staged records are being looked through ...",
+  "its answered records are being asked about again"). The log says what the look found
+  (`staged records looked through for ones to ask the registry about ... why="an operator
+  asked"`) and how many requests the pass made (`answered records asked about again, as an
+  operator asked`).
+- It is refused for a source that is not in the configuration (`no source <name> in the
+  configuration (connector/object)`) and for an object without `resolve` (`<source> has no
+  resolve: there is nothing to ask a registry about for its records`).
+- It needs the `operate` [access tier](security.md#access-tiers) (`ResolverAsk`), and is
+  answered between the pages of a full sync or a reconciliation too. There is no page for it
+  in the console.
+- Asked for again while it runs, the source's look and pass start over. A stop ends them: ask
+  again after the start. A call that fails for an answered record is not made again by the
+  command: an answer of none is asked for again after `retry_unknown_after`, a known one after
+  `refresh_after`.
 
 ### Drift
 
@@ -383,9 +635,76 @@ again or the record's values change.
 `syncd status` shows a `resolvers:` line (records waiting, requests in flight, records unknown
 and those unknown too long) and, per resolver, its calls, failures, unknown answers, seconds
 spent, why it is failing (`FAILING:`), when a call last succeeded, the average and 95th
-percentile call time over its last 200 calls, its bulk calls, the records waiting for it and its
+percentile call time over its last 200 calls, its bulk calls, the records waiting for it, from
+0.9.1 (in review) its single calls that timed out while others were answered, and its
 record errors with the last one. Under each view it gives the waiting records by reason, with
-the oldest. The console's engine page has the same in a **Resolvers** card.
+the oldest. The console's engine page has the totals and each resolver in a **Resolvers**
+card.
+
+**From 0.9.1 (in review), one line per source object with a `resolve`** follows the
+`resolvers:` line:
+
+```text
+resolvers: 300 records waiting (oldest since 2m10s ago), 64 requests in flight, 500 unknown to the registry
+  source hr_a/person       staged=120000 known=119000 unknown=500 waiting=300; 200 records have nothing to ask the registry with (every argument is empty)
+  source hr_b/person       staged=80000 unknown=0 waiting=0; its staged records are being looked through for ones to ask about (40000 read)
+```
+
+| Part | What it counts |
+|---|---|
+| `staged` | The source's records in the store, as of the last commit |
+| `waiting` | Records with no answer for their current values: asked about, or to be |
+| `unknown` | Records the registry answered none for |
+| "N records have nothing to ask the registry with (every argument is empty)" | Records every argument of whose `resolve` is NULL: not asked about (shown when not 0) |
+| `known` | Records with an answer of a value for their current values. Left out while the source's staged records are still looked through: those not looked at yet would be among them |
+| "its staged records are being looked through for ones to ask about (N read)" | A look is under way or due: after a start with a new or changed `resolve`, in a full sync, or after `syncd resolver ask` |
+| "its answered records are being asked about again" | A `syncd resolver ask --unknown` or `--all` is under way, or waits for the registry to have room. Not shown for a source with no answer kept: there is nothing to ask about again, and the look asks about all its records |
+
+A record counts once: waiting, else unknown, else with nothing to ask, else known. The counts
+are kept as records change, and the staged count with every commit: the status, published
+every second, walks nothing for them. In 0.9.0 the `resolvers:` lines are missing from
+`syncd status` until the engine's first event; 0.9.1 shows them from the start. The console's
+Resolvers card does not show the lines per source: use the command line. A record with
+nothing to ask with still counts as waiting for a moment, until the engine has given its own
+answer (at the next hand-out, every 100 ms), and for as long as its source's resolver has no
+room or backs off. The count of records with nothing to ask is of records the registry was
+asked nothing else about: one that another `resolve` of its object got an answer of none for
+counts as unknown.
+
+**`syncd correlation explain`** (from 0.9.1, in review) explains one record and changes
+nothing:
+
+```text
+$ syncd correlation explain --view identities --source hr_b/person --anchor P1
+hr_b/person P1 (anchor_key=5031) in view identities
+  staged: yes
+  resolve muid (registry/muid):
+    argument 1 (@EmployeeNumber): NULL
+    argument 2 (@NationalId): a value
+    argument 3 (@EmployeeType): a value
+    answer: none yet
+  queue: waiting for an answer since 2m0s ago; handed out (muid): a call is under way, or its answer waits to be applied
+  view identities: waits to join: registry (since 2m0s ago)
+    join rule 1 (muid): does not apply to the record (a condition has no value to match with, or its `when` does not hold)
+    join rule 2 (nationalId, employeeType): finds 1 entity
+```
+
+- It says whether the record is staged; for each `resolve` of its object which arguments are
+  NULL, whether it has an answer for its current values, how old the answer is and whether the
+  registry knew the record; where it is in the resolvers' queue (waiting since, handed out,
+  when it is asked next after a failed call, due); and in the view the entity it is joined to,
+  or why it waits (as `syncd correlation waiting` says it) and how many entities each of its
+  join rules finds now.
+- `syncd correlation explain --view <view> --source <connector/object> --anchor <anchor>
+  [--reveal] [--json]`. `--anchor-key <hex>` (as `correlation waiting` lists it) names a
+  record whose anchor is not text, in place of `--anchor`. A record the engine does not hold
+  answers `not staged: the engine holds no such record of <source>`, and the command still
+  exits 0.
+- **It never shows an argument's value or the answer's value** (national IDs, the MUID)
+  unless `--reveal` is given, under the usual reveal rules: the listener must allow reveals,
+  and the caller hold the `operate` tier; each reveal is logged. Without it the `read` tier is
+  enough. The control API serves it as `ExplainRecord`. There is no page for it in the
+  console.
 
 - `syncd resolver call <connector/name> <arg>...` (`NULL` for NULL) makes one call from this
   host with the engine's configuration and credentials, and prints the answer or the error.
@@ -428,6 +747,21 @@ every 100 ms. The sources are read at about 16,000 to 21,000 records a second, a
 read at about 70,000. The bench's peak memory (RSS) was 634 to 698 MiB across these runs. See
 [Sizing, availability and recovery](availability-and-sizing.md#the-master-user-record) for the
 engine's memory.
+
+Those figures are from **debug builds**: read them as an upper bound. 0.9.1's notes (in review)
+measure the same bench with **release builds** on the same kind of machine (4 vCPU), 0.9.1
+against 0.9.0:
+
+| Registry calls | 0.9.0 | 0.9.1 (in review) |
+|---|---|---|
+| single, `concurrency: 4`, 0.74 ms a call | 78.5 s (2,593 answers a second) | 78.5 s (2,593 answers a second) |
+| bulk of 500, `concurrency: 4`, 1.9 ms + 0.032 ms a record | 11.8 s (19,700 answers a second) | 11.6 s (19,800 answers a second) |
+
+Reading (about 160,000 records a second for A, 125,000 for B, 540,000 unchanged) and peak
+memory (about 700 MiB) are the same in both. What 0.9.1 adds per record is counters kept as
+records change; a debug build of 0.9.1 is about 5% slower than 0.9.0's on the same load. The
+registry is still a sleep in the bench, and the daemon was not timed end to end against a
+registry.
 
 ## The identity ledger
 
@@ -487,7 +821,7 @@ its key once.
 | `syncd identity show <view> <key> [--format] [--reveal]` | The state, entities, records, events and current values; how many events and spans were dropped, whether the fingerprint was made under another configuration, and whether it is of an earlier key attribute |
 | `syncd identity history <view> <key> [--limit N] [--format] [--reveal]` | Newest first (200 by default), across every entity of the key, the keys merged into it and its rehires |
 | `syncd identity at <view> <key> --time 2026-03-01T09:00:00Z [--format] [--reveal]` | The records and values at that instant (**point in time**), rebuilt from the entity history. It says so when history was pruned before then, when the identity's events before then were erased or dropped, or when the key did not exist yet |
-| `syncd identity confirm <view> <key> [--reason R]` | Lets records waiting as `reused` with this key go on (audited). `--reason` is needed under `correlation.require_reason`; refused under `correlation.four_eyes`. The console's **Confirm key** does the same |
+| `syncd identity confirm <view> <key> [--reason R]` | Lets records waiting as `reused` with this key go on (audited); from 0.9.1 (in review) it also confirms the key for the records of an entity held for it (see [Keys are never reused](#keys-are-never-reused)). `--reason` is needed under `correlation.require_reason`; refused under `correlation.four_eyes`. The console's **Confirm key** does the same for a record that waits |
 | `syncd identity erase <view> <key>` | Erases a retired or merged identity now, as `retain_for` does; refused for an active one (audited) |
 
 Sensitive attributes are masked unless `--reveal`, under the usual reveal rules. The control
@@ -522,6 +856,60 @@ webhooks send `identity.key-reused`.
   command line and the direct route are refused (409), and **Confirm key** proposes it instead
   (a `confirm_key` proposal, with its reason), for another operator to approve on the same
   page.
+
+**A record that is joined already.** A record whose key changes, while it is joined, to a
+**retired** key with another fingerprint leaves its entity and waits as `reused`, in both
+releases: that key was another person's for certain, and nothing of it is taken over until it
+is confirmed. A joined record that comes to bring the key of another **live** identity with
+another fingerprint is treated differently by the two releases:
+
+- **0.9.0** takes the record off its entity to wait as `reused`. Alone on it, the entity is
+  deleted and its exported entry deprovisioned.
+- **From 0.9.1 (in review)** the record stays on its entity, and the entity is **held** for an
+  operator (quarantined: "held for the identity key M123: its record hr_b/person P1 brings the
+  key with another fingerprint than the ledger's; it stays joined, and takes nothing of the
+  key. ..."). Its entry stays as it is, and nothing of the key goes over to it. `syncd status`
+  counts the entity as held, `syncd quarantine` lists it, the alert is `SyncdQuarantined`
+  (not `SyncdIdentityKeyReused`: the record is no longer counted under
+  `syncd_unmatched_by_reason{reason="reused"}`), and the key's history records `key-reused`.
+  The hold is lifted when the fingerprints agree (the value corrected at a source, or in the
+  flows) or the registry gives the record another key. `syncd identity confirm` confirms the
+  key for a held entity's record too, which then joins the key's identity. Under
+  `correlation.four_eyes` that confirmation cannot be given: the command is refused, and the
+  Correlation page proposes a confirmation only on a record that waits. Make the values agree.
+
+**Two sources that write the fingerprint differently.** The fingerprint is made from the
+values the sources flow, without spaces, punctuation and case: `123-45-6789` and `123456789`
+are one fingerprint. Anything else is another one: a leading zero one source lost
+(`012345678` and `12345678`), a prefix (`US-123456789`), a national ID one source flows as a
+hash. The key then has the fingerprint of whichever record was settled first, and the other
+source's record of the same person brings "another person's" value, for every person both
+sources hold:
+
+- a record that was not joined yet waits as `reused` (`syncd correlation waiting --view
+  identities --reason reused`; `SyncdIdentityKeyReused` after 15 minutes);
+- a record that was joined already (the sources were loaded before the registry answered,
+  both answered in one batch; or the registry moved a record to a live key) is taken off its
+  entity in 0.9.0, **for every such person**, with the entity deleted and its entry
+  deprovisioned; from 0.9.1 (in review) it stays, and its entity is held (`syncd quarantine`,
+  `SyncdQuarantined`).
+
+Do not confirm them one by one. Make both sources flow the same value, in the flows of the
+fingerprint attribute:
+
+```yaml
+flows:
+  # B lost the leading zero: nine digits from both sources.
+  nationalId: 'size(digits(source.national_id)) == 8 ? "0" + digits(source.national_id) : digits(source.national_id)'
+```
+
+Or flow the same `hmac_sha256()` of it from both; a source that has only a hash cannot be
+compared with one that has the value. Check it first on a copy or with the
+[first-load dry run](#the-first-load-dry-run): every person of both sources should join, none
+wait as `reused`. Applied, the new flows recompute the entities (a full sync), the fingerprints
+agree, and the records waiting or held join their identities. Confirm the key only for the few
+people whose values differ for a reason of their own, such as a national ID corrected in one
+system.
 
 ### Merges in the registry
 
@@ -684,6 +1072,7 @@ and suggestions scored on a person's name and date of birth.
 | Take a record off its entity, to correlate anew | `syncd correlation unjoin --view <v> --source <s> --anchor-key <hex> [--reason]` | **Unjoin** on the explorer's entity page, **Wait for correlation** |
 | **Split**: take it off and give it an identity of its own at once | the same with `--new-identity` | **Unjoin**, **New identity (split)**, which shows what becomes of the identities before anything changes; audited as `correlation.split` |
 | List the waiting records | `syncd correlation waiting --view <v> [--source] [--reason ambiguous\|conflict\|registry\|reused\|duplicate\|require\|no-match] [--limit]` | The Correlation page, with a filter by reason (counts and the oldest age) |
+| Explain one record, read-only (from 0.9.1, in review) | `syncd correlation explain --view <v> --source <connector/object> --anchor <anchor> [--reveal] [--json]`: see [Health](#health-and-what-to-do-when-it-fails) | None: the command line only |
 
 A split record leaves its entity at once, is **pinned** to its new one like a record joined by
 hand, and is held back from the targets until its identity is settled; the ledger ends its span
@@ -1022,6 +1411,160 @@ target, how many are at their DN already, would be adopted, would conflict or wo
   `config.first_load.started` before the engine is asked and `config.first_load` with the
   outcome. The console waits nine minutes (503 past 540 s): run a longer one with the CLI.
 - Only LDAP targets are listed; for other targets the adds are counted, not told apart.
+- **In 0.9.0 the dry run acknowledges what it reads**, which a source takes as "kept": a CSV
+  source deletes its done file, so the real load finds nothing to read. From 0.9.1 (in
+  review) it acknowledges nothing.
+
+### The rehearsal for sources already loaded
+
+From 0.9.1 (in review). The first-load dry run starts from an empty store, so it cannot say
+what a configuration does to records that are loaded already. `syncd dry-run existing`
+rehearses against the store the engine has, and changes nothing. Use it for a `resolve` added
+to loaded sources or changed, and before the first start of 0.9.1 on a store of 0.9.0 (see
+[Upgrading from 0.9.0 to 0.9.1](install.md#upgrading-from-090-to-091)).
+
+```bash
+syncd dry-run existing [new.yaml] [--engine] [--json | --format text|json] [--sample 20]
+    [--no-registry] [--max-seconds N] [--registry-connections N]
+    [--scratch-dir DIR] [--max-records N] [--min-free-mb MIB]
+```
+
+Without a file it rehearses the configuration of `-c` (`SYNCD_CONFIG`), the one the engine
+runs: that is the form for an upgrade. With a file it reads that one. It has two forms:
+
+| Form | Where it runs | When |
+|---|---|---|
+| With `--engine` | The running engine rehearses, on a checkpoint of its own store, off its run loop: it goes on reading its sources and writing its targets meanwhile. In an HA pair, ask the active engine | A `resolve` added or changed on an engine that already runs 0.9.1. It is the control API's `ExistingDryRun`: the `operate` tier for the running configuration, and the **`configure` tier for a file sent as a candidate** (see the note below) |
+| Without `--engine` | The command rehearses in its own process, on the store of a stopped engine or of a restored backup. It refuses while an engine runs on the store (`an engine runs on the store in <dir> (process N): ask it for the rehearsal (--engine), or stop it first`). Run it as the engine's user, with the engine's environment file: it reads the store's files and the secrets the configuration names (the registry's password, hash keys). Without `--engine`, a file named together with another one in `-c` is refused | An upgrade: the rehearsal has to be made by the new version's binary, which the running engine is not yet. Also a host without the memory for a second engine: restore a backup elsewhere (`syncd restore`) and rehearse there |
+
+!!! warning "A candidate file with `--engine` needs the `configure` tier"
+    `syncd dry-run existing new.yaml --engine` sends the file to the engine as a candidate
+    configuration, which needs the `configure` tier, as `syncd dry-run first-load new.yaml
+    --engine` does. On a host in strict
+    [control API access](operator-guide.md#control-api-access) (every host installed with
+    0.5.0 or later) the command line's certificate and the control socket stop at `operate`,
+    and the command is refused: `refused: a rehearsal of another configuration than the
+    running one needs the configure tier: it calls the registry with the environment's
+    secrets`. The console has no page for the rehearsal.
+    On such a host, rehearse a new configuration with the offline form instead (the engine
+    stopped, or a backup restored on another host), or with a client certificate listed under
+    `configure`. `syncd dry-run existing --engine` without a file (the running configuration)
+    needs `operate` only.
+
+What it does, on the copy:
+
+1. It opens an engine of its own on the copy with the configuration, and recomputes every
+   entity under its rules, as a reload does.
+2. It looks through the staged records of every source with a `resolve`, and finds those with
+   no answer for their current values: the records a start will ask about. With an unchanged
+   `resolve` on a store where everything was asked, it finds none.
+3. It asks the registry about them, and applies the answers: records join, and two entities of
+   one person merge, as they will.
+4. It plans every publication against a recorder, and counts what each would do.
+
+```text
+rehearsal of the existing store in 412.6s: 200000 records staged
+source hr_a/person: 120000 records staged; its resolve is new or changed: the next start looks through them
+  120000 records to ask about (0 waited already); 200 with nothing to ask with (answered none by the engine, no call)
+  119800 asked: 119300 known, 500 unknown to the registry, 0 errors; 0 not asked
+source hr_b/person: 80000 records staged; its resolve is new or changed: the next start looks through them
+  80000 records to ask about (0 waited already)
+  80000 asked: 79700 known, 300 unknown to the registry, 0 errors; 0 not asked
+resolver registry/muid: 199800 to ask, 199800 asked, 199000 known, 800 unknown to the registry, 0 errors, 400 calls (400 bulk, 0 failed); a call took 310 ms on average, 720 ms at the 95th percentile
+view identities: 200000 entities before, 120300 after: 79700 merged away, 0 created
+publication identities_out -> directory: 200000 entries exported; 0 to add, 119300 to modify, 0 to rename, 80700 to remove
+  deletion_threshold 10%: 80700 of 200000 entries: CROSSED, the engine would hold them until approved
+  uid=10023,ou=People,dc=example,dc=com	modify	employeeNumber
+  uid=77120,ou=People,dc=example,dc=com	remove	deleted
+complete: yes; nothing was changed
+```
+
+The report gives, as text or JSON (`--json`; keep it with the change):
+
+- per source with a `resolve`: records staged, whether the next start looks through them (its
+  `resolve` is new or changed), records to ask about, lookups answered (known, unknown to the
+  registry, errors), lookups with nothing to ask with, and lookups not made;
+- per resolver: lookups to make and made, calls (bulk, failed), a call's mean time and its
+  95th percentile, and why it was left if it was;
+- per view: entities before and after, entities merged away, entities created, records
+  waiting by reason (before, after, and those that did not wait before, with samples),
+  entities quarantined;
+- per publication: entries exported before, entries to add, modify, rename (a DN change) and
+  remove (deleted, or disabled or moved aside as its `deprovision` says), the removals held
+  back because the entity still waits for the registry, and each of its thresholds judged on
+  those counts, with samples;
+- `complete`, and why not when it is not. The command exits non-zero when the report is not
+  complete.
+
+A sample names a record by its source and anchor, an entry by its DN, and a modify by the
+attributes it changes: never a value.
+
+**What it guarantees:**
+
+- **The engine's store is not written.** Every write of the rehearsal goes to the copy. The
+  engine's store keeps no trace of it: the next start still makes its look, and still asks.
+  The offline form reads the store's files and writes none of them.
+- **No source is read, and none is told anything.** No connector is started; nothing is
+  acknowledged to a source.
+- **No target is connected to.** The publications are planned against a recorder. What the
+  store says is exported is what an entry is compared with: an entry changed in the target
+  behind the engine's back is not seen (drift detection finds those).
+- **The registry is only called through its procedures**, as the engine calls it.
+- **The copy is removed** when the rehearsal ends, fails or is cancelled. One a killed process
+  left (a `.rehearsal-*` directory) is removed by the next rehearsal there and at the engine's
+  next start.
+
+**How it asks the registry:**
+
+- As the first-load dry run: each record once, with the resolver's own `timeout_secs` and
+  `bulk` procedure, over half the resolver's `concurrency` in connections (at least one)
+  beside the engine's own; `--registry-connections` (`SYNCD_DRY_RUN_REGISTRY_CONNECTIONS`)
+  sets another number. A resolver that fails three times in a row is left: its remaining
+  records are not asked about, the report says why, and it is not complete.
+- **`--no-registry` makes no call at all.** The report then says how many lookups a start
+  would make ("N lookups would be made (none was)"), and plans the publications as they stand
+  before any answer. Use it first, to know the load before putting it on the registry.
+- `--max-seconds N` stops asking after N seconds. The records left are not asked about, the
+  publications are planned with the answers there are, and the report is not complete.
+- Answers a record already has that fall due again (`retry_unknown_after`, `refresh_after`)
+  are counted and not asked for: the engine asks for them as it runs.
+- **The real start asks again: the registry gets these calls twice.** Run it when the registry
+  can take that (see [Sizing the registry](#sizing-the-registry)).
+
+**Its limits:**
+
+- **The copy** is a checkpoint: hard links to the store's files, made in the data directory,
+  so it costs no space at first. It grows with what the rehearsal's engine writes, to about
+  the store's size when every record is asked about. The rehearsal refuses to start unless the
+  disk has the store's size free and `--min-free-mb` (`SYNCD_DRY_RUN_MIN_FREE_MB`, 1,024)
+  beside it, and stops, incomplete, when less than `--min-free-mb` is left. `--scratch-dir`
+  (`SYNCD_DRY_RUN_DIR`) makes the copy elsewhere; on another file system the files are copied,
+  and twice the store's size must be free.
+- **A second engine in memory.** The rehearsal's engine keeps the indexes of every record, as
+  the engine does, beside the running engine's with `--engine`. Above `--max-records` staged
+  records (`SYNCD_DRY_RUN_MAX_RECORDS`, 2,000,000 by default, 0 for no limit) it refuses.
+  With `--engine` the limits are the engine's: `SYNCD_DRY_RUN_*` in the engine's environment.
+  It has not been measured on a large store yet.
+- **One at a time.** It holds the same lock as a first-load dry run (`.first-load.lock` in the
+  directory of its copy; the file stays): one of either at a time there, and one at a time in
+  the engine, beside a simulation too. Ctrl-C stops it; in the engine it stops at its next
+  step when its caller goes, and when the engine stops, reloads or steps down in an HA pair.
+- **Thresholds.** A publication's deletion, modification and add thresholds are judged on the
+  rehearsal's counts together, as the engine judges what a registry's answers bring. A
+  crossed threshold is reported, and its changes are counted all the same. Change windows and
+  canaries are left out: every change is counted, whenever it would be written. A connector's
+  `deletion_threshold` is not judged (no source is read), and a publication in report mode is
+  not counted.
+- **What is pending already is counted too.** Changes the store holds back or has failed to
+  write (held for approval, waiting for a retry) are planned with the rest: rehearse the
+  running configuration first (no file) to see them alone.
+- **As of the copy.** Records a source sends after the checkpoint are not in it. A source the
+  configuration adds has no record in the store: the report says so, and the first-load dry
+  run is the one for it.
+- **Order.** The engine exports as the answers come, a commit at a time; the rehearsal plans
+  once, at the end. The counts are of the same changes; which entity of a merged pair stays
+  may differ, and with it which entry is modified and which removed.
+- **No page in the console**: use the command line.
 
 ### Adopting existing entries by key
 
@@ -1063,14 +1606,19 @@ run reports adoptions and conflicts exactly as the LDAP connector decides them.
 5. **First-load dry run** with the production configuration. Check every source read in full,
    the registry's unknown and errors, the records that would wait and why, the duplicates, the
    adoptions and conflicts. Fix and run again until the report is what you expect; keep the JSON
-   report with the change.
+   report with the change. The dry run models a first load into an empty store. For a registry
+   added to sources that are loaded already, a changed `resolve`, or the upgrade to 0.9.1, run
+   [the rehearsal](#the-rehearsal-for-sources-already-loaded) instead (from 0.9.1, in review):
+   first with `--no-registry` for the number of calls, then without. Check the records asked
+   about against what the registry can take, the unknown and the errors, the entities merged,
+   the records that newly wait, and each publication's removals beside its deletion threshold.
 6. **First load.** Start the engine. A publication's `add_threshold` holds the first load's adds
    for approval (`syncd held`, `syncd approve`) until the joins look right. Watch `syncd status`
    until nothing waits for the registry.
 7. **Alerts.** Load the 0.9.0 alert rules, and watch `SyncdResolverFailing`,
    `SyncdResolverUnknownAgeing`, `SyncdUnmatchedConflict`, `SyncdIdentityKeyReused`,
    `SyncdSourceDuplicates`, the data-quality alerts and the dead letters (adopt conflicts are
-   dead letters).
+   dead letters). 0.9.1's rules file (in review) adds `SyncdRegistryHeldNotAsked`.
 8. **Retention.** Set `identity.retain_for` and `engine.history` to your records policy, and
    the console's escalation retention if the defaults do not suit.
 
@@ -1079,8 +1627,10 @@ run reports adoptions and conflicts exactly as the LDAP connector decides them.
 | Metric | What |
 |---|---|
 | `syncd_resolver_waiting`, `syncd_resolver_waiting_oldest_seconds`, `syncd_resolver_in_flight` | Records with no answer for their current values, the oldest wait, and requests in flight (one per attribute a record waits on) |
-| `syncd_resolver_unknown`, `syncd_resolver_unknown_ageing` | Records the registry does not know, and those past `unknown_alert_after` |
+| `syncd_resolver_unknown`, `syncd_resolver_unknown_ageing` | Records the registry does not know, and those past `unknown_alert_after`. At the first start of 0.9.1 (in review) both drop by the records with nothing to ask with, which are counted apart from then on |
+| `syncd_resolver_source_staged`, `syncd_resolver_source_known`, `syncd_resolver_source_unknown`, `syncd_resolver_source_waiting`, `syncd_resolver_source_nothing_to_ask`, `syncd_resolver_source_looking` {source} | From 0.9.1 (in review), per source object with a `resolve`: the counts of its line in `syncd status`. `_known` is absent while the source's staged records are looked through; `_looking` is 1 while a look is under way or due |
 | `syncd_resolver_calls_total`, `_failures_total`, `_request_errors_total`, `_unknown_answers_total`, `_seconds_total`, `_forgotten_total` {resolver} | Single calls, failed calls, record errors, answers of none, time spent, known MUIDs that came back unknown |
+| `syncd_resolver_slow_calls_total` {resolver} | From 0.9.1 (in review): single calls that timed out while others were answered (0.9.0 counts them as record errors) |
 | `syncd_resolver_bulk_calls_total`, `_bulk_requests_total`, `syncd_resolver_bulk_batch_size`, `syncd_resolver_bulk_disabled` {resolver} | Bulk calls and their requests, the batch size while reduced, and 1 while the bulk procedure is turned off |
 | `syncd_resolver_failing`, `syncd_resolver_last_success_timestamp_seconds` {resolver} | 1 while the registry fails (not a record error, not bulk turned off); the last success (the start time until the first) |
 | `syncd_resolver_records_waiting`, `syncd_resolver_records_waiting_oldest_seconds` {resolver} | Per resolver |
@@ -1099,13 +1649,16 @@ run reports adoptions and conflicts exactly as the LDAP connector decides them.
 | `SyncdEscalationAgeing` | A record has waited longer than its reason's threshold, for 30 minutes |
 | `SyncdIdentityKeyReused` | Records have waited as `reused` for 15 minutes |
 | `SyncdSourceDuplicates` | Records of one source have shared a join key for an hour |
+| `SyncdRegistryHeldNotAsked` | From 0.9.1 (in review). A view has had records waiting with the reason `registry` for 15 minutes while no record waits for a resolver, no resolver is failing and no source's staged records are being looked through, for 5 minutes: the records are held, and nothing asks the registry about them. `syncd resolver ask <connector/object>` |
 
-The eight are in `syncd-alerts.yaml` (the packaging copy and the Helm chart's are the same
-file); load them on upgrade. There is no alert on record errors
-(`syncd_resolver_request_errors_total`) and no metric for mismatches. The runbook
-(`docs/RUNBOOK.md`) has an entry for each situation: a resolver failing, a reused identity key,
-escalations ageing, duplicates in one source, a hash key changed, an entry not adopted, the
-first-load dry run, and source records that disagree. See also
+The first eight are in 0.9.0's `syncd-alerts.yaml` (the packaging copy and the Helm chart's are
+the same file); 0.9.1's file (in review) adds the ninth. Load them on upgrade. There is no alert
+on record errors (`syncd_resolver_request_errors_total`) or slow calls, and no metric for
+mismatches. The runbook (`docs/RUNBOOK.md`) has an entry for each situation: a resolver failing,
+a reused identity key, escalations ageing, duplicates in one source, a hash key changed, an
+entry not adopted, the first-load dry run, and source records that disagree; at 0.9.1 also
+"Records are held for the registry but not asked about" and "Before a registry is added to
+loaded sources, or an upgrade: the rehearsal". See also
 [Troubleshooting](troubleshooting.md#the-master-user-record).
 
 ## Known limitations
@@ -1142,3 +1695,52 @@ From 0.9.0's notes and the code at the tag `v0.9.0`:
   checks free space every 50,000 records rather than reserving it; a run longer than nine
   minutes needs the CLI; rekeying is a full sync; three national ID schemes (US, UK,
   Netherlands), others through `luhn()`, `mod11()` or a custom function.
+
+**0.9.0 only**, fixed in 0.9.1 (in review): a `resolve` added to sources already loaded from a
+stream or a delta read asks about nothing; two entities of one person stay two without an
+`identity` ledger; a single pass exports before its answers; entries are deprovisioned before
+the registry has answered; the registry is not asked during a full sync or a reconciliation; a
+threshold judges a load's answers a commit at a time; a joined record that brings a live key
+with another fingerprint is taken off its entity; a configuration file edited while the engine
+was stopped is not recomputed; and a first-load dry run acknowledges what it reads. Each is
+described above, with what 0.9.0 does.
+
+From 0.9.1's notes (in review) and the binary built at `02022b2`:
+
+- **A configuration file** edited in the same restart as an upgrade, on an engine of an HA
+  pair, or loaded only by single passes, is not recomputed at the start: run `syncd full-sync`
+  (see [Changing the configuration](configuration.md#changing-the-configuration)).
+- **The ledger**: an entity held for a key's fingerprint cannot be confirmed under
+  `correlation.four_eyes` (the command is refused, and the Correlation page proposes a
+  confirmation only on a record that waits): make the values agree.
+- **Warnings**: the one about a source that joins on an attribute it has no flow for looks at
+  flows only.
+- **Removals held back**: the removal waits for as long as the registry gives no answer for
+  the record, so a leaver the `filter` takes out keeps the entry meanwhile if one of their
+  records waits (changed values not answered yet, a registry that is down). A deleted record
+  and an emergency termination are not held. Only the removal waits: a publication whose `dn`
+  or attributes read the identifier, or a computed group whose filter does, still sees
+  entities without it until the answers are in. The removals held back are in the log, not in
+  `syncd status`.
+- **Thresholds**: a load whose answers take longer than ten minutes is judged in windows of
+  ten minutes; an approval covers the rest of its window, and what arrives after is held
+  again.
+- **Long operations**: the export after an initial load, and the reconciliation an approval
+  runs, give the resolvers no turn; the registry is asked again when they end.
+- **The console**: the Resolvers card shows the totals and each resolver, not the lines per
+  source, and there is no page for `resolver ask`, `correlation explain` or `dry-run
+  existing`. 0.9.1 changes no console page.
+- **The rehearsal** plans the publications once, after the answers, while the engine exports
+  as they come: the counts are of the same changes, but which entity of a merged pair stays
+  may differ. It compares with what the store says is exported, not with the targets; leaves
+  change windows and canaries out; does not count a publication in report mode; counts
+  changes that were pending already; and with `--engine` and a candidate file needs the
+  `configure` tier.
+- **`syncd resolver ask`**: a look or a pass it started does not survive a stop (ask again
+  after the start), and a call that fails for an answered record is not made again by the
+  command.
+- **Records with nothing to ask with** still wait a moment for the engine's own answer, and
+  while their source's resolver has no room or backs off; one that another `resolve` of its
+  object got an answer of none for counts as unknown.
+- **Performance**: the release-build figures are from the bench, whose registry is a sleep;
+  the rehearsal has not been measured on a large store.
