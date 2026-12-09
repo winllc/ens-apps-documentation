@@ -16,7 +16,7 @@ This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag 
 `4a9a6ab`, the latest release). 0.9.0 adds [registry resolvers](#registry-resolvers-stored-procedures)
 to SQL Server connectors, and `adopt.key` to LDAP publications (see
 [Master user record](master-user-record.md)). 0.9.1, which is in review (pull request #201 of
-the source repository, head commit `240c025`; not yet tagged or published), changes how a
+the source repository, head commit `02022b2`; not yet tagged or published), changes how a
 resolver's records are asked about ([Registry resolvers](#registry-resolvers-stored-procedures)),
 what a resumed stream and a scheduled scrape show in `syncd status`, and when a scheduled
 scrape that was a stream reads ([Read modes](#read-modes)). 0.8.1 makes sources that stop answering fail (see

@@ -8,7 +8,7 @@ disabled at once and deleted ninety days later, a group that expires. All of thi
 commit `4a9a6ab`, the latest release); 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
 record](master-user-record.md) uses its thresholds: an `add_threshold` holds a first load's adds,
 and a `modification_threshold` the values a hash key's change rewrites). 0.9.1, which is in
-review (pull request #201 of the source repository, head commit `240c025`; not yet tagged or
+review (pull request #201 of the source repository, head commit `02022b2`; not yet tagged or
 published), changes three things for a publication whose view asks a registry: the thresholds
 judge a load's answers together, an approval covers the answers still on their way
 ([Approving](#approving), [Modification and add thresholds](#modification-and-add-thresholds)),

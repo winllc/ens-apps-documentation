@@ -3,7 +3,7 @@
 syncd has these programmable interfaces. This page describes syncd 0.8.1 (tag `v0.8.1`, commit
 `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release).
 **0.9.1**, which is in review (pull request #201 of the source repository, head commit
-`240c025`; not yet tagged or published), adds nothing to the console's API (333 operations, as
+`02022b2`; not yet tagged or published), adds nothing to the console's API (333 operations, as
 0.9.0: the console compiles against the new engine API and exposes none of it) and, on the
 engine's control API, three RPCs (`ResolverAsk`, `ExplainRecord`, `ExistingDryRun`), status
 fields and seven metrics, marked "from 0.9.1 (in review)" under

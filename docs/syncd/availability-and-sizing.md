@@ -31,7 +31,7 @@ saves waiting on it): see [Sizing the console for governance](#sizing-the-consol
 ledger and the first-load dry run have sizes of their own
 ([The master user record](#the-master-user-record)), and its store, still in format 2, gains data
 0.8.1 cannot always read back ([Rolling back an upgrade](#rolling-back-an-upgrade)).
-0.9.1, which is in review (pull request #201 of the source repository, head commit `240c025`;
+0.9.1, which is in review (pull request #201 of the source repository, head commit `02022b2`;
 not yet tagged or published), is noted in [The master user record](#the-master-user-record):
 its notes measure the first load with release builds, it adds a rehearsal that runs beside
 the engine, and from it a restart with an edited configuration file may run a full sync.

@@ -17,7 +17,7 @@ operator guide, `docs/connectors/registry-resolvers.md`, its worked example,
 
 It also describes **syncd 0.9.1**, which is **in review**: pull request #201 of the source
 repository (`winllc/ldap-sync-merge-view`), branch `claude/modest-mayer-onyb29`, head commit
-`240c025`; not yet tagged or published. The latest published release remains 0.9.0. What 0.9.1
+`02022b2`; not yet tagged or published. The latest published release remains 0.9.0. What 0.9.1
 changes is marked "from 0.9.1 (in review)", from its notes (`docs/releases/0.9.1.md`), the guide
 and runbook at that commit, and the binary built from it. Upgrading is in
 [Upgrading from 0.9.0 to 0.9.1](install.md#upgrading-from-090-to-091).
@@ -1705,7 +1705,7 @@ with another fingerprint is taken off its entity; a configuration file edited wh
 was stopped is not recomputed; and a first-load dry run acknowledges what it reads. Each is
 described above, with what 0.9.0 does.
 
-From 0.9.1's notes (in review) and the binary built at `240c025`:
+From 0.9.1's notes (in review) and the binary built at `02022b2`:
 
 - **A configuration file** edited in the same restart as an upgrade, on an engine of an HA
   pair, or loaded only by single passes, is not recomputed at the start: run `syncd full-sync`

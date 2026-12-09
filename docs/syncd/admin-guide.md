@@ -106,7 +106,7 @@ released on its own) and reworks the governance pages. For administrators:
   is `data.exported` ([What is recorded](#what-is-recorded)).
 - The console's database goes from schema 60 to 62. Roles and token scopes do not change.
 
-0.9.1, which is in review (pull request #201 of the source repository, head commit `240c025`;
+0.9.1, which is in review (pull request #201 of the source repository, head commit `02022b2`;
 not yet tagged or published), changes nothing in the console: no page, route, role, audit
 event or setting, and its database stays at schema 62. What it adds for the master user record
 (`syncd resolver ask`, `syncd correlation explain`, the rehearsal `syncd dry-run existing`,

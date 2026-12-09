@@ -121,7 +121,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
 
 !!! note "0.9.1, in review"
     **0.9.1** is in review: pull request #201 of the source repository
-    (`winllc/ldap-sync-merge-view`), branch `claude/modest-mayer-onyb29`, head commit `240c025`;
+    (`winllc/ldap-sync-merge-view`), branch `claude/modest-mayer-onyb29`, head commit `02022b2`;
     not yet tagged or published. The latest published release remains 0.9.0 (tag `v0.9.0`,
     commit `4a9a6ab`): install it, and use its files in the examples on this page. 0.9.1 fixes
     faults of the [master user record](master-user-record.md) and adds the commands an operator
@@ -129,7 +129,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
     the configuration are unchanged (see
     [Upgrading from 0.9.0 to 0.9.1](#upgrading-from-090-to-091)). Its notes are
     `docs/releases/0.9.1.md` on that branch. That section was written from the notes and the
-    binary built at `240c025`, before any release run: what the run publishes, and whether it
+    binary built at `02022b2`, before any release run: what the run publishes, and whether it
     is signed, is not known yet.
 
 !!! warning "0.5.0 to 0.9.0: unsigned, and no package repositories yet"
@@ -2028,7 +2028,7 @@ what changes first.
 
 !!! note "0.9.1 is in review"
     0.9.1 is not yet tagged or published (pull request #201 of the source repository, branch
-    `claude/modest-mayer-onyb29`, head commit `240c025`): there is nothing to download yet,
+    `claude/modest-mayer-onyb29`, head commit `02022b2`): there is nothing to download yet,
     and 0.9.0 remains the latest release. This section is written from its notes
     (`docs/releases/0.9.1.md`, "Upgrading from 0.9.0"), its guide and runbook, and the binary
     built at that commit, so that the upgrade can be planned.

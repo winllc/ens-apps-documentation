@@ -3,7 +3,7 @@
 Symptoms, likely causes and fixes, for syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`) and the
 releases after it, up to 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`, the latest), each noted where it changes something, and for 0.9.1, which is in review
-(pull request #201 of the source repository, head commit `240c025`; not yet tagged or
+(pull request #201 of the source repository, head commit `02022b2`; not yet tagged or
 published) and marked "0.9.1 (in review)". Start with
 `sudo syncd status`, `sudo syncdctl status` and the journal (`journalctl -u syncd -u syncd-console
 -e`). Commands, metrics and alert rules are in the [Operator guide](operator-guide.md); settings

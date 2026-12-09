@@ -24,7 +24,7 @@ It has two parts:
     before it is 0.8.1 (`v0.8.1`, `f102341`). What is new in 0.9.0 is marked as such, and the
     [Master user record](master-user-record.md) is 0.9.0's only. The pages also describe
     **0.9.1**, the release in review (pull request #201, branch `claude/modest-mayer-onyb29`,
-    head commit `240c025`; not yet tagged or published): what it changes is marked "from 0.9.1
+    head commit `02022b2`; not yet tagged or published): what it changes is marked "from 0.9.1
     (in review)". Where the code and a README
     disagree, these pages follow the code and say so. Each page names the release it
     describes. A few long pages (sizing and availability, reports) were not read through again
@@ -39,7 +39,7 @@ It has two parts:
     [master user record](master-user-record.md) (below), and the console's database schema goes
     from 60 to 62; see [Upgrading from 0.8.1 to 0.9.0](install.md#upgrading-from-081-to-090).
     **0.9.1**, fixes to the master user record, is in review (pull request #201 of the source
-    repository, head commit `240c025`) and not yet tagged or published: what its release run
+    repository, head commit `02022b2`) and not yet tagged or published: what its release run
     publishes is left to its release page.
     0.8.1 (6 December 2026) fixes lock-ups and slowdowns under load: the console no longer waits
     without end (more requests answer `503` "busy"), saving a configuration starts a full sync

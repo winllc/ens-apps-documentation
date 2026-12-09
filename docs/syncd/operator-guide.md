@@ -6,7 +6,7 @@ changes, unmanaged entries, backups, the support bundle, an active/passive pair,
 air gap, monitoring, certificates, the master key and the password keys. It describes syncd 0.8.1
 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release),
 marked "from 0.9.0", and 0.9.1, which is in review (pull request #201 of the source repository,
-head commit `240c025`; not yet tagged or published), marked "from 0.9.1 (in review)".
+head commit `02022b2`; not yet tagged or published), marked "from 0.9.1 (in review)".
 [Running on Kubernetes](#running-on-kubernetes) covers the same for the Helm chart.
 Installing and upgrading are in [Installation](install.md); the license is in
 [Licensing](licensing.md); what to do when something goes wrong is in
