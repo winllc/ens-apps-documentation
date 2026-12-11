@@ -13,7 +13,15 @@ access** are here.
 
 It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`), whose new screens are marked "from 0.9.0" (both described below); 0.9.1 (tag
-`v0.9.1`, commit `7919791`, the latest release) changes no console page. New screens since 0.4.1 are
+`v0.9.1`, commit `7919791`) changes no console page. 0.9.2 (tag `v0.9.2`, commit `fb61cab`),
+0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest
+release) add a few controls, marked "from 0.9.2", "from 0.9.3" and "from 0.9.4" below: **Push**
+and **Push all** on [an engine's page](#run-operators) and the order of sources per attribute
+in a view's **Precedence** ([Visual: forms](#visual-forms)) in 0.9.2; **Rebuild view** on
+[Correlation review](#correlation-review-enginesidcorrelation), **Discard all** on
+[Dead letters](#dead-letters-enginesiddead-letters), and **Sign-in** and **Keytab** for a SQL
+Server connector in 0.9.3; and **More** under a check's failing entities on
+[Data quality](#data-quality-enginesidquality) in 0.9.4. New screens since 0.4.1 are
 [Unmanaged entries](#unmanaged-entries-enginesidunmanaged),
 [Custom functions](#custom-functions-enginesidfunctions), the **Promote** dialog and the
 **License** page; 0.5.0 also added a message of the day and your previous sign-in on the
@@ -65,8 +73,8 @@ functions on the [Functions](#custom-functions-enginesidfunctions) page.
 | You can | Role needed |
 |---|---|
 | Look at everything below: engines, status, held changes, metrics, dead letters, data quality, unmanaged entries, custom function modules, configuration versions, the Studio, the object explorer, correlation suggestions; download reports and lineage | Any role but **governance_admin** and **participant** |
-| Edit, check, save, preview, simulate, import, approve, publish and promote configuration; run connector checks; upload and approve modules of custom functions; sync from Git | **designer** or **admin** |
-| Run reconciliations, full syncs, drift checks and unmanaged-entry checks; adopt an entry; approve held-back deletes and held changes; review groups; retry and discard dead letters; join, unjoin and accept suggestions; schedule reports | **operator** or **admin** |
+| Edit, check, save, preview, simulate, import, approve, publish and promote configuration; run connector checks; upload and approve modules of custom functions; sync from Git; from 0.9.3 rebuild a view's correlation (signed in) | **designer** or **admin** |
+| Run reconciliations, full syncs, pushes (from 0.9.2), drift checks and unmanaged-entry checks; adopt an entry; approve held-back deletes and held changes; review groups; retry and discard dead letters; join, unjoin and accept suggestions; schedule reports | **operator** or **admin** |
 | See the scheduled reports | **operator**, **auditor** or **admin** |
 | Reveal sensitive attribute values | A role listed in `CONSOLE_REVEAL_ROLES` (by default **admin** only) |
 | Publish a version that changes the `passwords` settings; manage an engine's **Password agents** | **admin**, signed in (new in 0.7.0) |
@@ -350,6 +358,18 @@ record and the rehearsal against the store already loaded are commands of the en
 | **Full sync** | Recomputes every entity from its sources first, then reconciles. Use it after rule changes |
 | **Check drift** | Reads the entries back from the targets and acts on what was changed there, by each publication's drift policy |
 | **Reconcile** (on a publication's row) | Reconciles that publication only |
+| **Push all** | From 0.9.2. Writes every entry each publication exported to its target again, in full, and its computed groups: entries missing from the target are added, entries that differ are overwritten. For a target that lost its data, or entries changed there by hand. Publications in report mode, and those whose target cannot take a push, are left out and named in the result |
+| **Push** (on a publication's row) | From 0.9.2. Pushes that publication only; not offered for a publication in report mode |
+
+A push asks first (**Push every publication?**, or **Push &lt;publication&gt; to &lt;target&gt;?**),
+with **Create missing parent containers** to create the parents of the entries whatever the
+publication says. Each publication is reconciled first, so the changes it owes go through
+their usual gates; quarantined entries and changes still held back are not pushed, and the
+writes do not count against the modification or addition thresholds. A write that fails goes
+to the dead-letter queue and is written whole again by a retry or the next reconciliation.
+It is `syncd push` on the engine's host; see
+[Connectors](connectors.md#a-target-that-lost-its-data) for what each kind of target does with
+it.
 
 Each returns when the engine is done and shows its summary. Every run is recorded in the audit
 trail, and its end raises the `run.completed` or `run.failed` [webhook](webhooks.md) event.
@@ -464,7 +484,14 @@ Operators can:
 
 - **Retry all**, or retry one entry (the circular-arrow button);
 - **Discard** one (the bin button, then **Discard**): it leaves the queue without being retried; the
-  entry's next change exports it again.
+  entry's next change exports it again;
+- from 0.9.3, **Discard all**: **Discard dead letters?** takes the **Publication** (every one, or
+  one of those with dead letters, with its count) and, optionally, **Only errors containing**
+  (such as `noSuchObject` or `rc=32`), and drops those dead letters without retrying them, such
+  as after a target was restored. Nothing is written: the next reconciliation or push plans the
+  entries again. Those a failed push still owes in full, and those waiting for their initial
+  password, are kept, since nothing else would write them: discard each from its row. It is
+  `syncd discard --all` on the engine's host.
 
 ## Live metrics (`/engines/{id}/metrics`)
 
@@ -502,7 +529,8 @@ configuration (any role):
 **Severity** at the top shows only the checks of one severity. A check's failing entities are
 listed under the view's table with the check's message, each a link to the object explorer; when
 there are more than shown, `syncd quality <view> --check <check> --list` on the engine host lists
-them all. Values are never shown, only entity ids and messages. The page refreshes every
+them all. From 0.9.4 **More** under the list reads the next page of them, as often as there is
+one. Values are never shown, only entity ids and messages. The page refreshes every
 30 seconds.
 
 From 0.9.0, a view with a source that has `duplicates` set gets a **Duplicates within
@@ -669,7 +697,7 @@ the list and cannot be added; a connector of such a type already in the configur
 **Locked by the license**: a configuration that uses it cannot be saved or published (see
 [Licensing](licensing.md#packs)). Renaming an item carries the new name over to everything that refers to it. Each change in
 a form changes one place in the YAML, so comments, key order and settings the forms do not show
-(per-attribute precedence, watched tables mapped with SQL, `passwords`, `quality` checks, rule
+(per-attribute precedence before 0.9.2, watched tables mapped with SQL, `passwords`, `quality` checks, rule
 `packages`) are kept; the form says when something must be edited in YAML.
 
 - **Lists of values** are typed comma-separated, except where a value holds commas itself: since
@@ -712,6 +740,21 @@ In a view:
 - the **Dependency graph** shows which source supplies each attribute, what each computed
   attribute reads, and which target attributes are built from them. Hover an item to trace what it
   depends on and what depends on it.
+
+From 0.9.2 a view's **Precedence** has the **Default priority**, picked from the view's sources
+and put in order, and **Attribute priorities**: attributes with an order of their own (those two
+or more sources flow are offered first), each source a connector or, where a connector has
+several objects in the view, a `connector/object`. It warns as the engine refuses (a name that
+is not a source of the view, an attribute listed twice) and where an order is never used (no
+source, or only one, flows the attribute). Renaming a connector renames its
+`connector/object` entries too. Before 0.9.2 the form had the default order only, as a
+comma-separated list, and per-attribute orders were edited in the YAML.
+
+From 0.9.3 a SQL Server connector's **Connection** has **Sign-in**: **SQL Server login**, with
+**User** and **Password**, or **Windows (Kerberos)**, with **Keytab** (the service account's
+keytab, readable by syncd; one keytab for every Kerberos connection of the engine) in their
+place. Switching removes what the other way uses. The **Host** must then be the server's DNS
+name. See [Connectors](connectors.md#windows-authentication-kerberos).
 
 From 0.9.0 the forms also edit the [master user record](master-user-record.md)'s
 settings: a SQL Server connector's **resolvers** (with `bulk` and `refresh_after`) and an
@@ -943,7 +986,8 @@ To take a configuration to another console (a test system's to production, say):
    (designers).
 3. The file becomes a new draft version. The dialog lists what the engine host must provide
    before you publish: the environment variables and files the configuration reads secrets and CA
-   certificates from, and the addresses its connectors connect to.
+   certificates from (from 0.9.3 also a SQL Server connection's Kerberos keytab), and the
+   addresses its connectors connect to.
 4. Compare the draft with what the engine runs, change what differs between the two systems, and
    publish it.
 
@@ -1111,6 +1155,28 @@ The result says how many records were joined and refused, with the reason for ea
 Nothing joins without an operator. A record joined by hand stays joined whatever the join rules
 say; a record joined to another entity moves. Each join is recorded in the audit trail and can be
 undone with **Unjoin** on the entity's page. **More** loads further records.
+
+### Rebuild view (designers)
+
+From 0.9.3, **Rebuild view** at the top of the page, for whoever may edit the engine's
+configuration, is for when a view's join rules or resolvers changed: records joined under the
+old `join`, `require` or `resolve` rules stay joined until the view is rebuilt, since a full
+sync keeps them where they are. **Rebuild view &lt;view&gt;?** explains what it does and asks you to
+type the view's name. The engine then forgets the view's entities, joins and unjoins made by
+hand, waiting records, identity ledger and the registry's answers for its sources, restarts,
+and correlates every record again under the rules as they are:
+
+- an entity keeps its id when the record that projected it projects again, so its exported
+  entries, grants and history go on;
+- the view's publications hold their deletes, as a deletion threshold that any delete crosses
+  would, until they are approved on the engine's page
+  ([Deletes held back by a deletion threshold](#deletes-held-back-by-a-deletion-threshold), or
+  `syncd approve "publication <name>"`), or until a reconciliation finds none to make;
+- the sources stop until the rebuild's full sync is done. It cannot be undone: have a backup
+  taken first.
+
+It is recorded in the audit trail (`engine.view.rebuild`), and is `syncd correlation rebuild
+--view <view>` on the engine's host.
 
 ### What 0.9.0 adds to correlation review
 

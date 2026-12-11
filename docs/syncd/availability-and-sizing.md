@@ -23,8 +23,10 @@ console's schema (30 to 33), which a rollback to 0.5.4 restores
 sequence number and waiting exports are kept in the store; 0.6.1 changes only the host installer.
 Neither changes the store's format or the console's schema.
 
-0.8.0, 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`) and 0.9.1
-(tag `v0.9.1`, commit `7919791`, the latest release) are noted where they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
+0.8.0, 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), 0.9.1
+(tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`,
+commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release) are noted where
+they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
 under load at governance's scale (a first projection pass that grew with the square of the people,
 saves waiting on it): see [Sizing the console for governance](#sizing-the-console-for-governance).
 0.9.0 adds the [master user record](master-user-record.md): the registry's calls, the identity
@@ -34,6 +36,15 @@ ledger and the first-load dry run have sizes of their own
 0.9.1 is noted in [The master user record](#the-master-user-record):
 its notes measure the first load with release builds, it adds a rehearsal that runs beside
 the engine, and from it a restart with an edited configuration file may run a full sync.
+0.9.2 adds `syncd push` ([Starting figures](#starting-figures)) and stops a long pass once an HA
+engine has lost its lease ([The active/passive pair](#the-activepassive-pair)). 0.9.3 carries the
+thresholds' window across a restart but not across a takeover
+([What happens on failover](#what-happens-on-failover)), and adds a correlation rebuild that asks
+the registry again ([The master user record](#the-master-user-record)). 0.9.4 changes what the
+passive engine of a pair does between snapshots and what a takeover waits for
+([The active/passive pair](#the-activepassive-pair)), and cuts the engine's and the console's work
+per record and per request; it published no new measurements. None of the three changes the
+store's format (2) or the console's schema (62) ([Rolling back an upgrade](#rolling-back-an-upgrade)).
 
 ## Sizing
 
@@ -118,6 +129,12 @@ differently from the one it last ran with runs a full sync before the sources st
 restart takes the restart's time and the full sync's (and the reconciliation that follows it).
 Up to 0.9.0 a restart never recomputes. See
 [Start, stop and status](operator-guide.md#start-stop-and-status).
+
+From 0.9.2 `syncd push` writes every entry a publication exported, and that is still in scope,
+to its target again as a whole entry, after reconciling the publication: it costs a
+reconciliation plus one write per entry, so the target's pace sets its time, as for a first
+export. It is for a target that lost its data, not a routine operation. No figure was published
+for it.
 
 While a full sync, reconciliation or reload runs, commands are refused. **From 0.5.0 source
 changes no longer wait for it to end**: the engine takes them between the operation's pages.
@@ -259,6 +276,12 @@ on the same load.
   per record that has no answer for its current values: none where everything was asked, one
   per record of a source that was loaded before its `resolve` was added. Size the registry for
   it as for a first load.
+- **A correlation rebuild** (`syncd correlation rebuild --view`, from 0.9.3) forgets the view's
+  entities, joins and identity ledger, and the registry's answers for its sources, then runs a
+  full sync with the sources stopped that correlates every record of the view again, a page at a
+  time, and asks the registry anew about every record of those sources. Size it as a first load
+  of the view: the registry gets the first load's calls again, and the rebuild ends once no
+  record of the view waits for it. No figure was published for it.
 - **The store** keeps each record's registry answers, the waiting reasons, the ledger (per key,
   its newest 500 events and 500 closed spans) and its event feed (pruned with
   `engine.history.keep_days`, 30 days without history), and, for a view with `most_recent`, the
@@ -460,9 +483,14 @@ engine: it runs the sources and the exports. The other is passive:
 - it keeps a warm copy of the store: every `snapshot_every_secs` (60 from 0.5.0; 300 before) the
   active engine takes a consistent checkpoint of its store, with its key material and
   configuration file, and the passive engine pulls it over the control API (mutual TLS). From
-  0.5.0 only the files it does not hold yet are sent, after the first;
+  0.5.0 only the files it does not hold yet are sent, after the first. From 0.9.4 the passive
+  engine loads the CA and the secrets again only when a new snapshot arrives; before, it did so
+  every five seconds, at the cost of two key derivations of 600,000 iterations each, and a KMS
+  call when the passphrase is wrapped by one;
 - from 0.5.0 it follows the active engine's password queue write by write between snapshots, and
-  answers on the password ingest port, handing every call to the active engine;
+  answers on the password ingest port, handing every call to the active engine. From 0.9.4 its
+  copy of the queue moves its position only once a write is synced: before, an I/O error (a full
+  disk) skipped changes for good;
 - when the active engine stops renewing the lease, the lease expires after `ttl_secs` (15) and
   the passive engine takes over.
 
@@ -496,7 +524,11 @@ engine: it runs the sources and the exports. The other is passive:
   abandoned, not written on beside the engine taking over (a write the target had already taken
   stays, and the takeover's reconciliation finds it), and writing back a target's changes after
   an outage checks the fence before each write. A Kubernetes lease's version is stamped when the
-  API server's answer arrives.
+  API server's answer arrives. From 0.9.2 a long pass (a push, a reconciliation, a full sync, a
+  drift check) stops at its next page once the lease is lost: before, it went on, and its
+  sources' turns acknowledged positions that the engine taking over then missed. From 0.9.4 the
+  `file` lease's lock and `fsync` run off the engine's async workers, so the lease's timeout
+  fires on a shared file system that hangs.
 - **Member names.** Each engine needs its own (`engine.ha.member` or `SYNCD_HA_MEMBER`, the host
   name by default). From 0.5.1 two engines with the same name no longer both hold the lease: the
   second waits, with `LEASE ERROR` in its status.
@@ -521,7 +553,8 @@ on Kubernetes, [An active/passive pair](install.md#an-active-passive-pair). Day-
    in the snapshot (for a source whose first read is a full one, the reconciliation follows that
    read). From 0.5.1 this happens after a promotion or a restart only, not again at a reload. If
    the store cannot be released for the swap within 30 seconds, the engine exits, and its restart
-   swaps the snapshot in.
+   swaps the snapshot in. From 0.9.4 a takeover no longer waits for a snapshot pull in flight to
+   finish first.
 5. The old engine, when it comes back, finds the lease held and starts passive. From 0.5.1 an
    engine that crashed while active and restarts at once waits for its own lease to expire before
    it competes again.
@@ -553,6 +586,13 @@ again:
   first is tested end to end (`tests/e2e/ha-backup.sh`), the second in the console's integration
   tests.
 
+**Thresholds after a takeover.** From 0.9.3 an engine that restarts carries on with the
+deletion, modification and add thresholds' window of its last run, if it changed less than an
+hour before, so a mass change streamed across a restart is judged whole. An engine that takes a
+pair over does not: the other engine's counts, in the snapshot, are dropped, and it counts from
+zero. A mass change streamed across a takeover is therefore judged in two parts, each against
+the threshold, as every restart was up to 0.9.2.
+
 So nothing is lost, Debezium sources and `dsml` targets aside, but a takeover after a long
 interval has more to read and reconcile. From 0.5.0
 queued password changes are not lost either while the passive engine follows the queue
@@ -560,8 +600,9 @@ queued password changes are not lost either while the passive engine follows the
 delivered just before it was lost may be delivered once more (the same password, set twice).
 
 **Configurations.** The engine that takes over adopts the configuration file in the snapshot when
-its host settings (`engine.data_dir`, `api`, `engine.ha`) are the same as its own, so publishing
-to the active engine is enough. When they differ, it runs its own: publish to both.
+its host settings (`engine.data_dir`, `api`, `engine.ha`; from 0.9.4 also the Kerberos keytab of
+SQL Server connections with `auth: kerberos`) are the same as its own, so publishing to the active
+engine is enough. When they differ, it runs its own: publish to both.
 
 ### Limitations
 
@@ -943,6 +984,17 @@ sudo syncdctl rollback
   console files in beside the live ones, and restores the data before it switches the programs
   back, so a rollback whose restore fails can be run again. The automatic rollback of a failed
   upgrade removes the failed release's store first, and needs no more room than the backup took.
+
+**From 0.9.4 to 0.9.3, 0.9.3 to 0.9.2, 0.9.2 to 0.9.1, and 0.9.1 to 0.9.0**, neither the
+store's format (2) nor the console's schema (62) changed, so the console's database is kept, and
+`--keep-data`, a package downgrade or `helm rollback` can keep the store too. What a newer release
+keeps in the store beside the data (0.9.2's marks of whole-entry writes owed, 0.9.3's thresholds'
+window and a rebuild's state) is ignored by the older one: so is a correlation rebuild under
+way, and the hold it puts on its publications' deletes, so let a rebuild finish before rolling
+back to 0.9.2. Before going back past 0.9.3 with the
+store kept, publish a configuration without `auth: kerberos` and `keytab`, which 0.9.2 refuses.
+What a release fixed comes back with the one before it: prefer fixing forward. See
+[Rollback](install.md#rollback).
 
 **From 0.9.0 to 0.8.1**, the console's schema changed (60 to 62), so the rollback
 restores the console's database from the backup taken before the upgrade, and the store from the

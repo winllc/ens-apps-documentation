@@ -17,7 +17,9 @@ promotion, not only the editor), `syncd config promote` prints each engine's dif
 
 This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing on it, nor does 0.9.1 (tag `v0.9.1`, commit
-`7919791`, the latest release). From 0.9.0 the semantic diff covers the
+`7919791`). 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and
+0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release) change what a configuration may
+hold and how it is published, listed after 0.7.0's changes below. From 0.9.0 the semantic diff covers the
 [master user record](master-user-record.md)'s settings (resolvers, `resolve`, `must_agree`,
 `require`, `duplicates`, `identity`, survivorship, the new `correlation` settings, `hash_keys`,
 `adopt.key`) and warns when a hash key's secret reference changed or a hash key was removed
@@ -99,6 +101,26 @@ of working:
   auto-publish is not held to this check.
 - **`syncd config diff`** compares the new settings like any other; an `external`
   connection's `token` and `client_key` are secrets and are redacted.
+
+0.9.2 to 0.9.4 change three things for this way of working:
+
+- **`syncd validate`** in 0.9.2 refuses names that are empty or hold `/` or NUL, for
+  connectors, views, publications and computed groups (they name the store's keys, where `/`
+  separates parts), and an Active Directory publication that sets passwords with a plain-LDAP
+  URL among its `failover_urls` unless it uses `starttls` (see
+  [Connectors](connectors.md#active-directory-targets)). Check a pipeline's configurations with
+  the 0.9.2 binary before the upgrade. To the engine a renamed publication is a new one, with
+  nothing exported yet: adopt its entries (`adopt`) so they are not added a second time.
+- **0.9.3 adds `auth: kerberos` and `keytab`** to SQL Server connections (see
+  [Connectors](connectors.md#windows-authentication-kerberos)). A 0.9.2 engine refuses a
+  configuration that uses them, so promote one only to an environment whose engines all run
+  0.9.3 or later. `syncd validate` refuses Kerberos on PostgreSQL and MySQL, with a `user` or
+  `password`, or with two different keytabs, and warns about a `host` given as an IP address
+  and about `tls: disable`. `syncd config diff` shows `connection.keytab` as written: it is a
+  path, which none of the redaction rules below matches.
+- **From 0.9.4 a publish that changes the keytab is refused** (another keytab, a first one, or
+  none where one was named): `the Kerberos keytab can only be changed with a restart`. The
+  keytab is set for the engine's process when it starts.
 
 Rule packages, functions and lookup tables shared between configurations, fit the same way of
 working; see [Rule packages](#rule-packages) below and [Computed attributes and rules](rules.md).

@@ -2,8 +2,10 @@
 
 Symptoms, likely causes and fixes, for syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`) and the
 releases after it, up to 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit
-`4a9a6ab`) and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest), each noted where it changes
-something; 0.9.1's entries are marked "0.9.1". Start with
+`4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`),
+0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest),
+each noted where it changes something; the entries of 0.9.1 to 0.9.4 are marked with their
+release. Start with
 `sudo syncd status`, `sudo syncdctl status` and the journal (`journalctl -u syncd -u syncd-console
 -e`). Commands, metrics and alert rules are in the [Operator guide](operator-guide.md); settings
 are in [Configuration](configuration.md); the license is in [Licensing](licensing.md). The source
@@ -39,6 +41,25 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     start on, a restart with an edited `engine.yaml` may run a full sync
     ([The engine at work](#the-engine-at-work)). The full list is in
     [Upgrading from 0.9.0 to 0.9.1](install.md#upgrading-from-090-to-091).
+
+!!! tip "Upgrading to 0.9.2, 0.9.3 or 0.9.4?"
+    **0.9.2**'s `syncd validate` refuses two things 0.9.1 accepted: connector, view, publication
+    and computed group names that are empty or hold `/` or NUL, and an Active Directory
+    publication that sets passwords over a plain-LDAP URL, failover URLs included, without
+    `starttls` ([Installation and upgrade](#installation-and-upgrade)). It also answers a
+    Debezium delete whose row has no anchor with an error rather than skipping it, ends a REST
+    read with page numbers that saw records move between its pages without deleting anything,
+    and has the SQL target write binary columns as bytes and refuse a value that is not text for
+    a text column. **0.9.3** needs the system's Kerberos library (`libgssapi-krb5-2`,
+    `krb5-libs`) on a host installed from the bundle, carries the thresholds' count across a
+    restart, and does not keep an approval across one
+    ([Held changes and change safety](#held-changes-and-change-safety)). **0.9.4** has a MySQL or
+    SQL Server stream read again when its table changes shape, refuses a reload that changes the
+    Kerberos keytab, and ends a `syncd quality --list` cut short with `--after`
+    ([The engine at work](#the-engine-at-work)). The store's format (2) and the console's schema
+    (62) do not change. See [Upgrading from 0.9.1 to 0.9.2](install.md#upgrading-from-091-to-092),
+    [Upgrading from 0.9.2 to 0.9.3](install.md#upgrading-from-092-to-093) and
+    [Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094).
 
 !!! tip "Just upgraded from 0.4.1?"
     Most surprises after the upgrade are on purpose: role maps that now add up
@@ -243,6 +264,23 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     the command it prints (`<release>/bin/syncd -c /etc/syncd/engine/engine.yaml validate`) to see
     why, fix the configuration (publish a fixed version from the console), and upgrade again.
 
+    Upgrading to 0.9.2, which refuses what 0.9.1 let through:
+
+    - `<what> "<name>": a name may not contain '/' or a NUL character (the store builds names
+      into its keys, separated by '/')`, or `a <what> needs a name`: a connector, view,
+      publication or computed group whose name is empty or holds `/` or NUL. Such names could
+      share a key in the store (publication `hr` with group `x/admins`, and publication `hr/x`
+      with group `admins`). Rename it before upgrading. A renamed publication is a new one to the
+      engine, with nothing exported yet: have it
+      [adopt](configuration.md#adopting-existing-entries-adopt) its entries so they are not added
+      a second time;
+    - `publication <p>: Active Directory takes passwords only over LDAPS or StartTLS; target <t>
+      connects to ldap://... (a failover server) without starttls`: an Active Directory
+      publication that sets passwords (`passwords.initial`, a password sync) whose target has a
+      plain-LDAP URL among its failover URLs. 0.9.1 judged by the first URL only, so after a
+      failover to such a server it sent passwords in clear. Give every URL `ldaps://`, or the
+      connection `starttls: true`.
+
     Upgrading to 0.5.1, which refuses what 0.5.0 let through:
 
     - `... unique() is only allowed in computed attributes`: `unique()` in a publication
@@ -274,6 +312,16 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     addresses and `ldapi://` are exempt. Add TLS (from 0.5.0 an LDAP connector takes
     `connection.ca_file` for a private CA), or accept it knowingly with `allow_cleartext`, which
     `syncd status` then reports as `passwords: WARNING: sent in the CLEAR to ...`.
+
+??? failure "`syncd needs libraries this host lacks: libgssapi_krb5.so.2; install libgssapi-krb5-2 (Debian, Ubuntu) or krb5-libs (RHEL, Rocky, Alma)`"
+    From 0.9.3. The engine links the system's Kerberos library, for SQL Server's Windows
+    authentication, whether a connection uses it or not. The `.deb` and `.rpm` depend on it and
+    the container image carries it, but a host installed from the bundle may lack it, and
+    `syncdctl install` and `syncdctl upgrade` refuse such a host before changing anything. Install
+    the package it names (`sudo apt-get install libgssapi-krb5-2`, `sudo dnf install
+    krb5-libs`) and run the upgrade again. A `syncd` binary started on a host without it fails
+    at once with the dynamic loader's `error while loading shared libraries:
+    libgssapi_krb5.so.2`.
 
 ??? failure "`<version> is older than the installed <version>`"
     `syncdctl upgrade` only moves forward. To go back, use `syncdctl rollback` or restore a backup;
@@ -1033,6 +1081,21 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     thresholds and the window stay in force for later changes. See
     [Change safety and lifecycle](change-safety.md#approving).
 
+    **Held again after a restart** (0.9.3). From 0.9.3 the thresholds carry their count across a
+    restart (`thresholds: carrying on with the last run's window (an approval given in it is not
+    kept)` in the log), but not an approval: what the same change still brings after the
+    restart is held again and needs `syncd approve` again. A mass change that 0.9.2 let through
+    in two halves across a restart, each under the threshold, is now held whole. A count older
+    than an hour, or from before an HA takeover, starts from zero.
+
+    **Deletes held after a rebuild** (0.9.3). After `syncd correlation rebuild`, every publication
+    of the view holds its deletes whatever its threshold, listed as `publication <name>` among
+    the deletes held back. Wait until the view's records no longer wait for the registry
+    (`syncd correlation waiting --view <view> --reason registry`), look at what would be deleted
+    (`syncd held <publication> --reason deletions`), then approve once; or a reconciliation that
+    finds nothing to delete lets the hold go by itself. See
+    [Rebuilding a view's correlation](master-user-record.md#rebuilding-a-views-correlation).
+
 ??? failure "A canary failed (`SyncdCanaryFailed`, `canary_failed`, `the canary failed: ...`)"
     A pass changed more entities than `canary.on`; the first `canary.count` were applied, and
     during the soak one of them went to the dead-letter queue (the target refused it) or, for a
@@ -1707,6 +1770,40 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     publication's thresholds and an object's `mode` do count: a restart used only to load such
     a change now takes a full sync's time.
 
+??? warning "Records stay joined after the join rules changed, and `syncd full-sync` changes nothing (0.9.3)"
+    A view's `join` rules, `require` checks, `resolve` entries or registry changed, and records
+    are still on the entities the old rules put them on; registry answers the old configuration
+    asked for are still used, and the identity ledger still holds the old identities. A full
+    sync recomputes each entity's values from its records, but does not take a joined record off
+    its entity while that record's own data is unchanged and its keys still find the entity, and
+    it keeps joins and unjoins made by hand, the registry's answers and the ledger. That keeps
+    identities stable from one configuration to the next.
+
+    When the change is meant to correlate differently, rebuild the view from 0.9.3: publish the
+    new configuration (check it with `syncd dry-run first-load`), take a backup (`syncd backup`:
+    a rebuild cannot be undone), then `sudo syncd correlation rebuild --view <view>` (or
+    **Rebuild view** on the console's Correlation page, for configuration editors). The engine
+    restarts, forgets the view's correlation, ledger and registry answers, and correlates every
+    record again in a full sync with the sources stopped; entities keep their ids where the
+    record that made them projects again. Every publication of the view then holds its deletes
+    until approved (see "Deletes held after a rebuild" under
+    [Held changes and change safety](#held-changes-and-change-safety)). The whole procedure is in
+    [Rebuilding a view's correlation](master-user-record.md#rebuilding-a-views-correlation).
+
+    A rebuild is refused while one of the same view is under way (`view <view> is being rebuilt
+    already: its full sync has not finished, or its records still wait for the registry`); for a
+    view whose source with `resolve` another view reads too (`source <c>/<o> is asked about
+    through a resolver and is read by view <other> too: a rebuild forgets the registry's answers
+    for the source, which would change that view's entities as well`); while a long operation
+    runs (`a rebuild restarts the engine: ask again once the operation under way has finished`);
+    and on a strict host for the command line's certificate (`RebuildView needs the configure
+    tier, ...`; see [The command line](#the-command-line)). While a rebuild is asked for or under
+    way, `syncd run --once` refuses to run (`view <view> is being rebuilt: a single pass (--once)
+    does not run a rebuild; ...`): run the daemon until `syncd status` no longer lists it. If the
+    rebuild's full sync fails, the log says `the full sync of a view's rebuild failed; it runs
+    again at the next start`, and the engine does not start the sources on a view only part
+    rebuilt.
+
 ??? warning "A source's first read joins slowly, with the engine on one core for most of it"
     A source's first full read, or the first after a view is added, takes much longer than the
     figures in [Joins and first reads](availability-and-sizing.md#joins-and-first-reads): on
@@ -1783,7 +1880,8 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
        reconciliation (`engine.reconcile_interval_secs`, hourly by default) sends the rest anyway.
     4. `syncd dlq` should be empty afterwards. A dead letter that keeps failing has its own error
        (a schema violation, an access right): fix it, or remove it with
-       `syncd discard --publication <p> --entity <id>`.
+       `syncd discard --publication <p> --entity <id>`. From 0.9.3, to remove many at once, see
+       "Many dead letters after a target was restored" below.
 
     With `writeback` on the publication, exports are held instead, failing with `held until the
     changes made in the target during its outage are written back`. When the target is back, the
@@ -1855,6 +1953,15 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     source is wrong, fix it; the next full read clears the hold. If the deletes are intended,
     approve them once: `sudo syncd approve "<scope>"`, with the scope exactly as `syncd status`
     shows it. For a publication, that also releases its other held changes (see
+    [Held changes and change safety](#held-changes-and-change-safety)).
+
+    **Across a restart** (0.9.3). From 0.9.3 the count is carried across a restart (an upgrade,
+    a crash, a configuration reload) when it changed less than an hour before: the log says
+    `thresholds: carrying on with the last run's window`, with each publication's counts. A
+    mass delete streamed across a restart is held whole, where 0.9.2 judged each half alone. An
+    approval given before the restart is not carried on: approve again what the same change
+    still brings. After `syncd correlation rebuild`, a publication of the rebuilt view holds
+    every delete (see "Deletes held after a rebuild" under
     [Held changes and change safety](#held-changes-and-change-safety)).
 
 ??? warning "A source is `RETRYING` or `FAILED`, or keeps restarting (`SyncdSourceDown`, `SyncdSourceFlapping`)"
@@ -1936,6 +2043,78 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     backend is gone. The source fails and is retried with its usual back-off. MySQL's `no binary
     log stream within 10s` is the same for the binary log request. Check the server, and the path
     to it, from the engine's host. A connection refused at once means nothing listens on the port.
+    From 0.9.4 the database calls a stream makes after it connects (MySQL, SQL Server, MongoDB and
+    PostgreSQL re-reads and lookups) have a timeout too; before, a server that hung there stalled
+    the stream for good.
+
+??? warning "Debezium: `the row has no <anchor> (the anchor) before the delete; capture the table with its old values (supplemental logging, REPLICA IDENTITY FULL)` (0.9.2)"
+    A delete event from Debezium carried no value for the object's anchor, so syncd cannot tell
+    which record went. From 0.9.2 it answers the event with this error: Debezium's sink retries
+    it, or stops, rather than moving past a delete that would then be lost. 0.9.1 skipped it.
+    Give the table a replica identity (`REPLICA IDENTITY FULL`, or one that holds the anchor)
+    or supplemental logging that carries the anchor in a delete's old values.
+
+??? warning "A REST source read with page numbers: `... (records moved between pages); this read deletes nothing` (0.9.2)"
+    A full read paged by page number saw records move while it paged: `the total changed between
+    two pages of the read (records came or went)`, `a record was found on two pages of the read
+    (records moved between pages)`, or `the read found N records of the M the service counts
+    (records moved between pages)`. A record gone from an earlier page moves the later ones back
+    by one, onto a page already read, so the read could have missed one and deleted it. From
+    0.9.2 the read ends without deleting anything; the next read takes the changes. Without a
+    `total`, page-number paging cannot see a record go: give the service's count as `total`, or
+    page by `offset` where the service has it.
+
+??? warning "A MySQL or SQL Server source: `the object's columns changed since its query was prepared (it had ...): reading again with the new ones` (0.9.4)"
+    A column was added to, dropped from or moved in (`FIRST`, `AFTER`) a table a MySQL or SQL
+    Server stream follows. From 0.9.4 the stream checks each result's columns by name and, when
+    they changed, fails with this message and reads again with the new columns. Nothing needs
+    doing, unless a column the object maps was dropped: then fix the object's mapping.
+
+    **On 0.9.3 and earlier** the stream mapped columns by the positions it saw when it started. A
+    column added made the source panic and restart; a column dropped, or added with `FIRST` or
+    `AFTER`, shifted every value by one column, so anchors took another column's values and the
+    next re-read upserted bogus records and deleted the real ones, for the life of the stream.
+    Upgrade before changing the schema of a table a stream follows. Where it happened, check the
+    source's records and entities before approving any deletes held back by a
+    `deletion_threshold`.
+
+??? failure "SQL Server with Kerberos: `Kerberos sign-in to MSSQLSvc/<host>:<port>: ...` (0.9.3)"
+    A SQL Server connection with `auth: kerberos` (from 0.9.3) could not sign in. The message
+    says what failed and what to do; the commonest:
+
+    - `syncd holds no Kerberos ticket: name the service account's keytab in the connection
+      (keytab), or keep a ticket in the cache KRB5CCNAME names (kinit, k5start)`;
+      `the keytab <path> does not exist`, or `cannot read the keytab <path> (permission denied):
+      it must be readable by the account syncd runs as`.
+    - `the KDC knows no service principal MSSQLSvc/...`: register the SPN for the account SQL
+      Server runs as (`setspn -S`), and name the server in `host` as it is registered (an IP
+      address does not work; `syncd validate` warns about one).
+    - `no KDC of the realm answered`, or `Kerberos is not configured for the realm`: check
+      `/etc/krb5.conf` (or the file `KRB5_CONFIG` names in `/etc/syncd/engine.env`), the realm's
+      DNS records, and that port 88 is reachable.
+    - `the clocks of this host and the KDC differ by more than Kerberos allows (5 minutes)`:
+      synchronize them.
+    - `the KDC refused the keytab's key: the account's password has changed since the keytab was
+      made; make it again`, or `the keytab holds no current key of the principal`.
+    - `SQL Server took the Kerberos ticket, but the principal has no login there, or may not open
+      the database`: `CREATE LOGIN [DOMAIN\account] FROM WINDOWS`, and a user in the database.
+    - `the environment variable KRB5_CLIENT_KTNAME (set outside syncd ...) names another keytab
+      ... and wins over keytab ...`: remove the variable, or make the two agree; a restart does
+      not help.
+
+    `kinit -kt <keytab> <principal>` and `kvno MSSQLSvc/<host>:<port>`, run as the `syncd` user,
+    check the keytab, the SPN and the domain controllers from the engine's host. `auth: kerberos`
+    is refused on an engine started with `--fips` (`auth: kerberos is not available with
+    --fips`): sign in with a SQL Server login there, over `tls: verify_full`.
+
+??? failure "A publish or reload is refused: `the Kerberos keytab can only be changed with a restart` (0.9.4)"
+    The configuration changes the keytab SQL Server connections sign in with: another keytab,
+    the first one, or going back to the system's credentials. Kerberos credentials belong to the
+    process and are taken when syncd starts, so a reload could not use the new keytab. Put the
+    configuration in the engine's file on the host and restart the engine (`sudo systemctl
+    restart syncd`; on Kubernetes, the pod), as for the other settings changed on the host. 0.9.3 took such a configuration, and its connections then said
+    `syncd did not start with the keytab <path> ...: Kerberos credentials are taken when syncd
+    starts; restart it` until the next restart.
 
 ??? warning "A grant from the console is `refused` or `failed` (`syncd grants`, the assignment in the console)"
     New in 0.7.0. `sudo syncd grants` lists each grant with its state (`pending`, `applied`,
@@ -1959,11 +2138,85 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
 ??? warning "Dead letters keep growing (`SyncdDeadLetters`)"
     `sudo syncd dlq` lists each failed export with its DN and error. Errors from the target
     (schema, access rights, a missing parent entry) need fixing there or in the publication;
-    then `syncd retry`. `syncd discard` removes one you don't want sent. On Active Directory, a
+    then `syncd retry`. `syncd discard` removes one you don't want sent, and from 0.9.3
+    `syncd discard --all` many at once (see the next entry). On Active Directory, a
     duplicate `sam_account_name` dead-letters; from 0.5.0
     `sam_account_name: { on_conflict: unique }` gives the second holder a counter instead (see
     [Unique sAMAccountName](change-safety.md#unique-samaccountname)). An initial password refused
     three times is a dead letter too (see [Passwords](#passwords)).
+
+??? warning "Entries are missing from a target that lost its data, and `syncd reconcile` or `syncd full-sync` writes nothing back (0.9.2)"
+    The target's data was deleted (its database deleted and created again, or restored from an
+    old backup). `syncd status` shows nothing wrong, because syncd plans its exports against the
+    export state it recorded, not against the live target: every entry is recorded as written,
+    so a reconciliation, and a full sync, which recomputes the entities and then reconciles,
+    find nothing to do. A drift check (a publication with `drift`) counts the entries as
+    missing. From 0.9.2 a change to an entry the target lost adds it again on the way (`an entry
+    missing from the target was added again`), except a leaver's; on 0.9.1 such writes failed
+    with "no such object". A write whose parent is gone too fails naming it: `re-add <dn>: the
+    entry is missing from the target, and so is its parent <parent>; create the parent, or let
+    syncd create it (the publication's create_containers, or `syncd push
+    --create-containers`)`.
+
+    1. Make the target ready to be written: reachable, with its schema and its suffix.
+    2. Push the publication (from 0.9.2). It shows how many entries each publication exported,
+       and asks first; without a terminal it needs `--yes`:
+
+        ```sh
+        sudo syncd push people_to_ad                       # one publication (or several)
+        sudo syncd push people_to_ad --create-containers   # its parent containers created too
+        sudo syncd push --all --yes                        # every publication, without asking
+        ```
+
+        Or, as an operator of the engine in the console: **Push** on the publication's row of the
+        engine's page, or **Push all** in its Run card, each with a **Create missing parent
+        containers** choice.
+    3. Read the summary per publication, `people_to_ad: 1200 entries pushed (3 groups): 1190
+       added again, 10 rewritten, 0 failed`. `syncd push` waits however long the push takes,
+       and exits with a failure when an entry failed or a publication's push was refused.
+    4. `syncd dlq` lists what the target refused, with the error. Fix the cause and push again:
+       `syncd retry` does not write these entries, since their recorded state says the target has
+       them. Then clear the dead letters the outage left (next entry).
+
+    A push reconciles first, then writes every exported entry still in scope whole, and the
+    computed groups in full; attributes the publication maps that have no value are removed from
+    an entry that is there (set to NULL in a SQL row). Not pushed: quarantined entities, entities
+    with a change held or pending, and leavers. It does not count against the modification or
+    add threshold or a canary, nor wait for the change window. It is refused before anything is
+    written for a target that is unreachable or held until a write-back is done, a DSML target
+    (with `full_snapshots`, `syncd reconcile` writes a snapshot the far side reads in full), a
+    REST target without `rest.find`, and a publication in report mode; with `--all` those are
+    named and left out. A target that goes down part way stops the push: what it wrote stays
+    written, and the rest waits for a push made again. On Active Directory without LDAPS or
+    StartTLS, an entry the push would add is refused (it could not get its password) and goes
+    to `syncd dlq`. An entry that names another not written yet (a `manager`) can be refused by
+    a directory that checks references: push again once the rest is in.
+
+??? warning "Many dead letters after a target was restored or rebuilt (0.9.3)"
+    The dead letters describe writes that failed while the target was down or empty, and no
+    longer matter once a restore or a push put the entries back. From 0.9.3 remove them without
+    retrying each:
+
+    ```sh
+    sudo syncd discard --all                                   # every publication's
+    sudo syncd discard --all --publication people              # one publication's
+    sudo syncd discard --all --publication people --error noSuchObject   # only those whose last error says so
+    ```
+
+    It shows how many dead letters each publication has and asks first; without a terminal it
+    needs `--yes`. **Discard all** on the engine's Dead letters page in the console does the
+    same, with a publication to choose and an optional error text. Nothing is written to the
+    target: an entity whose entry was never written is planned again by the next
+    reconciliation (or a push); one whose entry is there and recorded as written has nothing
+    more to do. When the target lost data, push first, then discard what is left.
+
+    `--all` keeps, and counts, two kinds that nothing would write again once discarded:
+    those **a failed push still owes in full** (or a drift check reverting a missing entry),
+    where only the dead letter keeps the write owed: push again once the cause is fixed, or
+    discard each with `--entity` if the entry should stay as it is; and those **waiting for
+    their initial password**, refused as often as it is tried: set the password, or discard
+    each with `--entity`. On 0.9.2 and earlier, dead letters are discarded one at a time
+    (`syncd discard --publication <p> --entity <id>`).
 
 ## DSML files across an air gap
 
@@ -2072,6 +2325,18 @@ New in 0.6.0. How the files move is in [Air-gapped synchronisation](air-gap.md),
     break-glass flag. Other commands refused with `... needs the operate tier` come from a
     certificate listed under `read` only.
 
+??? failure "`syncd correlation rebuild`: `RebuildView needs the configure tier, and this client certificate has operate (api.access on the engine's host)` (0.9.3)"
+    A rebuild changes how a view correlates, as publishing a configuration does, so it takes
+    the `configure` tier, which the command line's certificate does not have on a strict host.
+    Use **Rebuild view** on the console's Correlation page (configuration editors), whose
+    certificate is listed under `configure`; or list the certificate that runs the command
+    under `api.access.configure` on the engine's host.
+
+??? failure "`refused: not asking for a confirmation without a terminal; run again with --yes to push` (or `to discard`, `to rebuild`)"
+    `syncd push` (0.9.2), `syncd discard --all` and `syncd correlation rebuild` (0.9.3) show what
+    they will do and ask first. Run from a script, a pipe or `kubectl exec` without `-t`, they
+    have nobody to ask and refuse. Read what they print, then run again with `--yes`.
+
 ??? failure "`syncd grants --apply`: `ApplyGrants needs the configure tier, and this client certificate has operate (api.access on the engine's host)`"
     New in 0.7.0. Applying grants is in the `configure` tier, as applying a configuration is: the
     console's certificate has it, the command line's and the control socket do not in strict
@@ -2112,6 +2377,16 @@ New in 0.6.0. How the files move is in [Air-gapped synchronisation](air-gap.md),
 ??? failure "`syncd quality` exits 1"
     By design: it exits 1 while a check of severity `error` fails, so scripts and CI can stop on
     it. `syncd config diff` exits 1 when the two configurations differ, and 2 on an error.
+
+??? warning "`syncd quality --list` ends `... more: --after <view>/<entity>` with fewer entities than `--limit` (0.9.4)"
+    From 0.9.4 a quality listing reads at most 20,000 entities per call, so a check that few
+    entities fail answers in bounded time; before, such a listing scanned the whole view in one
+    call. The last line gives the position to go on from: run the same command with
+    `--after <view>/<entity>` for the next page, until no `... more` line comes. A page may hold
+    fewer entities than `--limit`, or none. Against an engine older than 0.9.4, which gives no
+    position, the line reads `... more (raise --limit)`. Scripts that read the listing should
+    follow the position. The
+    console's Data quality page does the same with **More**.
 
 ??? warning "Prometheus gets nothing from the engine"
     Metrics are off unless `api.metrics_listen` is set in `/etc/syncd/engine/engine.yaml`, and it
@@ -2417,9 +2692,10 @@ from that release.
     comes from a ConfigMap or a Secret, not both. See [Single sign-on](install.md#single-sign-on).
 
 ??? failure "The pods do not start: `ImagePullBackOff`, or `exec format error`"
-    `ImagePullBackOff`: the tag is not in the registry the values name. The newest published
-    images are 0.7.0's, on `ghcr.io/winllc` (`syncd:0.7.0`, `syncd-console:0.7.0` and their
-    `-fips` tags, amd64 and arm64), signed with cosign; there is no `latest`. **There are no
+    `ImagePullBackOff`: the tag is not in the registry the values name. A published release's
+    images are on `ghcr.io/winllc` (`syncd:<version>`, `syncd-console:<version>` and their
+    `-fips` tags, amd64 and arm64; 0.9.3's are the newest at the time of writing), signed with
+    cosign; there is no `latest`. **There are no
     0.6.1 images or chart**: that tag's Container workflow failed building the amd64 binaries, so
     the job that pushes and signs was skipped. A chart taken from the source repository at
     `v0.6.1`, or `image.*.tag: 0.6.1`, asks for tags that do not exist: go to 0.7.0 (next entry),
@@ -2437,7 +2713,8 @@ from that release.
 ??? failure "`helm install` or `helm upgrade` with `--version 0.7.0` fails: the chart is not found in `oci://ghcr.io/winllc/charts/syncd`"
     Chart 0.7.0 is not published: the release's job that pushes and signs ran into GitHub's
     Actions storage quota just before the chart step, after it had pushed and signed the images.
-    The newest published chart is 0.6.0. Chart 0.7.0's templates and values are the same as
+    The chart before it, 0.6.0, is published (0.6.1's is not either; later releases' are, see
+    [Install with Helm](install.md#install-with-helm)). Chart 0.7.0's templates and values are the same as
     0.6.0's (only `version` and `appVersion` differ), so either use chart 0.6.0 with the 0.7.0
     images, `--version 0.6.0 --set image.engine.tag=0.7.0 --set image.console.tag=0.7.0`
     (`0.7.0-fips` for FIPS), or install the chart from the source repository at tag `v0.7.0`

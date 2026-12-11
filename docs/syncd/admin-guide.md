@@ -11,7 +11,9 @@ Installing, upgrading and backing up are in the [Install guide](install.md) and 
 [User guide](user-guide.md).
 
 This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`,
-commit `4a9a6ab`) and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release); what each
+commit `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit
+`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the
+latest release); what each
 changes for administrators is at the end of this
 introduction. The biggest change for
 administrators since 0.4.1: roles are held as **assignments** that can be limited to an environment or an engine,
@@ -116,6 +118,50 @@ resolver's tuning (`concurrency`, `timeout_secs`, `bulk`, `retry_unknown_after`,
 `refresh_after`, `unknown_alert_after`) published from the console no longer starts a full
 sync.
 
+0.9.2 brings `syncd push`, for a target that lost its data, and the fixes of a review of the
+engine. For administrators:
+
+- **Push** on a publication's row of an engine's page, and **Push all** in its Run card, write
+  every entry a publication exported to its target again, in full. They are for operators, like
+  the other runs, and are recorded as `engine.run` with the kind `push`
+  ([What is recorded](#what-is-recorded)).
+- **The view editor's Precedence section** orders sources per attribute as well (designers; see
+  [User guide](user-guide.md#visual-forms)).
+- Roles, token scopes, settings and the audit actions do not change, and the console's database
+  stays at schema 62.
+
+0.9.3 adds two actions to the console and Windows authentication for SQL Server:
+
+- **Rebuild view** on the Correlation page has the engine forget how a view correlated and
+  correlate every record again. It is for configuration editors (**designer** or **admin**),
+  with a session, as publishing is; an API token cannot. It is recorded as
+  `engine.view.rebuild` ([Permissions matrix](#permissions-matrix),
+  [What is recorded](#what-is-recorded)).
+- **Discard all** on the Dead letters page removes many dead letters at once, for operators,
+  as discarding one is (`engine.dead_letters.discard`).
+- **The connector editor** offers **Sign-in** (**SQL Server login** or **Windows (Kerberos)**)
+  and **Keytab** for a SQL Server connector, and the import of a configuration file lists the
+  keytab among the files the engine host must provide. The keytab and `/etc/krb5.conf` are set
+  up on the engine's host (see [Connectors](connectors.md#windows-authentication-kerberos)).
+- Roles, token scopes and settings do not change, and the database stays at schema 62.
+
+0.9.4 keeps the console responsive under load. For administrators:
+
+- **Audit retention** (`ENS_AUDIT_RETENTION_DAYS`) deletes 50,000 events at a time, each chunk
+  in its own transaction with its own `audit.pruned` event, rather than the whole backlog in
+  one ([Outputs, retention and the pull API](#outputs-retention-and-the-pull-api)).
+- **Export CSV** on the audit page is streamed, byte for byte the file it was, and takes its
+  turn with the NDJSON exports (two at once). A download whose client stops reading gives up
+  after 60 seconds without progress, so it no longer holds a database connection and an
+  export's turn for good.
+- **An engine that does not answer** (a connection that took a second or more to fail) is
+  remembered for 10 seconds, so requests meanwhile fail at once instead of each waiting out the
+  connect timeout; the status watcher tries each time.
+- **Single sign-on** (OpenID Connect): a sign-in no longer waits while the provider's details
+  and keys are fetched again; it uses the details it has meanwhile.
+- Roles, token scopes, settings and audit actions do not change, and the database stays at
+  schema 62.
+
 ## Becoming an administrator
 
 The console keeps its own accounts in its PostgreSQL database. A **console administrator** is an
@@ -190,8 +236,8 @@ for `governance_admin` a governance scope). The assignments add up.
 | Role | In short |
 |---|---|
 | **admin** | Everything, including accounts, engines, API tokens, webhooks, environments and console settings |
-| **designer** | Reads everything a viewer reads; edits, checks, previews, simulates, approves, publishes and promotes configuration; runs connector checks; uploads and approves modules of custom functions; syncs from Git |
-| **operator** | Reads everything a viewer reads; runs and controls engines: reconciliations, full syncs, drift checks, unmanaged-entry checks and adoptions, threshold approvals, held changes, group reviews, dead letters, manual joins, unjoins and accepted correlation suggestions; schedules reports |
+| **designer** | Reads everything a viewer reads; edits, checks, previews, simulates, approves, publishes and promotes configuration; runs connector checks; uploads and approves modules of custom functions; syncs from Git; from 0.9.3 rebuilds a view's correlation |
+| **operator** | Reads everything a viewer reads; runs and controls engines: reconciliations, full syncs, pushes (from 0.9.2), drift checks, unmanaged-entry checks and adoptions, threshold approvals, held changes, group reviews, dead letters, manual joins, unjoins and accepted correlation suggestions; schedules reports |
 | **viewer** | Reads engines, their status, configuration versions, the object explorer and data quality, and exports reports and lineage |
 | **auditor** | Reads everything a viewer reads, plus the audit trail, the API token and webhook lists, the environments' values and the scheduled reports; from 0.7.0, on everything, governance too, read-only |
 | **governance_admin** | New in 0.7.0. Runs [governance](governance.md): systems, the entitlement catalog, assignments, campaigns, requests and workflows, policies, roles, lifecycle rules, reports; sends people [reset links](#the-self-service-password-page). Sees no engine and no configuration. On everything, or on a governance scope |
@@ -283,11 +329,12 @@ environment) the role's assignment reaches; rows marked *everything* need the ro
 | Approve a version (not your own) | ✓ | ✓ | | | |
 | Publish a version; promote one to another environment (**Promote**, the API, `syncd config promote`; the role must reach every engine of the target environment) | ✓ | ✓ | | | |
 | Publish a version that changes the `passwords` settings (new in 0.7.0; with a session) | ✓ | | | | |
-| Reconcile, full sync, drift check; **Check now** for unmanaged entries; **Adopt** an entry | ✓ | | ✓ | | |
+| Reconcile, full sync, drift check; **Check now** for unmanaged entries; **Adopt** an entry; from 0.9.2 **Push** and **Push all** | ✓ | | ✓ | | |
 | Let deletes held by a deletion threshold through; **Approve and apply** held changes (windows, thresholds, canaries; see [Change safety](change-safety.md#approving)) | ✓ | | ✓ | | |
 | **Review** a group ([group lifecycle](change-safety.md#review)) | ✓ | | ✓ | | |
-| Retry or discard dead letters | ✓ | | ✓ | | |
+| Retry or discard dead letters (from 0.9.3 also **Discard all**) | ✓ | | ✓ | | |
 | Join a record to an entity, unjoin a record, accept correlation suggestions | ✓ | | ✓ | | |
+| **Rebuild view** on the Correlation page (new in 0.9.3; with a session) | ✓ | ✓ | | | |
 | See the scheduled reports | ✓ | | ✓ | | ✓ |
 | Create, change, send now and delete scheduled reports | Anyone's | | Their own | | |
 | Read the audit page, filter it, **Export CSV** | ✓ | | | | ✓ |
@@ -1256,6 +1303,9 @@ From the page:
 - **Export CSV** downloads what the page lists, with its filters and your scope, for a spreadsheet:
   UTF-8 with a byte-order mark, newest first, at most 100,000 rows, with a leading apostrophe on a
   cell a spreadsheet would read as a formula (`GET /api/v1/audit/csv`, the same parameters).
+  From 0.9.4 it is streamed as it is read, the same file byte for byte, and waits its turn with
+  the NDJSON exports (two at once); a download the browser stops reading ends after 60 seconds
+  without progress.
 - **Export** downloads the trail as NDJSON (`ens-audit/1` events, newest first, within the **From**
   and **To** filters when they are set), for `tools/audit/verify_chain.py` or another tool. The CSV
   is for reading; the NDJSON export is what the chain checker verifies.
@@ -1288,7 +1338,7 @@ minutes of failures the console records an `audit.delivery-failed` alert, and
 | `ENS_AUDIT_FILE_KEEP` | `30` | Days of rotated files kept |
 | `ENS_AUDIT_SPLUNK_URL`, `ENS_AUDIT_SPLUNK_TOKEN` (or `_TOKEN_FILE`), `ENS_AUDIT_SPLUNK_INDEX`, `ENS_AUDIT_SPLUNK_SOURCETYPE` | unset; sourcetype `ens:audit` | Splunk's HTTP Event Collector |
 | `ENS_AUDIT_SYSLOG_HOST`, `ENS_AUDIT_SYSLOG_PORT`, `ENS_AUDIT_SYSLOG_PROTOCOL`, `ENS_AUDIT_SYSLOG_FACILITY` | unset; `514` (`6514` for TLS), `tcp`, `local0` | Syslog, RFC 5424, over `udp`, `tcp` or `tls` |
-| `ENS_AUDIT_RETENTION_DAYS` | `0` (keep for good) | Remove events older than this, once a day: only events every enabled output has delivered, never the newest. Each run is recorded as `audit.pruned`, from 0.5.1 in the same transaction as the delete |
+| `ENS_AUDIT_RETENTION_DAYS` | `0` (keep for good) | Remove events older than this, once a day: only events every enabled output has delivered, never the newest. Each run is recorded as `audit.pruned`, from 0.5.1 in the same transaction as the delete. From 0.9.4 a run deletes 50,000 events per transaction, oldest first, each chunk with its own `audit.pruned` |
 
 The Splunk and syslog TLS connections trust the public roots. A SIEM can also pull events:
 `GET /api/audit/events?after=<seq>` (or `/api/v1/audit/events`), with an
@@ -1307,7 +1357,8 @@ The Splunk and syslog TLS connections trust the public roots. A SIEM can also pu
 | `access.denied` | From 0.5.1: a request the access rules refused a signed-in account (`403`), with the method, path and reason; at most once a minute per session |
 | `license.upload`, `license.replace`, `license.remove`, `license.state`, `license.usage-export` | The license installed, replaced or removed, its state changing (actor `system`), and usage exports. See [Licensing](licensing.md) |
 | `engine.register`, `engine.update`, `engine.re-registered`, `engine.renamed`, `engine.remove` | Engines added, registered again with new credentials or moved to another environment, registered again over a client key the master key no longer opens, renamed, and removed (`system` when the installer, `syncdctl renew-certs`, `syncd-console admin` or the Helm Job does it). From 0.8.0 a forced removal is `engine.remove` with `forced: true` and the governance records it erased, counted |
-| `engine.run`, `engine.approve_deletions`, `engine.check_drift`, `engine.check_unmanaged`, `engine.adopt_entry`, `engine.dead_letters.retry`, `engine.dead_letters.discard`, `group.reviewed` | Operator commands, with the request and the engine's answer or error. **Approve and apply** on held changes is an `engine.approve_deletions` with the publication's scope |
+| `engine.run`, `engine.approve_deletions`, `engine.check_drift`, `engine.check_unmanaged`, `engine.adopt_entry`, `engine.dead_letters.retry`, `engine.dead_letters.discard`, `group.reviewed` | Operator commands, with the request and the engine's answer or error. **Approve and apply** on held changes is an `engine.approve_deletions` with the publication's scope. From 0.9.2 a push is an `engine.run` with the kind `push`; from 0.9.3 **Discard all** is an `engine.dead_letters.discard` with `all` |
+| `engine.view.rebuild` | From 0.9.3: a view's correlation rebuilt from the Correlation page (category configuration), with the view and the engine's answer or error |
 | `correlation.join`, `correlation.unjoin`, `correlation.accepted` | Records joined or unjoined by hand, and suggestions accepted; from 0.9.0 with the decision's reason |
 | `correlation.new_entity`, `correlation.split`, `correlation.confirm_key` | From 0.9.0: a waiting record given an identity of its own; a record split off its entity as one; a reused identity key confirmed from the Correlation page |
 | `correlation.proposal.proposed`, `.approved`, `.rejected`, `.withdrawn`, `.expired`, `.unknown` | From 0.9.0: four-eyes correlation proposals, each with its reason or note; `.approved` is a failure when the engine refused it |

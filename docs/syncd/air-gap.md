@@ -15,9 +15,15 @@ file format detail and setting) is in [DSML files (air gap)](connectors.md#dsml-
 and every key with its default in [Configuration](configuration.md#connectors-connectors).
 It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`), whose DSML connector is 0.6.0's unchanged: 0.7.0 only refuses governance's grants on a
-`dsml` target, and 0.7.1, 0.8.0, 0.8.1, 0.9.0 and 0.9.1 (tag `v0.9.1`, commit `7919791`, the
-latest release) change nothing here (see
-[Governance across the gap](#governance-across-the-gap)). The source repository's own guide is `docs/connectors/dsml.md`, with
+`dsml` target, and 0.7.1, 0.8.0, 0.8.1, 0.9.0 and 0.9.1 (tag `v0.9.1`, commit `7919791`)
+change nothing here (see
+[Governance across the gap](#governance-across-the-gap)). 0.9.2 (tag `v0.9.2`, commit `fb61cab`)
+adds `syncd push`, which a `dsml` target refuses (see [Recovery](#recovery)); 0.9.3 (tag
+`v0.9.3`, commit `5379f8b`) moves the SSH library's `p521` to 0.14.1 for RUSTSEC-2026-0662, which
+concerns the SFTP client (see [Security](#security)); and 0.9.4 (tag `v0.9.4`, commit `d124a62`,
+the latest release) only makes the far side's imports lighter (files are read and hashed off the
+engine's async workers, and renames are no longer matched against every entry). No setting or
+file format changes. The source repository's own guide is `docs/connectors/dsml.md`, with
 `examples/airgap-export.yaml` and `examples/airgap-import.yaml`.
 
 !!! note "What has been tested, and what has not"
@@ -704,6 +710,7 @@ changes are the record.
 | **A file is larger than `max_bytes`** | Raise `max_bytes` on the far side (and on the connected side, so files are split smaller), or remove the file and send a snapshot. |
 | **Someone changed the far directory by hand** | A drift check on the far side's publication puts it back; so does the next snapshot, for what the source holds. |
 | **The far side's engine was rebuilt, or restored from a backup** | It goes on from the backup's checkpoint. Files it read since were moved to `processed/`, so the next file in the inbox shows a gap and the source waits. Move the files after the checkpoint back from `processed/` into the inbox, or run `syncd reconcile` on the connected side and carry the snapshot. A far side rebuilt from nothing is put right by the next snapshot (the CI test does this). |
+| **The far directory lost its data** (its database deleted and created again) | From 0.9.2, on the far side, `syncd push <publication>` writes every entry the far side's publication exported to its directory again (see [Operator guide](operator-guide.md)); a later change to an entry also adds it again. On the connected side `syncd push` refuses a `dsml` target, since it would write every entry again as an add, which the far side refuses for an entry its directory holds: run `syncd reconcile` there, with `full_snapshots`, and carry the snapshot instead. |
 | **The connected side's engine was restored from a backup, or an HA pair took over** | See below. |
 | **A snapshot came through empty or partial** | A snapshot with no entries for an object deletes nothing (a warning says so) unless the connector sets `allow_empty: true`. One that would delete more than the inbox connector's `deletion_threshold` is held: `syncd status` names the hold; find out why before `syncd approve "source inbox/person"`. |
 | **Rolling the connected side back to 0.5.5** | 0.5.5 has no DSML connector. Run `syncd reconcile` first (which writes out the exports waiting), then publish a configuration without the `dsml` connector before rolling back with the store kept. |
@@ -765,7 +772,7 @@ side's directories is governed there, by a console of its own, with its own lice
 | **Integrity** | Each file's SHA-256 (in its `.sha256`) detects damage on the way, not tampering: anyone who can write the inbox can write a file and its checksum. There is no signature on DSML files. The integrity of what the far side applies rests on the transfer path (a one-way diode, a cross-domain solution's checks) and on who can write the inbox. |
 | **Hostile content** | The far side refuses a file with a document type declaration (no entity expansion, no external references), an `anyURI` value, a request a file cannot carry (a search), or a file over `max_bytes`, and parses a file whole before applying any of it. Every file syncd writes validates against the OASIS schema, so a content-checking transfer can refuse anything that does not. |
 | **Mass deletes** | Deletion thresholds on the connected side's publications, on the far side's inbox connector (for snapshots) and on its publications. |
-| **SFTP** | The server is trusted by its pinned host key only (no trust on first use); keys are Ed25519 or ECDSA (no RSA); every secret is a secret reference. Use a chrooted SFTP-only account. Not available in FIPS mode. |
+| **SFTP** | The server is trusted by its pinned host key only (no trust on first use); keys are Ed25519 or ECDSA (no RSA); every secret is a secret reference. Use a chrooted SFTP-only account. Not available in FIPS mode. Up to 0.9.2 the SSH library's `p521` was 0.14.0, which could leak private keys through its digest and prehash signing APIs (RUSTSEC-2026-0662); 0.9.3 ships 0.14.1. |
 | **FIPS 140-3** | The file checksum uses the AWS-LC module like the rest of syncd. In FIPS mode an `sftp://` location is refused; use a directory. |
 | **Least privilege** | The engine writes only the outbox (a drop-in names it); the transfer reads it. On the far side, only the transfer writes the inbox. |
 | **Audit** | Configuration changes on each side are in that side's console audit trail; the files in `processed/` are the record of what crossed. |

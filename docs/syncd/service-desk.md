@@ -12,8 +12,9 @@ changes nothing in this flow, except that a request can now answer `503`
 system's done states are the table's own unless set (see
 [Ticket systems](governance.md#ticket-systems)). 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`)
 adds [escalation tickets](#escalation-tickets-from-090): syncd opening tickets
-in the service desk for the records it cannot join. 0.9.1 (tag `v0.9.1`, commit `7919791`, the
-latest release) changes nothing here.
+in the service desk for the records it cannot join. 0.9.1 (tag `v0.9.1`, commit `7919791`),
+0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag
+`v0.9.4`, commit `d124a62`, the latest release) change nothing here.
 
 A service-desk tool can take access requests in its own forms and hand them to syncd, which
 runs the approvals, the policy checks and the provisioning, and tells the tool when it is

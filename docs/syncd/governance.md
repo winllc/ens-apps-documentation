@@ -1,8 +1,10 @@
 # Governance
 
 This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`), with what 0.8.1 (tag `v0.8.1`,
-commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`) change noted
-below; 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release) changes nothing on it.
+commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), 0.9.2 (tag `v0.9.2`, commit
+`fb61cab`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release) change noted below;
+0.9.1 (tag `v0.9.1`, commit `7919791`) and 0.9.3 (tag `v0.9.3`, commit `5379f8b`) change
+nothing on it.
 The governance layer is
 new in 0.7.0; 0.7.1 wired its setup to what the engine runs. Its writes need the
 **Governance** pack (`governance`); during the evaluation every pack is enabled, this one too
@@ -69,6 +71,28 @@ systems yet is listed under [Tested, and not yet](#tested-and-not-yet).
     [Master user record](master-user-record.md#finding-the-record-by-its-muid)). Escalation
     routes for the records that wait to be correlated use the ticket adapters set up here (see
     [Escalation](master-user-record.md#tickets)). The schema goes from 60 to 62.
+
+!!! note "What 0.9.2 and 0.9.4 change"
+    **0.9.2** adds `syncd push`, which writes a publication's entries to a target that lost its
+    data: the memberships governance delivered are written with each entry it adds again (see
+    [Connectors](connectors.md#a-target-that-lost-its-data)). Nothing else in governance changes.
+
+    **0.9.4** keeps the console responsive under load, with the same results:
+
+    - reading SecurID and certificate details from the
+      [connected products](#securid-tokens-and-certificates) no longer holds a database
+      connection while it calls them (a few slow products could take the whole pool of 16 and
+      stall the console), and offboarding holds none across its calls;
+    - a [manual system](#manual-systems-and-tickets)'s CSV import is parsed off the request's
+      worker and checks for repeated rows with a set (80,000 rows in about half a second; 50,000
+      took over 13 seconds before);
+    - a role losing entitlements ends its holders' assignments in one statement, with the same
+      removals, tasks, events and exclusions, rather than one by one inside the request; role
+      mining counts in one statement and finds identical sets with a hash set;
+    - a campaign report's CSV download whose client stops reading ends after 60 seconds without
+      progress, rather than keeping a database connection for good.
+
+    The schema stays at 62.
 
 !!! note "Changed by the review before 0.7.0"
     This page was first written from the development branch. The review before 0.7.0 changed

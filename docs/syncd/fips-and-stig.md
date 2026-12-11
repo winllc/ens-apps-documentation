@@ -3,8 +3,16 @@
 This page says what syncd relies on for FIPS 140-3, how its optional FIPS mode is turned on and
 what it changes, what has not been tested or validated, and which settings a DISA STIG
 deployment needs. It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag
-`v0.9.0`, commit `4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing on it, nor does 0.9.1 (tag
-`v0.9.1`, commit `7919791`, the latest release). 0.9.0's keyed hashes (`hmac_sha256()`, the
+`v0.9.0`, commit `4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing on it, nor do 0.9.1 (tag
+`v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`) and 0.9.4 (tag `v0.9.4`,
+commit `d124a62`, the latest release). 0.9.3 (tag `v0.9.3`, commit `5379f8b`) adds Windows
+authentication (Kerberos) for SQL Server connections, whose cryptography runs in the system's
+Kerberos library, not in the FIPS module: an engine in FIPS mode refuses `auth: kerberos` (see
+[What changes in FIPS mode](#what-changes-in-fips-mode)). The engine links that library in every
+build, the FIPS bundle's and the FIPS images' included, so a host that runs the FIPS bundle needs
+it installed (`libgssapi-krb5-2`, `krb5-libs`) even though FIPS mode never signs in with it.
+0.9.3 also moves `p521` to 0.14.1 (RUSTSEC-2026-0662), which only the SSH client of the `dsml`
+connector uses, and SFTP is refused in FIPS mode. 0.9.0's keyed hashes (`hmac_sha256()`, the
 identity ledger's fingerprint: HMAC-SHA256) and the console's signed approvals of correlation
 decisions (ECDSA P-256, with the configuration signing key) use the same cryptography module as
 the rest of syncd; its registry resolvers connect to SQL Server with the same TLS settings as a
@@ -85,6 +93,7 @@ repository records the decision.
 | Console to ticket systems (ServiceNow, Jira, a webhook receiver), the RSA operations portal and CertAlert, and governance webhooks (from 0.7.0) | rustls on the process provider, through the webhook sender's HTTP client |
 | Engine to S3, and to the HA lease's PostgreSQL | rustls on the process provider |
 | Engine to an SFTP server (the `dsml` connector, from 0.6.0) | **Refused in FIPS mode**: the SSH client (`russh`) takes part of its cryptography from aws-lc-rs and the rest from RustCrypto crates, so the SSH transport's ciphers are not the validated module's, and an `sftp://` location is refused. Use a mounted directory there (NFS, SMB, the appliance's share). The files' SHA-256 checksums come from aws-lc-rs. See [Air-gapped synchronisation](air-gap.md) |
+| Engine to SQL Server with Windows authentication (`auth: kerberos`, from 0.9.3) | **Refused in FIPS mode**: the Kerberos sign-in goes through the system's GSSAPI library (MIT krb5's `libgssapi_krb5`), which encrypts and checksums the tickets in `libk5crypto`, outside the FIPS module. An engine started with `--fips` refuses a configuration with `auth: kerberos` at start, and an applied one (`auth: kerberos is not available with --fips`). Sign in with a SQL Server login over `tls: verify_full` there |
 | Capture agents to the engine's ingest listener, and HA snapshot pulls | Mutual TLS through rustls on the process provider. The `syncd-capture` agent in the FIPS bundle takes `--fips` (or `SYNCD_FIPS=true`: not `SYNCD_FIPS_MODE`, which the engine and the console read) |
 | The capture hooks (OpenLDAP overlay, 389 DS plugin, Windows filter) | No cryptography: they hand the clear password to the agent on the same host, over a Unix socket (a named pipe on Windows) |
 | Control API certificates | Issued by `syncdctl` at install time and by `syncdctl renew-certs` with the host's `openssl` command (ECDSA P-256 keys); on Kubernetes, by the Helm chart with Helm's own Go cryptography (ECDSA P-256 keys since chart 0.4.0). Either way, key generation happens outside syncd's module |
@@ -179,6 +188,7 @@ At startup each program installs its provider:
 | PBKDF2 hashes | Accepted | Accepted |
 | Single sign-on accounts | | Unaffected: they have no local password |
 | Password synchronisation, webhooks, API tokens, backups, SAML and certificate sign-in, signed configurations, the license check | aws-lc-rs | The same algorithms, from the FIPS module |
+| SQL Server's Windows authentication (`auth: kerberos`, from 0.9.3) | Allowed | **Refused**: the engine does not start with such a configuration, and an applied one is not taken (the previous configuration is put back). Use a SQL Server login with `tls: verify_full` |
 | Custom functions in WebAssembly (from 0.5.0) | Allowed | **Refused** (a configuration whose packages carry a module does not validate, and the console refuses the upload), unless `SYNCD_FIPS_ALLOW_WASM_FUNCTIONS=true` (or `--fips-allow-wasm-functions`) on both the engine and the console. See [Custom functions in WebAssembly](rules.md#custom-functions-in-webassembly). A module's own code runs outside the validated module and could carry cryptography of its own; allow them only for modules that do no security-relevant cryptography. Modules get no host functions either way |
 
 **Switching an existing installation to FIPS mode** therefore needs local passwords reset. Before
@@ -231,6 +241,9 @@ Outside syncd, and outside what it can vouch for:
 - the **directory servers** and their capture hooks (C code that does no cryptography), and the
   **Windows password filter**, which is compile-checked only;
 - **Vault, AWS and Azure**, at the far end of the secret and KMS clients;
+- from 0.9.3, the **system's Kerberos library** (MIT krb5), which SQL Server's Windows
+  authentication uses outside FIPS mode, and the Active Directory domain controllers it gets
+  tickets from;
 - a **TLS proxy** that takes browsers' client certificates for certificate sign-in in proxy
   mode;
 - **S3's server-side encryption**, and the mail, Splunk, syslog and webhook receivers at the far
@@ -282,6 +295,7 @@ and the password key and the agent CA rotated (`syncd password rotate-key`,
 | `SYNCD_FIPS_ALLOW_WASM_FUNCTIONS=true` (from 0.5.0) | off | WebAssembly modules run code outside the validated module | Leave it off, or allow only reviewed modules that do no security-relevant cryptography |
 | Git sync (`CONSOLE_CONFIG_GIT_URL`) | off | TLS or SSH by the host's `git` and `ssh`, outside syncd's module | Configure the host's OpenSSL and OpenSSH for FIPS, or publish without Git sync |
 | A `dsml` connector at an `sftp://` location (from 0.6.0) | | SSH ciphers outside the validated module; refused in FIPS mode | A mounted directory (NFS, SMB, the transfer appliance's share), with its own transport configured for FIPS |
+| `auth: kerberos` on a SQL Server connection (from 0.9.3) | `password` | Kerberos cryptography in the system's library, outside the validated module; refused in FIPS mode | A SQL Server login (`user`, `password`) over `tls: verify_full` |
 
 ### The license check in FIPS mode
 

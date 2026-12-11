@@ -395,7 +395,7 @@ install), with LZ4 compression and a shared block cache of `engine.cache_mb`.
 
 | Column family | Key | Value |
 |---|---|---|
-| `meta` | `attr/<id>`, `source/<id>`, settings | Attribute and source registries, the store format, the running configuration version, full-sync progress, when the last scheduled backup succeeded; from 0.5.0 also the installation id and the license ledger, each publication's unmanaged-entries result and adopted entries, the password queue's position (for an HA pair's follower), and the data-quality 24-hour trend; from 0.6.0 each `dsml` target's last file sequence number and the exports waiting for its next file (`setting/dsml/<connector>/sequence` and `.../spool/`); from 0.7.0 the store's **generation** (`generation`, below) |
+| `meta` | `attr/<id>`, `source/<id>`, settings | Attribute and source registries, the store format, the running configuration version, full-sync progress, when the last scheduled backup succeeded; from 0.5.0 also the installation id and the license ledger, each publication's unmanaged-entries result and adopted entries, the password queue's position (for an HA pair's follower), and the data-quality 24-hour trend; from 0.6.0 each `dsml` target's last file sequence number and the exports waiting for its next file (`setting/dsml/<connector>/sequence` and `.../spool/`); from 0.7.0 the store's **generation** (`generation`, below); from 0.9.2 the whole-entry writes a failed `syncd push` (or drift revert of a missing entry) still owes (`push_owed/<publication>/<entity id>`); from 0.9.3 each publication's thresholds' window as of the last commit that changed it (`threshold_window`, read back at the next start; see [The run loop](#the-run-loop-and-long-operations)) and the state of a view's correlation rebuild (`rebuild_view/<view>`, `rebuilding/<view>`, `rebuild_ids_recorded/<view>`, `rebuild_hold/<publication>`). None of these changes the store's format (2), and an older release ignores them |
 | `staging/<source id>` | anchor | Staged record |
 | `entities/<view>` | entity id | Merged entity |
 | `links/<view>` | source id and anchor | The entity of the view the source record belongs to. From 0.5.0 (format 2), one per view |
@@ -506,7 +506,10 @@ sequenceDiagram
   before every export batch, and from 0.5.1 again before every 64 exports within it (see
   [High availability](#high-availability)).
 - A restart does not re-read the sources. The engine rebuilds its in-memory indexes from the
-  store (in parallel) and continues from its checkpoints.
+  store (in parallel) and continues from its checkpoints. From 0.9.4 the hot index is sharded by
+  source rather than held under one lock, a commit applies its changes to it before the HA
+  follower sees them, and a join index is sized at start from the entities that have its
+  attribute.
 
 ## The run loop and long operations
 
@@ -519,6 +522,8 @@ operations** that keep it busy:
 | Reconciliation | Every `engine.reconcile_interval_secs` (by default `engine.scrape_interval_secs`, one hour), and on demand. It plans every entity of every publication against what was exported |
 | A full read's deletes | When a scrape or delta full read finds records gone, applied a page at a time |
 | Configuration reload | `ApplyConfig` (publishing from the console, or `syncd apply-config`) |
+| Push (from 0.9.2) | `syncd push`, and **Push** or **Push all** in the console. It reconciles the publication, so the changes it owes go through their usual gates, then writes every entry it exported that is still in scope as its whole entry, and its computed groups in full: what the target lacks is added, what differs is overwritten. A write that fails is marked in the store and written whole again by the next reconciliation, `syncd retry` or a restart |
+| Correlation rebuild (from 0.9.3) | `syncd correlation rebuild --view <view>` (`RebuildView`). The engine restarts; before the views load it forgets the view's entities, links, manual joins and unjoins, waiting records, quarantine and quality findings, `unique()` claims and identity ledger, and the registry's answers for its sources; then a full sync with the sources stopped correlates every record again, a page at a time. Each publication of the view holds its deletes until they are approved or a reconciliation finds none |
 
 While one runs, a command waits up to 10 seconds and is then refused as busy, naming what the
 engine is doing. From 0.8.1 a full sync or a reconciliation answers some commands between its
@@ -532,7 +537,15 @@ reloads without a full sync, and a full sync already pending resumes where it wa
 was stopped: a single engine then runs the full sync before it starts its sources (see
 [Changing the configuration](configuration.md#changing-the-configuration)); and a full sync, a
 reconciliation and a check for unmanaged entries give the registry's resolvers a turn between
-their pages, as they give the sources one. Status always answers. A stop request is checked between pages, so the engine
+their pages, as they give the sources one. From 0.9.2 a long pass (a push, a reconciliation, a
+full sync, a drift check) stops at its next page once the engine of an HA pair has lost the lease,
+so its sources' turns no longer acknowledge positions the new active engine then misses; and a
+full sync asked for by command and cut short is resumed at the next start (one that fails still
+reconciles). From 0.9.4 the run loop yields after each page of its long sweeps and prunes, which
+could before use up the runtime's cooperative budget and starve it; and a source that finishes its
+own full read during one of the sources' turns in a full sync's last, paged phase no longer
+replaces the queue the sync is working through (the two are merged; before, records not yet
+correlated, and those to be read again, were left until the next full sync or restart). Status always answers. A stop request is checked between pages, so the engine
 stops within a page of work. A full sync that is interrupted records how far it got and resumes
 at the next start.
 
@@ -542,13 +555,23 @@ password changes too. During a reconciliation they are exported at once; while a
 recomputes they are committed, and the reconciliation that follows exports them. A pass no longer
 drops a hold written for an entity after the pass went by it. Still without turns, so source
 changes wait for them (they are not lost): a full read's deletes, the first export after an
-initial load, drift checks, the release of held changes, `syncd approve`'s reconciliation,
+initial load, drift checks (from 0.9.2 they give the sources turns between their pages), the release of held changes, `syncd approve`'s reconciliation,
 dead-letter retries, write-back, and the end-of-pass pages for thresholds and canaries. See
 [Sizing](availability-and-sizing.md#sizing) for the measured lag.
 
 From 0.4.1 the status also counts the runs that end (`runs`: full syncs, reconciliations,
 reloads, drift checks, approvals and dead-letter retries), with the last one's activity, start,
 end and the source reads that failed meanwhile; the console's `run.*` webhooks come from it.
+
+**Thresholds across a restart** (from 0.9.3). A publication's deletion, modification and add
+thresholds judge everything that changes between two moments when the sources are quiet as one
+change. Each commit that counts into that window stores the counts (`threshold_window`; from
+0.9.4 written once per commit, not for every exported change), and the next start carries on with
+them if they changed less than an hour before, logging `thresholds: carrying on with the last
+run's window`. Not carried on: an older window, one after an HA takeover (the other engine's
+counts are dropped), and an approval, so what the same change still brings after a restart is held
+again. `syncd run --once` starts its own count. Up to 0.9.2 the window was kept in memory only,
+and a mass change streamed across a restart was judged in two parts.
 
 The metrics `syncd_engine_busy` and `syncd_engine_busy_seconds` show a long operation. See
 [Operator guide](operator-guide.md) and [Troubleshooting](troubleshooting.md).
@@ -564,7 +587,10 @@ reload: from 0.5.1 the engine starts with it down and connects later (exports to
 dead-letter queue), so such a publish no longer rolls back. `engine.data_dir`, `engine.ha`, the
 `api` section, from 0.5.0 `engine.require_signed_config`, `engine.config_signing_keys` and
 `engine.license_file`, and from 0.5.1 `passwords.key_file` can only be changed on the engine
-host; a published configuration that changes them is refused. After `ApplyConfig` the log shows `starting sources` before the full
+host; a published configuration that changes them is refused. From 0.9.4 so is one that changes
+the keytab the SQL Server connections with `auth: kerberos` sign in with: the engine sets it for
+the process when it starts (`KRB5_CLIENT_KTNAME`), so a reload could not use it (`the Kerberos
+keytab can only be changed with a restart`). After `ApplyConfig` the log shows `starting sources` before the full
 sync's summary.
 
 From 0.5.0:
@@ -597,7 +623,15 @@ From 0.5.0:
   doubling to a minute). `syncd_target_up` and `syncd_publication_dead_letters` show this.
 - The writer converges on the common drift cases instead of failing: an entry that already
   exists is updated in place, a delete of a missing entry succeeds, and a value-level modify
-  that no longer fits the live entry is retried as a replace.
+  that no longer fits the live entry is retried as a replace. From 0.9.2 a write that meets an
+  entry missing from the target (a modify, a rename, an enable or disable) adds it again, as the
+  whole entry; a leaver's entry deleted by hand is not added back. A full sync still plans from
+  what was exported, not from the target: `syncd push` writes a publication's entries again in
+  full (see [The run loop](#the-run-loop-and-long-operations)).
+- From 0.9.3 `syncd discard --all` (optionally for one publication, or only the dead letters
+  whose error contains a text) removes dead letters in bulk without retrying them. It keeps those
+  a failed push still owes in full and those waiting for their initial password, which nothing
+  else would write once discarded.
 - A `dsml` target (from 0.6.0) that writes a file per interval sends nothing to the queue: a
   file that cannot be written (the directory gone, a full disk, the SFTP server down) leaves its
   exports in the store, is tried again within a minute, and the target shows as down meanwhile.
@@ -706,9 +740,14 @@ flowchart LR
   and switches to the new snapshot only once all of it is there. The first snapshot, one the
   incremental way fails for, and any from or to an engine before 0.5.0, come whole as one archive
   (`PullSnapshot`). Sealed password keys travel sealed, so both engines need the same passphrase.
+  From 0.9.4 the passive engine loads the CA and the secrets again only when a new snapshot
+  arrives; before, it did every five seconds, two key derivations of 600,000 iterations each, and
+  a KMS call when the passphrase is wrapped by one, each time.
 - **Password changes between snapshots** (from 0.5.0). The passive engine follows the active
   one's password queue write by write (`FollowPasswordQueue`: a change queued, delivered,
-  dropped, and the last sequence delivered per account) into `ha/password-queue.replica`. A
+  dropped, and the last sequence delivered per account) into `ha/password-queue.replica` (from
+  0.9.4 its position moves only once a write is synced: before, an I/O error such as a full disk
+  skipped changes for good). A
   submission is answered once the passive engine has it, or after
   `engine.ha.password_replication_wait_ms` (2000) without it. The passive engine also listens on
   the password ingest port, once it has its first snapshot (which carries the agent CA), and hands
@@ -721,7 +760,9 @@ flowchart LR
   Kubernetes lease's. An engine that cannot renew
   stops writing before the other may take over, and steps down to passive when it finds the
   lease gone. A refused batch is neither written nor recorded, so the engine that takes over
-  plans it again.
+  plans it again. From 0.9.2 a long pass stops at its next page once the lease is lost. From
+  0.9.4 the `file` lease's lock and `fsync` run on the blocking pool, so the lease's timeout
+  fires on a file system that hangs.
 - **Takeover.** When the lease expires, the passive engine takes it, swaps the newest snapshot
   in for its store (in recorded steps under `ha/`, so a crash part way is rolled back or
   finished at the next start), applies the password queue it followed since that snapshot,
@@ -729,10 +770,15 @@ flowchart LR
   0.5.1 this happens after a promotion or a restart only, not again at a reload. To swap the
   snapshot in, the engine waits up to 30 seconds for calls it was answering as the passive engine
   to let go of its store; if they do not, it exits, and its restart swaps the snapshot in before
-  anything opens the store (with no snapshot received, it takes over with its own store). They re-read what the old engine read after the snapshot; a
+  anything opens the store (with no snapshot received, it takes over with its own store). From
+  0.9.4 a takeover no longer waits for a snapshot pull in flight to finish. The sources re-read
+  what the old engine read after the snapshot; a
   PostgreSQL logical replication stream, which cannot go back past what its slot confirmed,
   reads its tables in full first. The reconciliation finds what the old engine already exported
   (an LDAP entry already there is updated in place, a SCIM or Entra ID resource adopted).
+- **Configuration at a takeover.** The engine that takes over adopts the configuration file in
+  the snapshot when its host settings are the same as its own; from 0.9.4 the Kerberos keytab
+  counts among them. It does not carry on the other engine's thresholds' window (0.9.3).
 - **The console** shows the two engines of a pair as one card, with the active one's status,
   and sends the `ha.failover` webhook once, from the engine that took over.
 
@@ -941,6 +987,7 @@ to 0.7.1 restores the database too. **0.8.1 takes it to 60** (`0059_identity_ent
 (`0061_scim_external_id`: SCIM's `externalId` attribute and value; `0062_escalation`: the
 correlation proposals and their records, CSVs of decisions, dismissals, escalation routes,
 tickets, episodes and scan positions, and the installation's key for ticket references).
+0.9.1, 0.9.2, 0.9.3 and 0.9.4 keep it at 62, so a rollback among them keeps the database.
 
 | Table | Holds | Migration |
 |---|---|---|
@@ -1013,7 +1060,16 @@ only with both `api.local_control` and `api.local_reveal`. See [Control API acce
 From 0.7.0 the console sends grants with `ApplyGrants` (`configure`, which its certificate has),
 reads them back with `ListGrantStates` (`read`) and reads inventories with `ListInventory`
 (`operate`); `ResetPassword` and `UnlockAccount` need `passwords` too in strict mode, which the
-console's certificate does not have by default.
+console's certificate does not have by default. 0.9.2 adds the run kind `push` to `StartRun`;
+0.9.3 adds `RebuildView` (`configure`) and the fields `all` and `error_contains` of
+`DiscardDeadLetterRequest`; 0.9.4 adds `after` to `ListQualityRequest` and `next` to
+`QualityPage`, so a listing of failing entities reads a bounded number of entities per call. An
+older client works as before. From 0.9.4 the engine's gRPC servers send HTTP/2 keepalives and
+limit TLS handshakes in progress to 256, and `GetEntity`, `GetLineage` and the key-rotation
+listings run on the blocking pool, as `GetEntityHistory` does. The console remembers for 10
+seconds a connection to an engine that took a second or more to fail, so requests do not each
+wait out the connect timeout; one refused at once, as while the engine restarts, is tried again
+by the next request.
 
 Each operation the console proxies (runs, approvals, drift checks, dead-letter actions, joins
 and unjoins, group reviews, publishes) is checked against the caller's role assignments (and an
@@ -1086,13 +1142,15 @@ only a prefix of the chain. See
 ## Running on Kubernetes
 
 The `Container` workflow publishes two container images and a Helm chart when a release is
-tagged (`v*`), once its kind tests have passed. The newest published images are 0.7.0's; the
-newest published chart is 0.6.0's (with 0.5.5's, 0.5.4's and 0.5.2's images and charts before
-them; 0.5.2 had no packages). 0.6.1's were not published: the tag's Container workflow failed
+tagged (`v*`), once its kind tests have passed. The newest published images and chart are
+0.9.4's; from 0.7.1 every release published both (see
+[Installation](install.md#getting-the-release)). From 0.9.3 the engine image carries the system's
+Kerberos library, for SQL Server's Windows authentication. Before 0.7.1: 0.6.1's were not
+published (the tag's Container workflow failed
 building the amd64 binaries, so the job that pushes and signs was skipped (0.6.1 changes only the
-host installer). 0.7.0's job pushed and signed the images, then failed on GitHub's Actions storage
-quota before the chart. Chart 0.7.0's templates and values are chart 0.6.0's, so until it is
-published, run the chart from `deploy/helm/syncd` at the tag `v0.7.0`, or chart 0.6.0 with the
+host installer), and 0.7.0's job pushed and signed the images, then failed on GitHub's Actions
+storage quota before the chart. Chart 0.7.0's templates and values are chart 0.6.0's, so to run
+0.7.0 itself, run the chart from `deploy/helm/syncd` at the tag `v0.7.0`, or chart 0.6.0 with the
 image tags set to `0.7.0` (see [Installation](install.md#1-install-the-chart)). You can also build the
 images from the source (`docker build -f deploy/container/Dockerfile --target engine`, or
 `--target console`; `--build-arg FEATURES=syncd/fips,syncd-console/fips` for the FIPS variant)

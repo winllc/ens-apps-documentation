@@ -23,8 +23,15 @@ survivorship strategy in [lineage](#lineage-export), [identifier checks](#identi
 data-quality checks, [duplicates within a source](#duplicates-within-a-source), the
 [source mismatch report](#the-source-mismatch-report), and why each waiting record waits, with
 person scoring, in [correlation assistance](#correlation-assistance). 0.9.1 (tag `v0.9.1`,
-commit `7919791`, the latest release) adds `syncd correlation explain` for one record, noted
-there.
+commit `7919791`) adds `syncd correlation explain` for one record, noted there. 0.9.2 (tag
+`v0.9.2`, commit `fb61cab`) adds `syncd push`, which writes back the entries a target lost (a
+drift check's `missing` rows; see [Reconciliation reports](#reconciliation-reports)), and no
+longer collects every orphan to list unjoined records and their candidates. 0.9.3 (tag
+`v0.9.3`, commit `5379f8b`) adds `syncd discard --all` for the dead letters a report lists,
+and `syncd correlation rebuild`, which forgets a view's quality findings and waiting records
+with its correlation ([The unmatched queue](#the-unmatched-queue)). 0.9.4 (tag `v0.9.4`, commit
+`d124a62`, the latest release) lists the entities failing a quality check a page at a time
+([Where failures show](#where-failures-show)).
 
 - **Reconciliation reports**: what each publication holds, what the last drift check found, what
   is held or dead-lettered, and (from 0.5.0) the target's unmanaged entries, as text, CSV, JSON,
@@ -63,6 +70,15 @@ the targets**: it gives the last drift check's result and when it was made. Run
   `dead_letter`, and from 0.5.0 `unmanaged` (an entry no publication exported, with its creation
   time, last sign-in and state) and `unmanaged_privileged` (a member of a privileged group that
   no rule accounts for, with the group). Each has its `since`.
+
+**Many `missing` rows after a target lost its data** (from 0.9.2). A report reads nothing from
+the target, and neither does a reconciliation or a full sync: both plan against what syncd
+recorded as exported, so entries a target lost (its database deleted and created again, or
+restored from an old backup) stay missing. A drift check finds them (`missing`), and reverts
+them where the publication's `drift` policy does. `syncd push <publication>` writes every
+exported entry to the target again, in full, and from 0.9.3 `syncd discard --all` clears the
+dead letters the outage left; see [Commands](operator-guide.md#commands) and
+[Troubleshooting](troubleshooting.md#the-engine-at-work).
 
 ### Unmanaged entries and unaccounted privileged members
 
@@ -444,18 +460,19 @@ check that reads other entities cannot quarantine.
 |---|---|
 | `syncd status` | A `quality <view> <check>: N entities fail (<severity>)` line per failing check |
 | `syncd quality [view] [--check C]` | Each check with its severity and failing count. **Exits 1 while a check of severity `error` fails**, so it can gate a script |
-| `syncd quality <view> --check C --list` | The failing entities: ids, the check, the severity, since when and the message. Never values. Since 0.5.5 at most 10,000, whatever `--limit` asks for (as for `syncd dlq` and `syncd quarantine`) |
+| `syncd quality <view> --check C --list [--limit N] [--after POSITION]` | The failing entities: ids, the check, the severity, since when and the message. Never values. 1,000 by default; since 0.5.5 at most 10,000, whatever `--limit` asks for (as for the control API's listings of dead letters and quarantined entities). From 0.9.4 a call reads at most 20,000 entities, so a check that few entities fail no longer scans the whole view at once: a listing cut short ends `... more: --after <view>/<entity>`, and the same command with that `--after` lists the next page. A listing without `--view` goes on across the views |
 | Prometheus | `syncd_quality_failing{view,check,severity}` |
 | Alert | `SyncdQualityErrors`: a check of severity `error` has failed for an hour |
 | Webhook | `quality.errors` (new in 0.5.0): a view's entities failing checks of severity `error` went from none to some, or rose by `CONSOLE_WEBHOOKS_QUALITY_ERRORS_RISE` (10; 0 tells only from none to some) since it was last told. An endpoint gets it once the event is added to its list (see [Webhooks](webhooks.md)) |
-| The console's API | `GET /api/v1/engines/{id}/quality` and `/quality/entities` (sessions, and tokens with `engines:read`) |
+| The console's API | `GET /api/v1/engines/{id}/quality` and `/quality/entities` (sessions, and tokens with `engines:read`). From 0.9.4 `/quality/entities` takes `after` and returns `next`, where a page cut short ends |
 
 ### The console's Data quality page
 
 An engine's page links to **Data quality**. Per view it shows a table of checks with the severity,
 the entities failing each now, since when, and two sparklines, filtered by severity: the last 24
 hours (new in 0.5.0) and the last seven days. A check opens its failing entities, each linking to
-the object explorer.
+the object explorer. From 0.9.4 they come a page at a time: **More** under the list reads the
+next page.
 
 - **The 24-hour trend** is kept by the engine: per check, the highest failing count in each hour
   of the last day, saved in its store so a restart keeps it.
@@ -596,7 +613,13 @@ the resolvers' queue, the entity it is joined to or why it waits, and how many e
 its join rules finds now (see
 [Master user record](master-user-record.md#health-and-what-to-do-when-it-fails)). A
 record waiting under a join key that more than 256 waiting records share is not woken when an
-entity gains that key: it is tried again at the next full read of its source. Decisions on these
+entity gains that key: it is tried again at the next full read of its source. From 0.9.3
+`syncd correlation rebuild --view <view>` forgets a view's waiting records with the rest of its
+correlation and correlates every record again under the rules as they are, for after its join
+rules changed (see
+[Rebuilding a view's correlation](master-user-record.md#rebuilding-a-views-correlation)); the
+view's quality findings are forgotten with it and found again as its entities are recomputed.
+Decisions on these
 records can need a reason, or a second operator, and can come from a CSV; see
 [Escalation](master-user-record.md#escalation). `correlation.person` also scores suggestions on a
 person's name and date of birth ([Person scoring](master-user-record.md#person-scoring)).

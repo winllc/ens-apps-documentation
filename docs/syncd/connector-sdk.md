@@ -1,9 +1,12 @@
 # Connector SDK
 
 *New in syncd 0.7.0. Extensibility pack. This page describes syncd 0.8.1 (tag `v0.8.1`,
-commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`); 0.7.1, 0.8.0, 0.9.0 and 0.9.1
-(tag `v0.9.1`, commit `7919791`, the latest release) change nothing on it, and 0.8.1
-closes the stream of a listing the engine abandoned after 5 minutes.*
+commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`); 0.7.1, 0.8.0, 0.9.0, 0.9.1 (tag
+`v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit
+`5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release) change nothing on it,
+and 0.8.1 closes the stream of a listing the engine abandoned after 5 minutes. 0.9.2's `syncd
+push` writes to an SDK target too, each entry as an add of its whole entry, which a connector
+already takes over when the key exists (see `Apply` below).*
 
 When syncd has no connector for a system, one can be written by anyone, in any language
 with gRPC: a service implementing syncd's connector protocol
