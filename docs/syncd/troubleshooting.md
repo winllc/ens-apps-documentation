@@ -2694,7 +2694,7 @@ from that release.
 ??? failure "The pods do not start: `ImagePullBackOff`, or `exec format error`"
     `ImagePullBackOff`: the tag is not in the registry the values name. A published release's
     images are on `ghcr.io/winllc` (`syncd:<version>`, `syncd-console:<version>` and their
-    `-fips` tags, amd64 and arm64; 0.9.3's are the newest at the time of writing), signed with
+    `-fips` tags, amd64 and arm64; 0.9.4's are the newest at the time of writing), signed with
     cosign; there is no `latest`. **There are no
     0.6.1 images or chart**: that tag's Container workflow failed building the amd64 binaries, so
     the job that pushes and signs was skipped. A chart taken from the source repository at

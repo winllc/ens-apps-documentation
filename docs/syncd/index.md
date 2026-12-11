@@ -30,7 +30,7 @@ It has two parts:
     for 0.8.0 or later: the changes of 0.8.0 to 0.9.4 are noted where they apply.
 
 !!! info "Releases"
-    The latest release is **0.9.4** (tag `v0.9.4`, commit `d124a62`), tagged on 11 December
+    The latest release is **0.9.4** (tag `v0.9.4`, commit `d124a62`), published on 11 December
     2026 (see [Getting the release](install.md#getting-the-release)). It is a stability and
     throughput release, from a production-readiness review of the engine, its connectors and
     the console (below); the store's format (2), the console's database schema (62) and the
@@ -46,7 +46,7 @@ It has two parts:
     its `syncd validate` refuses two things 0.9.1 accepted, and the store's format and the
     console's schema are unchanged (see
     [Upgrading from 0.9.1 to 0.9.2](install.md#upgrading-from-091-to-092)). The bundles,
-    packages, SBOMs (the images' SPDX files included), images and chart of 0.9.2 and 0.9.3 are
+    packages, SBOMs (the images' SPDX files included), images and chart of 0.9.2, 0.9.3 and 0.9.4 are
     published, the images and chart signed with cosign.
     0.9.1 (9 December 2026) fixes faults of 0.9.0's
     [master user record](master-user-record.md) found in production and in a review, and adds
@@ -339,7 +339,7 @@ flowchart LR
 | Console UI | React 19, TypeScript, Vite, TanStack Router and Query, Tailwind CSS, Monaco editor |
 | Cryptography | rustls with aws-lc-rs; the AWS-LC FIPS module in a FIPS build |
 | JDBC bridge (optional) | Java 17+, run separately, with your databases' JDBC drivers |
-| Delivery | Bundles for x86_64 and aarch64, each also as a FIPS bundle, `.deb` and `.rpm` packages (RHEL 8 and 9+) and, once releases are signed, apt and dnf repositories, the `syncd-capture` agent package for directory servers, CycloneDX SBOMs, and `SHA256SUMS` (GPG-signed once the release key is set); systemd units `syncd` and `syncd-console`. arm64 builds need the release workflow's arm64 runners, on by default. Container images `ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console` (amd64 and arm64, with `-fips` variants; distroless, Trivy-scanned, cosign-signed with SPDX attestations) and the Helm chart `oci://ghcr.io/winllc/charts/syncd`. Published on a release tag: the files to the ENS licensing portal's release bucket, the images and chart to `ghcr.io`. From 0.5.4 the GitHub release carries the same files. The GPG signature and the apt and dnf repositories need the release key, which every release published so far (0.5.0 to 0.9.3) was built without. 0.7.0's chart was not published (above) |
+| Delivery | Bundles for x86_64 and aarch64, each also as a FIPS bundle, `.deb` and `.rpm` packages (RHEL 8 and 9+) and, once releases are signed, apt and dnf repositories, the `syncd-capture` agent package for directory servers, CycloneDX SBOMs, and `SHA256SUMS` (GPG-signed once the release key is set); systemd units `syncd` and `syncd-console`. arm64 builds need the release workflow's arm64 runners, on by default. Container images `ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console` (amd64 and arm64, with `-fips` variants; distroless, Trivy-scanned, cosign-signed with SPDX attestations) and the Helm chart `oci://ghcr.io/winllc/charts/syncd`. Published on a release tag: the files to the ENS licensing portal's release bucket, the images and chart to `ghcr.io`. From 0.5.4 the GitHub release carries the same files. The GPG signature and the apt and dnf repositories need the release key, which every release published so far (0.5.0 to 0.9.4) was built without. 0.7.0's chart was not published (above) |
 
 ## Roles
 
