@@ -23,16 +23,15 @@ console's schema (30 to 33), which a rollback to 0.5.4 restores
 sequence number and waiting exports are kept in the store; 0.6.1 changes only the host installer.
 Neither changes the store's format or the console's schema.
 
-0.8.0, 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the
-latest release) are noted where they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
+0.8.0, 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`) and 0.9.1
+(tag `v0.9.1`, commit `7919791`, the latest release) are noted where they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
 under load at governance's scale (a first projection pass that grew with the square of the people,
 saves waiting on it): see [Sizing the console for governance](#sizing-the-console-for-governance).
 0.9.0 adds the [master user record](master-user-record.md): the registry's calls, the identity
 ledger and the first-load dry run have sizes of their own
 ([The master user record](#the-master-user-record)), and its store, still in format 2, gains data
 0.8.1 cannot always read back ([Rolling back an upgrade](#rolling-back-an-upgrade)).
-0.9.1, which is in review (pull request #201 of the source repository, head commit `02022b2`;
-not yet tagged or published), is noted in [The master user record](#the-master-user-record):
+0.9.1 is noted in [The master user record](#the-master-user-record):
 its notes measure the first load with release builds, it adds a rehearsal that runs beside
 the engine, and from it a restart with an edited configuration file may run a full sync.
 
@@ -114,7 +113,7 @@ store):
 These times were measured with releases before 0.5.0; at 100,000 people with debug builds, 0.5.0
 changed them little (a reconciliation 3.6 s before, 3.9 s after; a reload 27.4 s and 27.5 s).
 
-From 0.9.1 (in review) a restart of a single engine with an `engine.yaml` that computes
+From 0.9.1 a restart of a single engine with an `engine.yaml` that computes
 differently from the one it last ran with runs a full sync before the sources start, so such a
 restart takes the restart's time and the full sync's (and the reconciliation that follows it).
 Up to 0.9.0 a restart never recomputes. See
@@ -201,7 +200,7 @@ which retries waiting records only when what their rules would find has changed.
 New in 0.9.0. What the [master user record](master-user-record.md) adds to the
 sizing, from its benches (debug builds on a shared 4 vCPU machine, unless said; the daemon was not
 timed end to end against a registry). The first table is 0.9.0's, from **debug builds**: read
-its times as an upper bound. The second is from 0.9.1's notes (in review), measured with
+its times as an upper bound. The second is from 0.9.1's notes, measured with
 **release builds**.
 
 | Measure | Figure |
@@ -217,9 +216,9 @@ its times as an upper bound. The second is from 0.9.1's notes (in review), measu
 
 The same bench (`syncd-bench --master-record --people 100000`: the first load of two sources of
 100,000 records, every record asked about, with the identity ledger) with **release builds**
-on 4 vCPU, from 0.9.1's notes (in review). The registry is a sleep in the bench, as before:
+on 4 vCPU, from 0.9.1's notes. The registry is a sleep in the bench, as before:
 
-| Measure (release builds) | 0.9.0 | 0.9.1 (in review) |
+| Measure (release builds) | 0.9.0 | 0.9.1 |
 |---|---|---|
 | First load of 2 × 100,000, single calls, `concurrency: 4`, 0.74 ms a call | 78.5 s (2,593 answers a second) | 78.5 s (2,593 answers a second) |
 | First load of 2 × 100,000, bulk calls of 500, `concurrency: 4`, 1.9 ms + 0.032 ms a record | 11.8 s (19,700 answers a second) | 11.6 s (19,800 answers a second) |
@@ -244,7 +243,7 @@ on the same load.
   as the engine does: it stops past 2,000,000 records by default (`--max-records`), needs 1,024 MiB
   free where its scratch store is (`--min-free-mb`), and keeps a 64 MiB cache. **The registry
   gets the first load's calls twice**, once for the dry run and once for the real load.
-- **The rehearsal** (`syncd dry-run existing`, from 0.9.1, in review) runs on a copy of the
+- **The rehearsal** (`syncd dry-run existing`, from 0.9.1) runs on a copy of the
   store: hard links in the data directory, an engine of its own with its indexes, and what it
   writes for every record the registry answers. With `--engine` it runs beside the running
   engine: allow in memory what a simulation takes, and on disk up to the store's size (it

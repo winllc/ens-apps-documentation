@@ -12,11 +12,10 @@ PostgreSQL, MySQL, SQL Server, Oracle and Db2 tables are targets too: see
 templates: see [REST services as targets](#rest-services-as-targets). For anything else, a
 connector can be written with the [connector SDK](connector-sdk.md) (since 0.7.0).
 
-This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
-`4a9a6ab`, the latest release). 0.9.0 adds [registry resolvers](#registry-resolvers-stored-procedures)
+This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit
+`4a9a6ab`) and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release). 0.9.0 adds [registry resolvers](#registry-resolvers-stored-procedures)
 to SQL Server connectors, and `adopt.key` to LDAP publications (see
-[Master user record](master-user-record.md)). 0.9.1, which is in review (pull request #201 of
-the source repository, head commit `02022b2`; not yet tagged or published), changes how a
+[Master user record](master-user-record.md)). 0.9.1 changes how a
 resolver's records are asked about ([Registry resolvers](#registry-resolvers-stored-procedures)),
 what a resumed stream and a scheduled scrape show in `syncd status`, and when a scheduled
 scrape that was a stream reads ([Read modes](#read-modes)). 0.8.1 makes sources that stop answering fail (see
@@ -93,8 +92,7 @@ REST connector (`rest`, `workday`, `successfactors`, `ukg`) `scrape` or `delta`,
 **A scheduled scrape.** An object with `schedule` reads at its next scheduled time after its
 last full read. A stream's first read is recorded as a full read too, so in 0.9.0 an object
 switched from `mode: stream` (or `delta`) to a scheduled scrape does not read at the start: it
-shows `starting` in `syncd status` until its time comes, with nothing to say why. From 0.9.1
-(in review) the engine records the mode an object had at its last full read: switched to a
+shows `starting` in `syncd status` until its time comes, with nothing to say why. From 0.9.1 the engine records the mode an object had at its last full read: switched to a
 scheduled scrape, it reads in full at the start, then at its scheduled times. This holds at
 the first start after the upgrade too, for a scheduled scrape whose source still has a
 committed position from when it streamed: one full read, once. And a scheduled scrape that
@@ -104,10 +102,10 @@ its reads it shows `idle` with the same `next read at`.
 **A resumed stream with nothing to read.** A stream resumed from its checkpoint shows
 `streaming` at once. In 0.9.0 that holds for PostgreSQL, but a SQL Server change data capture
 stream and a MySQL binary log stream show `starting`, and an OpenLDAP syncrepl session
-`reading`, until their first change; from 0.9.1 (in review) they show `streaming` at once too.
+`reading`, until their first change; from 0.9.1 they show `streaming` at once too.
 The stream itself works the same in both: only the status differs.
 
-**Changing an object's mode or schedule in the file.** From 0.9.1 (in review) a restart with a
+**Changing an object's mode or schedule in the file.** From 0.9.1 a restart with a
 configuration file that computes differently runs a full sync before the sources start. An
 object's `mode` counts for that. When it is read does not: a change to its `interval_secs`,
 `full_interval_secs`, `poll_interval_secs`, `schedule` or `schedule_zone` alone starts none,
@@ -435,11 +433,11 @@ writes back an identifier.
 - **Adding `resolve` to an object that is loaded already.** A record is asked about when its
   source sends it, and a stream resumed from its checkpoint or a delta read sends only what
   changes: in 0.9.0 the records already staged are never asked about (switch the object to
-  `mode: scrape` for one read, or change each record). From 0.9.1 (in review) the engine looks
+  `mode: scrape` for one read, or change each record). From 0.9.1 the engine looks
   through the staged records itself, at a start with a new or changed `resolve`, in every
   full sync, and when `syncd resolver ask <connector/object>` says so. See
   [Adding a registry to sources already loaded](master-user-record.md#adding-a-registry-to-sources-already-loaded).
-- From 0.9.1 (in review) an answer is taken without the spaces around it (a `char(n)` column
+- From 0.9.1 an answer is taken without the spaces around it (a `char(n)` column
   pads its values) and an empty one is unknown; a record whose arguments are all NULL is not
   asked about; and a single call that times out while others are answered is a slow call,
   asked about again after a second, not a record error.
@@ -2104,7 +2102,7 @@ Actions before the release's own pull request:
 |---|---|---|
 | PostgreSQL | PostgreSQL 16 | Logical replication of tables and a query with watched tables, a publication completed with a watched table it lacked, delta reads; since 0.5.0 a `TRUNCATE` whose transaction puts rows back, an emptying `TRUNCATE` held by the deletion threshold and approved, a resumed idle stream showing `streaming` |
 | MySQL / MariaDB | The MySQL 8 and MariaDB packages of Ubuntu 24.04 | Binary log streaming and delta reads |
-| SQL Server | SQL Server 2019 and 2022 (Microsoft's container images) | Change data capture, change tracking, delta reads, lost history; from 0.9.0 registry resolvers: the master user record's end-to-end test (`tests/e2e/master-record.sh`, 112 checks, with OpenLDAP as the target); from 0.9.1 (in review) also a registry added to two change data capture sources already loaded (`tests/e2e/master-record-existing.sh`, with single calls and with a bulk procedure), and to sources loaded from other streams with the registry in SQL Server (`tests/e2e/master-record-streams.sh`: OpenLDAP's access log and syncrepl and PostgreSQL's logical replication in CI; 389 Directory Server's Retro Changelog, MySQL's binary log and Active Directory's DirSync only where the script is run by hand) |
+| SQL Server | SQL Server 2019 and 2022 (Microsoft's container images) | Change data capture, change tracking, delta reads, lost history; from 0.9.0 registry resolvers: the master user record's end-to-end test (`tests/e2e/master-record.sh`, 112 checks, with OpenLDAP as the target); from 0.9.1 also a registry added to two change data capture sources already loaded (`tests/e2e/master-record-existing.sh`, with single calls and with a bulk procedure), and to sources loaded from other streams with the registry in SQL Server (`tests/e2e/master-record-streams.sh`: OpenLDAP's access log and syncrepl and PostgreSQL's logical replication in CI; 389 Directory Server's Retro Changelog, MySQL's binary log and Active Directory's DirSync only where the script is run by hand) |
 | MongoDB | MongoDB 8.0 | Change streams and delta reads |
 | LDAP source | OpenLDAP 2.6 | Full reads, delta reads, syncrepl, failover to a second URL, the access log, a container renamed under the base, case-only renames |
 | LDAP source | 389 Directory Server 2.4 | Retro Changelog (`cn=changelog`), anchored on `nsUniqueId` |

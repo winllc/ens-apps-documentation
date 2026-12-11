@@ -7,9 +7,10 @@ test and delete them; auditors can look. Webhooks belong to the whole console: f
 roles can be limited to an environment or an engine, managing them takes `admin` on everything
 and seeing them `auditor` (or `admin`) on everything. They are for people with a session only: no
 [API token](api-reference.md#api-tokens) can see or change them. This page describes syncd 0.8.1
-(tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release).
+(tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`).
 0.7.1,
-0.8.0 and 0.8.1 add no event and change no event's data. 0.9.0 adds five events from the
+0.8.0, 0.8.1 and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release) add no event and
+change no event's data. 0.9.0 adds five events from the
 [identity ledger](master-user-record.md#events-for-other-systems) (`identity.created`,
 `identity.retired`, `identity.rehired`, `identity.merged`, `identity.key-reused`), and the
 posts a webhook [ticket adapter](governance.md#ticket-systems) receives for the records that wait

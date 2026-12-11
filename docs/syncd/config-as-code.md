@@ -16,7 +16,8 @@ promotion, not only the editor), `syncd config promote` prints each engine's dif
 `syncd test` finds golden files one directory level down, as the console does.
 
 This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
-`4a9a6ab`, the latest release); 0.7.1, 0.8.0 and 0.8.1 change nothing on it. From 0.9.0 the semantic diff covers the
+`4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing on it, nor does 0.9.1 (tag `v0.9.1`, commit
+`7919791`, the latest release). From 0.9.0 the semantic diff covers the
 [master user record](master-user-record.md)'s settings (resolvers, `resolve`, `must_agree`,
 `require`, `duplicates`, `identity`, survivorship, the new `correlation` settings, `hash_keys`,
 `adopt.key`) and warns when a hash key's secret reference changed or a hash key was removed

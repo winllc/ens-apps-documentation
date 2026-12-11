@@ -38,7 +38,7 @@ and an emergency termination ends the person's console sessions (see
 every wait in the console (a request that cannot get what it needs in time answers `503`
 "busy", and transactions left idle end after 10 minutes), keeps the lease of an HA pair on
 connections of its own, and offers HTTP/2 on the console's own HTTPS listener (the nginx example
-listens with `http2` too). 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`, the latest release) adds the
+listens with `http2` too). 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`) adds the
 [master user record](master-user-record.md), with these controls: correlation decisions approved
 by a second operator and **signed by the console**, which the engine checks
 ([Signed approvals](#signed-approvals-of-correlation-decisions)); national IDs kept and joined as
@@ -46,7 +46,9 @@ by a second operator and **signed by the console**, which the engine checks
 ([Hash keys](#hash-keys-and-the-ledgers-fingerprint-key)); **anchors masked** when they are
 sensitive themselves ([Sensitive attributes and reveal](#sensitive-attributes-and-reveal));
 escalation tickets that carry no attribute value; and errors of the registry's SQL Server that
-never quote the values asked about.
+never quote the values asked about. 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release)
+changes no security control; it accepts a second finding of the images' scan (see
+[Supply chain](#supply-chain)).
 
 The source repository's `SECURITY.md` says how to report a vulnerability (GitHub's private
 vulnerability reporting) and that fixes go to the latest minor version only; its
@@ -1384,15 +1386,16 @@ the sign-in limit see client addresses.
     the pinned nfpm and check its SHA-256.
 - **Container images and chart.** A `v*` tag also pushes `ghcr.io/winllc/syncd:<version>`,
   `ghcr.io/winllc/syncd-console:<version>`, their `<version>-fips` variants and the chart
-  (`oci://ghcr.io/winllc/charts/syncd`). The newest published images are **0.7.0's** (and
-  `0.7.0-fips`), signed with cosign, with their SBOM attestations; the newest published chart is
-  **0.6.0's**. 0.6.1's images and chart were not published: the tag's Container workflow failed
+  (`oci://ghcr.io/winllc/charts/syncd`). The newest published images and chart are **0.9.1's**
+  (the images also as `0.9.1-fips`), signed with cosign, the images with their SBOM
+  attestations. 0.6.1's images and chart were not published: the tag's Container workflow failed
   building the amd64 binaries, so its push-and-sign job was skipped (0.6.1 changes only the host
   installer). 0.7.0's push-and-sign job pushed and signed the images, then failed uploading a
   file on GitHub's Actions storage quota, before the chart; the images' SPDX SBOMs were not
-  attached to the GitHub release either. Until chart 0.7.0 is published, run the chart from the
+  attached to the GitHub release either. To run 0.7.0 itself, use the chart from the
   source repository at `v0.7.0`, or chart 0.6.0 with the 0.7.0 image tags, whose templates and
-  values are the same (see [Installation](install.md#1-install-the-chart)).
+  values are the same (see [Installation](install.md#1-install-the-chart)). From 0.7.1 the
+  images and the chart of each release are published.
     - **Multi-arch:** `linux/amd64` and `linux/arm64` (amd64 alone when the arm64 runners are
       off); from 0.5.0 the FIPS images too. Tagged by version only (no `latest`).
     - **Signed:** each image and the chart are signed with cosign (keyless, the release
@@ -1405,7 +1408,7 @@ the sign-in limit see client addresses.
       HIGH or CRITICAL finding fails the build. Accepted risks are listed in `.trivyignore`, each with its reason, who accepted
       it and until when. At 0.5.4, and still at 0.7.0, it holds one: CVE-2026-84782 (OpenSSL's
       DTLS, in the distroless base's `libssl3`, which syncd does not link), accepted until
-      2026-12-08; the fix is not in the distroless image yet. The 0.9.1 pull request adds a
+      2026-12-08; the fix is not in the distroless image yet. 0.9.1 adds a
       second: CVE-2026-136270 (glibc passes `OUTPUT_CHARSET` on to setuid programs, in the
       base's `libc6`; the images hold no setuid program, have no shell and run as uid 65532),
       published on 2026-12-08 and accepted until 2027-01-08.

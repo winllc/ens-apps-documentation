@@ -4,12 +4,11 @@ A publication can say **when** its changes are applied, **how many** may go at o
 go first**. It can also run in a mode that writes nothing. Changes that wait are **held**. The
 engine can also act at a set time: an attribute that applies from a start date, a leaver who is
 disabled at once and deleted ninety days later, a group that expires. All of this is new in syncd
-0.4.0. This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`,
-commit `4a9a6ab`, the latest release); 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
+0.4.0. This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`,
+commit `4a9a6ab`) and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release); 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
 record](master-user-record.md) uses its thresholds: an `add_threshold` holds a first load's adds,
-and a `modification_threshold` the values a hash key's change rewrites). 0.9.1, which is in
-review (pull request #201 of the source repository, head commit `02022b2`; not yet tagged or
-published), changes three things for a publication whose view asks a registry: the thresholds
+and a `modification_threshold` the values a hash key's change rewrites). 0.9.1
+changes three things for a publication whose view asks a registry: the thresholds
 judge a load's answers together, an approval covers the answers still on their way
 ([Approving](#approving), [Modification and add thresholds](#modification-and-add-thresholds)),
 and the removal of an entry waits while the registry is asked about its entity
@@ -113,7 +112,7 @@ window, thresholds and canary notwithstanding. The publication is then reconcile
 held by its deletion threshold go through once too. The approval is used up by that release:
 the thresholds stay in force for later changes.
 
-**An approval while a registry's answers come in** (from 0.9.1, in review). With the
+**An approval while a registry's answers come in** (from 0.9.1). With the
 [master user record](master-user-record.md), a registry's answers arrive after the sources are
 quiet, a commit each. In 0.9.0 an approval releases what is held, and what the next answers
 bring a moment later is held again. From 0.9.1 an approval of a publication given while the
@@ -219,7 +218,7 @@ configuration with `syncd validate` and the new binary before the upgrade.
 - A **stream of changes** is judged batch by batch, counting what is held already and what went
   through since the sources were last quiet. So a mass change that arrives in small pieces is
   caught too.
-- **A registry's answers count with their load** (from 0.9.1, in review). A registry's answers
+- **A registry's answers count with their load** (from 0.9.1). A registry's answers
   ([master user record](master-user-record.md)) arrive after the sources went quiet. In 0.9.0
   every commit of answers is a change of its own, judged alone. From 0.9.1 the count is kept
   open while records with no answer for their current values are being asked about (a request
@@ -230,7 +229,7 @@ configuration with `syncd validate` and the new binary before the upgrade.
   cross it, and wait for `syncd approve`. A registry that is down keeps nothing open: a call
   that failed and waits for its retry, a resolver that takes no request, a person the registry
   does not know, and a known answer asked for again (`refresh_after`) do not count.
-- **Entities that merge are deletes** (from 0.9.1, in review). When two entities of one person
+- **Entities that merge are deletes** (from 0.9.1). When two entities of one person
   become one as the registry's answers arrive, the one left empty is deleted: many at once
   cross `deletion_threshold` and wait for approval. The
   [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) counts them
@@ -455,7 +454,7 @@ publications:
   for the window unless listed in `immediate`.
 - **A rehire** (the entity comes back into scope) moves the entry back, updates and enables it,
   puts it back in its groups and clears the clocks. Leaving again starts new clocks.
-- **A removal waits while the registry is asked** (from 0.9.1, in review; for a view whose
+- **A removal waits while the registry is asked** (from 0.9.1; for a view whose
   records get an identifier from a [registry](master-user-record.md#adding-a-registry-to-sources-already-loaded)).
   An entity that leaves the publication's `filter` keeps its entry, and no clock starts, while
   the registry is asked about one of its records: one with no answer for its current values
@@ -729,7 +728,7 @@ starts another ninety days.
 
 - **Held changes** are kept in the store from 0.5.0 but still counted in memory per
   publication, and passes over a publication with very many of them are slower.
-- **A registry's answers** (0.9.1, in review): a load whose answers take longer than ten
+- **A registry's answers** (0.9.1): a load whose answers take longer than ten
   minutes is judged in windows of ten minutes, and an approval covers the rest of its window
   only; removals held back while the registry is asked are in the log, not in `syncd status`
   or `syncd held`; and only the removal waits, not a DN, an attribute or a computed group's

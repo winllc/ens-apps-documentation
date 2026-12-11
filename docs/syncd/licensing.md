@@ -172,8 +172,9 @@ each connector's pack.
 REST targets need no pack of their own: the `rest` connector is in Cloud and SaaS, as a source
 and as a target.
 
-0.8.1 (tag `v0.8.1`, commit `f102341`) changes no pack. **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`,
-the latest release) adds no pack either: the [master user record](master-user-record.md) is in the packs that hold
+0.8.1 (tag `v0.8.1`, commit `f102341`) changes no pack, and neither does 0.9.1 (tag `v0.9.1`,
+commit `7919791`, the latest release). **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`)
+adds no pack either: the [master user record](master-user-record.md) is in the packs that hold
 its parts. Its registry **resolvers** are settings of a `sql_server` connector, which is in
 **Enterprise Database**, whatever the sources are (a configuration with a SQL Server connector is
 locked without the pack, as before). The identity ledger, survivorship, waiting reasons,

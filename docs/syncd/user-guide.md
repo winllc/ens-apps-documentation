@@ -12,7 +12,8 @@ administrators use are in [Governance](governance.md); the pages everyone uses u
 access** are here.
 
 It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
-`4a9a6ab`, the latest release), whose new screens are marked "from 0.9.0" (both described below). New screens since 0.4.1 are
+`4a9a6ab`), whose new screens are marked "from 0.9.0" (both described below); 0.9.1 (tag
+`v0.9.1`, commit `7919791`, the latest release) changes no console page. New screens since 0.4.1 are
 [Unmanaged entries](#unmanaged-entries-enginesidunmanaged),
 [Custom functions](#custom-functions-enginesidfunctions), the **Promote** dialog and the
 **License** page; 0.5.0 also added a message of the day and your previous sign-in on the
@@ -324,8 +325,8 @@ From 0.9.0, an engine whose configuration has [resolvers](master-user-record.md#
 shows a **Resolvers** card: the records waiting for the registry (and the oldest wait), those
 unknown to it (and those unknown too long), and per resolver its last success, calls and failed
 calls, average and 95th-percentile call times for single and bulk calls, the records waiting for
-it, why it is failing (**Failing: …**) and its record errors. 0.9.1 (in review, not yet
-published) changes no console page: the card shows the totals and each resolver, not the lines
+it, why it is failing (**Failing: …**) and its record errors. 0.9.1 changes no console
+page: the card shows the totals and each resolver, not the lines
 per source that `syncd status` gains, and having the registry asked again, explaining one
 record and the rehearsal against the store already loaded are commands of the engine's host
 (see [Master user record](master-user-record.md#health-and-what-to-do-when-it-fails)).
@@ -861,7 +862,7 @@ targets. Nothing is written anywhere. The console waits nine minutes: a run that
 answers 503 and is run with `syncd dry-run first-load` instead. It is audited as
 `config.first_load.started` and `config.first_load`. See
 [The first-load dry run](master-user-record.md#the-first-load-dry-run). The dry run starts from
-an empty store: for a registry added to sources that are loaded already, 0.9.1 (in review)
+an empty store: for a registry added to sources that are loaded already, 0.9.1
 has [a rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) on the
 command line, `syncd dry-run existing`; the console has no page for it.
 

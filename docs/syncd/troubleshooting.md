@@ -1,10 +1,9 @@
 # Troubleshooting
 
 Symptoms, likely causes and fixes, for syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`) and the
-releases after it, up to 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
-`4a9a6ab`, the latest), each noted where it changes something, and for 0.9.1, which is in review
-(pull request #201 of the source repository, head commit `02022b2`; not yet tagged or
-published) and marked "0.9.1 (in review)". Start with
+releases after it, up to 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit
+`4a9a6ab`) and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest), each noted where it changes
+something; 0.9.1's entries are marked "0.9.1". Start with
 `sudo syncd status`, `sudo syncdctl status` and the journal (`journalctl -u syncd -u syncd-console
 -e`). Commands, metrics and alert rules are in the [Operator guide](operator-guide.md); settings
 are in [Configuration](configuration.md); the license is in [Licensing](licensing.md). The source
@@ -31,7 +30,7 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     uses `most_recent`, 0.8.1 cannot read the store: roll back with the store's backup (see
     [Rolling back 0.9.0 to 0.8.1](install.md#rolling-back-090-to-081)).
 
-!!! tip "Upgrading to 0.9.1 (in review)?"
+!!! tip "Upgrading to 0.9.1?"
     0.9.1 fixes faults of 0.9.0's master user record: a registry added to sources already loaded
     asked about nothing, two entities of one person stayed two, and entries were deprovisioned
     before the registry had answered ([The master user record](#the-master-user-record)). Its
@@ -1627,7 +1626,7 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
 
 ??? warning "`the engine is busy (<activity>); try again when it is done`"
     A long operation runs: a full sync (after `syncd full-sync`, after a configuration is
-    published, or from 0.9.1, in review, at a start with an edited configuration file), a
+    published or, from 0.9.1, at a start with an edited configuration file), a
     reconciliation, or the deletes a full read found. `syncd status` shows
     `busy: <activity> (for ...)`; alert `SyncdEngineBusy` fires after an hour. Commands wait 10 s,
     then are refused rather than queued.
@@ -1640,8 +1639,8 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     `the engine is busy (<activity>); <command> waits until it is done: try again then`. From
     0.8.1 saving a configuration that computes nothing differently (comments, the engine's
     intervals, the `api` or `passwords` sections, a connector's deletion threshold, source
-    connections, the secrets of target connections; from 0.9.1, in review, also a resolver's
-    tuning) starts no full sync. From 0.9.1 (in review) a full sync also runs at a start, for
+    connections, the secrets of target connections; from 0.9.1, also a resolver's
+    tuning) starts no full sync. From 0.9.1 a full sync also runs at a start, for
     a configuration file edited while the engine was stopped (see the entries below), and a
     full sync or a reconciliation gives the registry's resolvers a turn between its pages.
 
@@ -1674,7 +1673,7 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
       control API (the console's publish, `syncd apply-config`). A file loaded by a restart is
       never recomputed: an entity keeps what the old rules made of it until its records change.
       Run `syncd full-sync`.
-    - **From 0.9.1 (in review)** the engine keeps a digest of what its configuration computes in
+    - **From 0.9.1** the engine keeps a digest of what its configuration computes in
       its store, compares at a start, and runs the full sync itself before it starts the sources
       (the next entry). It does not in three cases, where `syncd full-sync` is still needed:
         - **the restart of an upgrade**, the upgrade to 0.9.1 included: the digest is recorded
@@ -1689,7 +1688,7 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
         - **single passes**: `syncd run --once` compares and records nothing; the daemon's next
           start finds the change.
 
-??? warning "A restart runs a full sync I did not expect (0.9.1, in review): `the configuration file computes differently from the one the engine last ran with: running a full sync`"
+??? warning "A restart runs a full sync I did not expect (0.9.1): `the configuration file computes differently from the one the engine last ran with: running a full sync`"
     From 0.9.1, on a single engine, a restart with an `engine.yaml` that computes differently
     from the one the engine last ran with runs a full sync before the sources start: every
     entity is recomputed and every publication reconciled. `syncd status` shows `busy:`, and
@@ -2123,8 +2122,8 @@ New in 0.6.0. How the files move is in [Air-gapped synchronisation](air-gap.md),
 ## The master user record
 
 From 0.9.0. The source repository's `docs/RUNBOOK.md` has an entry for each alert
-below; the guide is [Master user record](master-user-record.md). Entries marked 0.9.1 are for
-the release in review.
+below; the guide is [Master user record](master-user-record.md). Entries marked 0.9.1 apply
+from that release.
 
 ??? failure "Records got no identifier after `resolve` was added (0.9.0): `0 records waiting`, no call, nothing published"
     The sources were loaded before `resolve` was added to their object (or its arguments, a
@@ -2135,7 +2134,7 @@ the release in review.
     never get their identifier, and a publication with `filter: has(e.muid)` publishes nothing.
     A full sync does not ask either.
 
-    - **Upgrade to 0.9.1 (in review, not yet published).** Its first start looks through the
+    - **Upgrade to 0.9.1.** Its first start looks through the
       staged records of every source with a `resolve` and asks about those with no answer; later
       a start with a new or changed `resolve`, every full sync and `syncd resolver ask
       <connector/object>` do. See
@@ -2152,7 +2151,7 @@ the release in review.
     exported to one entry, so only one source's values show. The log warns `two entities are
     exported to one entry: their DNs collide, or one replaced the other at its source`.
 
-    From 0.9.1 (in review) a record alone on the entity it projected joins the entity its join
+    From 0.9.1 a record alone on the entity it projected joins the entity its join
     rules find now, when that is exactly one other entity it may join; the entity left empty is
     deleted, and many such deletes cross a publication's `deletion_threshold` and wait for
     `syncd approve`. A record an operator gave an identity of its own stays. 0.9.0 has nothing
@@ -2162,7 +2161,7 @@ the release in review.
     the sources a second join rule they share (national ID and type), or a `require` on the
     identifier, if the two entities should not exist meanwhile.
 
-??? warning "`SyncdRegistryHeldNotAsked` (0.9.1, in review): records are held for the registry but not asked about"
+??? warning "`SyncdRegistryHeldNotAsked` (0.9.1): records are held for the registry but not asked about"
     `syncd status` shows, under a view, records waiting with the reason `registry`, while its
     `resolvers:` line says `0 records waiting`, no resolver is `FAILING` and no source line says
     its staged records are being looked through. The records may not join until the registry
@@ -2192,7 +2191,7 @@ the release in review.
     object, one that is not in the object's `attributes` list, which the directory then never
     sends. In 0.9.0 such a record is asked about with every argument NULL, answered unknown and
     asked again every `retry_unknown_after`, for ever: the whole source counts as `unknown to the
-    registry`, and `SyncdResolverUnknownAgeing` fires. From 0.9.1 (in review) no call is made
+    registry`, and `SyncdResolverUnknownAgeing` fires. From 0.9.1 no call is made
     for it: it joins without the identifier, is counted apart on its source's line, and the log
     warns once per source and start. `syncd correlation explain` (0.9.1) shows which arguments
     are NULL, never their values. Fill in the values at the source or correct the arguments
@@ -2200,7 +2199,7 @@ the release in review.
     `syncd validate` warns about an argument that reads an attribute an LDAP object does not
     list, and refuses a `resolve` whose arguments are all `null`.
 
-??? warning "An entry was not removed although its entity left the publication's `filter` (0.9.1, in review)"
+??? warning "An entry was not removed although its entity left the publication's `filter` (0.9.1)"
     From 0.9.1 an entity that no longer passes the filter keeps its entry while the registry is
     asked about one of its records: one with no answer for its current values (a call under
     way, a call that failed, a registry that is down), or one of a source whose staged records
@@ -2235,7 +2234,7 @@ the release in review.
     meanwhile; the resolver is not failing. No shipped alert watches them:
     `syncd_resolver_request_errors_total` counts them.
 
-    From 0.9.1 (in review) a single call that timed out while others were answered is a slow
+    From 0.9.1 a single call that timed out while others were answered is a slow
     call, counted apart (`N single calls timed out while others were answered (asked again
     shortly)`; `syncd_resolver_slow_calls_total`): its record is asked about again after a
     second, then 2, 4 and so on up to 5 minutes while its call keeps timing out. A few: the
@@ -2252,7 +2251,7 @@ the release in review.
     `syncd status` counts them (`N unknown to the registry`, and how many for too long), as do
     the metrics `syncd_resolver_unknown` and `syncd_resolver_unknown_ageing`; no command lists
     them by name (records joined without the identifier are not in `syncd correlation
-    waiting`). From 0.9.1 (in review) `syncd resolver ask <connector/object> --unknown` asks
+    waiting`). From 0.9.1 `syncd resolver ask <connector/object> --unknown` asks
     about a source's unknown records now, without waiting for `retry_unknown_after`, the lines
     per source under `resolvers:` say which source they are of, and records with nothing to ask
     the registry with are no longer among them.
@@ -2287,7 +2286,7 @@ the release in review.
     registry knew the person and both were answered in one batch, or the registry moved a record
     to a live key. 0.9.0 takes such a record off its entity to wait as `reused`; alone on it,
     the entity is deleted and its exported entry deprovisioned, for every such person when two
-    sources write the fingerprint value differently. From 0.9.1 (in review) the record stays on
+    sources write the fingerprint value differently. From 0.9.1 the record stays on
     its entity, which is held for an operator (the next entry), its entry as it was. Make the
     sources flow one form of the value; the records then join their identities. Going back to
     0.9.0, an entity 0.9.1 holds this way is treated as 0.9.0 treats it when it next changes.
@@ -2299,7 +2298,7 @@ the release in review.
     or unjoin the records as they should be; the hold is lifted when the entity is looked at
     again. `syncd_identity_held` counts them.
 
-    From 0.9.1 (in review) a second reason holds an entity: `its record <source> <anchor> brings
+    From 0.9.1 a second reason holds an entity: `its record <source> <anchor> brings
     the key with another fingerprint than the ledger's; it stays joined, and takes nothing of the
     key. ...`. A joined record came to bring the key of another live identity, with another
     fingerprint (0.9.0 took it off its entity). The entry stays as it is. The hold is lifted
@@ -2366,11 +2365,11 @@ the release in review.
     one with the command line, `syncd dry-run first-load <file>`, which has no such limit. It also
     stops, incomplete and exiting non-zero, past `--max-records` (2,000,000), with less than
     `--min-free-mb` free where its scratch store is, or when a resolver failed three times in a
-    row. From 0.9.1 (in review) the message reads `another dry run is running (<file> is
+    row. From 0.9.1 the message reads `another dry run is running (<file> is
     locked): a first-load dry run or a rehearsal, one at a time in a directory`: a rehearsal
     (`syncd dry-run existing`) holds the same lock.
 
-??? failure "The rehearsal (0.9.1, in review): `syncd dry-run existing` refuses to start, or ends `complete: no`"
+??? failure "The rehearsal (0.9.1): `syncd dry-run existing` refuses to start, or ends `complete: no`"
     - `an engine runs on the store in <dir> (process N): ask it for the rehearsal (--engine), or
       stop it first`: without `--engine` the command rehearses on a stopped engine's store or a
       restored backup.
