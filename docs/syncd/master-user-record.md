@@ -7,8 +7,10 @@ record's MUID, joins on it, keeps a ledger of each identity over its life, choos
 attribute's value by a rule of its own, and hands the records it cannot join to an operator,
 or to two.
 
-This page describes **syncd 0.9.0** (tag `v0.9.0`, commit `4a9a6ab`) and **syncd 0.9.1** (tag
-`v0.9.1`, commit `7919791`), the latest release (see [Releases](index.md)). Everything on it
+This page describes **syncd 0.9.0** (tag `v0.9.0`, commit `4a9a6ab`), **syncd 0.9.1** (tag
+`v0.9.1`, commit `7919791`), **0.9.2** (tag `v0.9.2`, commit `fb61cab`), **0.9.3** (tag
+`v0.9.3`, commit `5379f8b`) and **0.9.4** (tag `v0.9.4`, commit `d124a62`), the latest release
+(see [Releases](index.md)). Everything on it
 is new in 0.9.0: 0.8.1, the release before 0.9.0, has none of it. It follows the source
 repository's operator guide, `docs/connectors/registry-resolvers.md`, its worked example,
 `examples/master-record.yaml`, the runbook (`docs/RUNBOOK.md`), the release notes
@@ -20,6 +22,20 @@ and adds commands for an operator. What it changes is marked "from 0.9.1", from 
 (`docs/releases/0.9.1.md`), the guide and runbook at the tag, and a binary built from the
 same source. Upgrading is in
 [Upgrading from 0.9.0 to 0.9.1](install.md#upgrading-from-090-to-091).
+
+**0.9.2**, **0.9.3** and **0.9.4** change it in a few places, marked "from 0.9.2" and so on,
+from their notes (`docs/releases/0.9.2.md` to `0.9.4.md`), the runbook and
+`docs/connectors/registry-resolvers.md` at the tags, and the code. From 0.9.2 a record waiting
+as `conflict` joins once its entity comes to agree (see
+[Joins that wait](#joins-that-wait-require-and-must_agree)). From 0.9.3
+`syncd correlation rebuild` correlates a view's records again from scratch after its join rules
+or resolvers changed ([Rebuilding a view's correlation](#rebuilding-a-views-correlation)), and
+the registry's SQL Server connector can sign in with Kerberos
+([The registry's resolver](#the-registrys-resolver)). 0.9.4 changes nothing on this page that
+an operator sees. Upgrading is in
+[Upgrading from 0.9.1 to 0.9.2](install.md#upgrading-from-091-to-092),
+[Upgrading from 0.9.2 to 0.9.3](install.md#upgrading-from-092-to-093) and
+[Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094).
 
 !!! warning "0.9.0: a registry added to sources already loaded asks about nothing"
     In 0.9.0 a record is asked about only when its source sends it. A stream resumed from its
@@ -168,6 +184,14 @@ connectors:
             args: [null, source.national_id, source.employee_type]
 ```
 
+The registry's connector signs in with a SQL Server login (`user` and `password`), as here.
+From 0.9.3 it may sign in with Windows authentication instead: `auth: kerberos` and a `keytab`
+in place of `user` and `password`, as the service account the keytab holds (see
+[SQL Server with Windows authentication (Kerberos)](install.md#sql-server-with-windows-authentication-kerberos) for the keytab, `krb5.conf` and the server's SPN). The login on SQL
+Server is then that Windows account, with the same `EXECUTE` on the procedures. Kerberos is not
+available on an engine started in FIPS mode, and the keytab is changed with a restart, not a
+publish.
+
 | Resolver key | Default | What |
 |---|---|---|
 | `name` | required | Unique within the connector; objects name it as `connector/name` |
@@ -289,7 +313,9 @@ attributes:
   until the source or the table is fixed.
 - **`must_agree`** names the attributes the records of one identity never disagree on. A
   record does not join an entity holding another value; if those are the only entities its
-  join rules find, it waits as `conflict`. An entity whose records come to disagree later
+  join rules find, it waits as `conflict`; from 0.9.2 it joins as soon as the entity comes to
+  agree (0.9.0 and 0.9.1 left it waiting until the record changed or the engine restarted).
+  An entity whose records come to disagree later
   (the registry changed its answer) is **quarantined**: its entries are not changed until an
   operator unjoins the wrong record. The quarantine names the attribute, never the values.
 - **Publish only identities with a MUID**: the example's publication has
@@ -607,6 +633,86 @@ looking through 120000 staged records of hr_a/person: those with no answer for t
   command: an answer of none is asked for again after `retry_unknown_after`, a known one after
   `refresh_after`.
 
+### Rebuilding a view's correlation
+
+From 0.9.3. A record that is joined stays on its entity while its own data is unchanged and its
+keys still find the entity. A full sync after a change to `join`, `require`, `resolve` or the
+registry recomputes each entity's values but does not move such a record, and it keeps the
+joins and unjoins made by hand, the registry's answers and the identity ledger. That keeps
+identities stable from one configuration to the next; after a change meant to correlate
+differently, it holds on to what the old rules made: records stay on the entities the old
+rules put them on, the old configuration's answers are still used, and the ledger still holds
+the old identities.
+
+`syncd correlation rebuild --view <view>` correlates the view again from scratch, under its
+rules as they are:
+
+1. Publish the new configuration, and check it with the dry runs:
+   [`syncd dry-run first-load`](#the-first-load-dry-run) shows how records join under the new
+   rules.
+2. Take a backup (`syncd backup`): a rebuild cannot be undone.
+3. Rebuild:
+
+   ```sh
+   syncd correlation rebuild --view identities
+   ```
+
+   It says what it does and asks first; without a terminal it needs `--yes`. It needs the
+   `configure` tier, as publishing a configuration does. In the console, **Rebuild view** on
+   the Correlation page does the same, for configuration editors, with the view's name typed
+   back to confirm; it is audited as `engine.view.rebuild`.
+4. The engine restarts at once and, before its views load, forgets for that view: its
+   entities, links, joins and unjoins made by hand, waiting records and their reasons,
+   quarantine and quality findings, the `unique()` claims of its entities, and its identity
+   ledger. It also forgets the registry's answers for the view's sources and takes them off the
+   staged records, so every record is asked about again. The log says `view rebuild: its
+   correlation, identity ledger and registry answers are forgotten; ...`, with the counts.
+5. A full sync then correlates every staged record, a page at a time, with the sources stopped
+   until it is done (as for a [rekey](#changing-a-hash-key-rekeying)); `syncd status` shows it
+   running, and the log says `a view is being rebuilt: every record of it is correlated again
+   by a full sync, with the sources stopped until it is done`. If it fails, the engine does not start the sources on a view only
+   part rebuilt: the next start runs it again. Records of sources with `resolve` wait for the
+   registry's new answers (`syncd correlation waiting`) and join as they come. The rebuild ends
+   once none of the view's records waits for the registry any more (`view rebuild finished:
+   every record was correlated again`). With an [identity ledger](#the-identity-ledger), the
+   engine then opens once more to bring a new ledger up to the rebuilt entities, without
+   events (`view rebuild done: the engine opens again to start the view's identity ledger`).
+6. Check `syncd correlation waiting` and the entities, then approve the publications' deletes
+   once the registry has answered (below).
+
+What a rebuild keeps:
+
+- **Entity ids.** The record that made an entity (its first record of a projecting source)
+  gets that entity's id back when it projects again, so its exported entries, grants and
+  history go on as they were, and its target entries are modified rather than deleted and
+  added. Another record that was joined to it and now projects an entity of its own gets a new
+  id. An entity whose records now join elsewhere is gone. Until the rebuild ends, a record that
+  projects still takes its old id back.
+- **`unique()` values.** The entities' claims are let go of as their deletes would let go of
+  them, so a rebuilt entity claims its value again rather than getting a suffix; permanent
+  values (`mode: assign_once`) and Active Directory account names stay taken, as on a delete.
+- Staged records, permanent values, entity history, what each publication recorded as
+  exported, held changes and dead letters.
+
+**Deletes are held.** Every publication of the view holds its deletes from the rebuild on,
+whatever its own `deletion_threshold`; `syncd status` lists `publication <name>` among the
+deletes held back. An entry is deleted only for an entity the old rules made and the new ones
+do not, which is what the rebuild was for, or for a record still waiting for the registry,
+which is not. Once the registry has answered, approve them with `syncd approve "publication
+<name>"` if they are intended (later deletes are judged by the publication's own threshold
+again); a reconciliation after the rebuild that finds nothing to delete lets the hold go by
+itself. See [Change safety](change-safety.md#approving).
+
+**What it refuses.** A rebuild of a view whose rebuild is under way (`view <view> is being
+rebuilt already: ...`); a rebuild of a view whose source with `resolve` another view reads too
+(the registry's answers belong to the source, so forgetting them would change the other view's
+entities as well); and a rebuild asked for while a long operation runs (it restarts the
+engine: ask again when it is done). A single pass (`syncd run --once`) refuses to run while a
+rebuild is asked for or under way: run the daemon until `syncd status` no longer lists it. A
+stop part way through is finished at the next start.
+
+The runbook entry is "Records stay joined after the join rules changed".
+
 ### Drift
 
 `syncd resolver drift <connector/name> [--view <view>] [--limit N] [--format text|json|csv]`
@@ -810,6 +916,12 @@ fingerprint (attributes or key) leaves the retired and merged identities' finger
 they are not compared, so whoever brings such a key gets it (the engine logs how many;
 `syncd status` and `syncd_identity_fingerprint_unknown` count them). Choose the fingerprint and
 its key once.
+
+**A rebuild** (from 0.9.3; see
+[Rebuilding a view's correlation](#rebuilding-a-views-correlation)) forgets the view's ledger
+with its entities, and once the rebuilt view's records no longer wait for the registry the
+engine opens once more and brings a new ledger up to the rebuilt entities as for a view that
+had none: nothing goes to the event feed, so no webhooks.
 
 ### `syncd identity`
 
@@ -1070,6 +1182,7 @@ and suggestions scored on a person's name and date of birth.
 | **Split**: take it off and give it an identity of its own at once | the same with `--new-identity` | **Unjoin**, **New identity (split)**, which shows what becomes of the identities before anything changes; audited as `correlation.split` |
 | List the waiting records | `syncd correlation waiting --view <v> [--source] [--reason ambiguous\|conflict\|registry\|reused\|duplicate\|require\|no-match] [--limit]` | The Correlation page, with a filter by reason (counts and the oldest age) |
 | Explain one record, read-only (from 0.9.1) | `syncd correlation explain --view <v> --source <connector/object> --anchor <anchor> [--reveal] [--json]`: see [Health](#health-and-what-to-do-when-it-fails) | None: the command line only |
+| Correlate the whole view again from scratch, after its join rules or resolvers changed (from 0.9.3; it forgets every decision above) | `syncd correlation rebuild --view <v> [--yes]`: see [Rebuilding a view's correlation](#rebuilding-a-views-correlation) | **Rebuild view** on the Correlation page, for configuration editors; audited as `engine.view.rebuild` |
 
 A split record leaves its entity at once, is **pinned** to its new one like a record joined by
 hand, and is held back from the targets until its identity is settled; the ledger ends its span
@@ -1648,13 +1761,14 @@ run reports adoptions and conflicts exactly as the LDAP connector decides them.
 | `SyncdRegistryHeldNotAsked` | From 0.9.1. A view has had records waiting with the reason `registry` for 15 minutes while no record waits for a resolver, no resolver is failing and no source's staged records are being looked through, for 5 minutes: the records are held, and nothing asks the registry about them. `syncd resolver ask <connector/object>` |
 
 The first eight are in 0.9.0's `syncd-alerts.yaml` (the packaging copy and the Helm chart's are
-the same file); 0.9.1's file adds the ninth. Load them on upgrade. There is no alert
+the same file); 0.9.1's file adds the ninth, and 0.9.2 to 0.9.4 add none. Load them on upgrade. There is no alert
 on record errors (`syncd_resolver_request_errors_total`) or slow calls, and no metric for
 mismatches. The runbook (`docs/RUNBOOK.md`) has an entry for each situation: a resolver failing,
 a reused identity key, escalations ageing, duplicates in one source, a hash key changed, an
 entry not adopted, the first-load dry run, and source records that disagree; at 0.9.1 also
 "Records are held for the registry but not asked about" and "Before a registry is added to
-loaded sources, or an upgrade: the rehearsal". See also
+loaded sources, or an upgrade: the rehearsal"; at 0.9.3 also "Records stay joined after the
+join rules changed". See also
 [Troubleshooting](troubleshooting.md#the-master-user-record).
 
 ## Known limitations
@@ -1740,3 +1854,16 @@ From 0.9.1's notes and a binary built from its source:
   object got an answer of none for counts as unknown.
 - **Performance**: the release-build figures are from the bench, whose registry is a sleep;
   the rehearsal has not been measured on a large store.
+
+From 0.9.3's notes and the runbook at its tag:
+
+- **A rebuild** cannot be undone (take a backup first); forgets the joins and unjoins made by
+  hand, the identity ledger and the registry's answers along with the old rules' work; is
+  refused for a view whose source with `resolve` another view reads too; stops the sources
+  until its full sync is done; holds every delete of the view's publications until approved;
+  and keeps single passes (`syncd run --once`) from running until it ends.
+
+**0.9.3 only**, fixed in 0.9.4: a source that finished its own full read during one of a full
+sync's pages replaced the queue the full sync was still working through, so records it had
+not correlated yet, and those it was to read again, were left until the next full sync or
+restart, which picks them up. 0.9.4 merges the two queues.

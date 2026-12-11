@@ -13,7 +13,20 @@ templates: see [REST services as targets](#rest-services-as-targets). For anythi
 connector can be written with the [connector SDK](connector-sdk.md) (since 0.7.0).
 
 This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit
-`4a9a6ab`) and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release). 0.9.0 adds [registry resolvers](#registry-resolvers-stored-procedures)
+`4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3
+(tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release).
+0.9.4 maps MySQL and SQL Server stream results by column name (a schema change under a stream
+shifted values before), decodes `UNSIGNED` binary log keys, re-reads changed rows in batches,
+gives database calls in a stream a time limit, re-reads a syncrepl refresh in pages, caps REST and
+Entra ID answers at 64 MiB and reads Entra ID group members eight groups at a time (see each
+connector below). 0.9.3 adds [Windows authentication](#windows-authentication-kerberos) to SQL
+Server connections (`auth: kerberos`). 0.9.2 adds `syncd push`, for
+[a target that lost its data](#a-target-that-lost-its-data), and fixes what a review of the
+engine found in the connectors: SCIM and Entra ID no longer take over another identity's
+account on a name collision, Active Directory passwords are refused over a plain-LDAP failover
+URL, large Active Directory groups are written in chunks, a Debezium delete without its anchor
+is an error, a REST read in pages whose records moved deletes nothing, and the SQL target writes
+binary columns as bytes; and connector names may not be empty or hold `/` or NUL. 0.9.0 adds [registry resolvers](#registry-resolvers-stored-procedures)
 to SQL Server connectors, and `adopt.key` to LDAP publications (see
 [Master user record](master-user-record.md)). 0.9.1 changes how a
 resolver's records are asked about ([Registry resolvers](#registry-resolvers-stored-procedures)),
@@ -135,6 +148,9 @@ From 0.8.1 a source that stops answering fails, and is restarted as any failed s
 (`engine.source_retry_max_secs`), rather than holding its read open for ever:
 
 - a PostgreSQL, MySQL, SQL Server or MongoDB read fails when no row arrives for 10 minutes;
+  from 0.9.4 so do the database calls a stream makes (MySQL, SQL Server and MongoDB re-reads,
+  PostgreSQL re-reads and lookups), which had no limit before, so a hung server stalled the
+  stream for good (`... the database sent nothing for 600 s`);
 - a SQL source waits at most 60 seconds for a lock;
 - the first export after the engine starts waits for the sources it has read before for 30
   minutes at most, then exports with a warning;
@@ -274,7 +290,10 @@ replica identity leaves the column out, with the statement to run
   object, or a watched table's key column of a query object), and when the transaction
   commits reads those rows again through the object's own `SELECT`. Rows found are
   upserted; anchors with no row any more are deleted. So column types are exactly what a
-  full read sees.
+  full read sees. From 0.9.4 the changed keys are read again up to 100 in one query (one at
+  a time when such a query fails), rather than one round trip per key; a transaction that
+  changes more than 10,000 rows has them read again a batch of 10,000 at a time, rather than
+  holding every key until it commits.
 - Before reading the rows again, a locking read (`LOCK IN SHARE MODE`) waits until the
   transaction holding them has committed, because the binary log can carry a transaction a
   moment before other sessions see it.
@@ -323,6 +342,15 @@ On the source side:
   these statements.
 - A binary anchor that is not valid UTF-8 goes through a lossy conversion; select a text
   form of the key instead (`HEX(id)`).
+- **A table that changes shape under a stream.** Before 0.9.4 the stream mapped result
+  columns by the positions it saw when it started: a column added made the source panic and
+  restart, and a column dropped, or added `FIRST` or `AFTER` another, shifted every value by
+  one column, so anchors became another column's values, and the re-reads upserted wrong
+  records and deleted the real ones, for the life of the stream. From 0.9.4 it checks each
+  result's columns by name and, when they changed, reads again with the new ones, logging
+  `the object's columns changed since its query was prepared`. The same holds for SQL Server.
+- From 0.9.4 `UNSIGNED` keys are decoded from the binary log as unsigned; before, updates to
+  rows whose key was past the signed range were missed.
 
 ## SQL Server
 
@@ -334,7 +362,9 @@ and queries read like PostgreSQL's: integers as integers, `bit` as booleans, `bi
 
 Streaming polls the change tables of change data capture every `cdc.poll_ms`
 (1000 ms by default). It takes the keys of changed rows from them and reads those rows
-again through the object's `SELECT`. Change tables hold only committed transactions.
+again through the object's `SELECT` (from 0.9.4 up to 100 keys in one query, one at a time
+when such a query fails, and with the columns checked by name, as for
+[MySQL](#mysql-and-mariadb)). Change tables hold only committed transactions.
 Every capture instance of a table is read, so a second instance made for a schema change
 is followed while both exist.
 
@@ -395,6 +425,64 @@ GRANT VIEW CHANGE TRACKING ON dbo.people TO syncd;
   on) starts over with a full read. So does switching between change data capture and
   change tracking.
 
+### Windows authentication (Kerberos)
+
+From 0.9.3. A SQL Server connection (a source, a [SQL target](#sql-tables-as-targets) or a
+registry with [resolvers](#registry-resolvers-stored-procedures)) signs in with a SQL Server
+login, `user` and `password`, unless it says `auth: kerberos`. Then it signs in as a Windows
+account with a Kerberos ticket, through GSSAPI (MIT Kerberos), and holds no password:
+
+```yaml
+- name: hr
+  type: sql_server
+  connection:
+    host: sql01.corp.example.com   # the DNS name the server's SPN is registered with
+    dbname: hr
+    auth: kerberos
+    keytab: /etc/syncd/syncd.keytab
+    tls: verify_full
+```
+
+- **The keytab** holds the service account's key (`svc-syncd`, with AES enabled), readable by
+  the engine only; the first principal in it is the one syncd signs in as. Kerberos credentials
+  belong to the process, not to a connection: every connection that names a keytab names the
+  same one (validation refuses two), and syncd takes it when it starts, setting
+  `KRB5_CLIENT_KTNAME` to it and keeping its tickets in memory (`KRB5CCNAME=MEMORY:syncd`)
+  unless `/etc/syncd/engine.env` sets those itself; the library renews the tickets from the
+  keytab. A `KRB5_CLIENT_KTNAME` set outside syncd wins over `keytab`. Without `keytab`, the
+  connection uses the system's default credentials (a ticket cache kept by `k5start` or a
+  similar service, or a keytab `KRB5_CLIENT_KTNAME` names).
+- **Changing the keytab takes a restart.** From 0.9.4 a configuration applied through the
+  control API (a publish from the console) whose Kerberos connections name another keytab,
+  a first one, or none where one was named, is refused: `the Kerberos
+  keytab can only be changed with a restart`. 0.9.3 accepted it, and its connections went on
+  with the keytab the engine started with until the next restart.
+- **`host`** must be the name the server's SPN (`MSSQLSvc/<host>:<port>`) is registered
+  with, usually its fully qualified name: an IP address does not work, and `syncd validate`
+  warns about one. `/etc/krb5.conf` names the realm (`dns_lookup_kdc = true` where DNS has
+  the domain's SRV records), and the host's clock must be within five minutes of the domain
+  controllers'. SQL Server needs a login for the account (`CREATE LOGIN [CORP\svc-syncd] FROM
+  WINDOWS`) with the permissions the connector needs.
+- **TLS.** SQL Server neither encrypts nor signs the session after a Kerberos sign-in: keep
+  `tls: verify_full` (or `require`). `syncd validate` warns about a Kerberos connection with
+  `tls: disable`, the default.
+- **Refused:** `user` or `password` with `auth: kerberos`, `auth: kerberos` on a `postgres` or
+  `mysql` connector, two different keytabs, and, on an engine started with `--fips`, any
+  Kerberos connection ("auth: kerberos is not available with --fips"): Kerberos encrypts in the
+  system's Kerberos library, outside the FIPS module. NTLM is not offered.
+- **A failed sign-in** says why (no ticket, an SPN the domain does not know, a domain
+  controller that does not answer, clock skew, an old key, a login SQL Server does not have)
+  and what to do.
+- **The system library.** The engine links the system's `libgssapi_krb5`: the `.deb` depends on
+  `libgssapi-krb5-2`, the `.rpm` on `krb5-libs`, the container image carries it, and
+  `syncdctl install` and `syncdctl upgrade` refuse a host that lacks it, naming the package.
+
+The keytab, the SPN and `krb5.conf` are set up as the [Install guide](install.md) describes.
+The console's connector editor has a **Sign-in** choice and a **Keytab** field (see
+[User guide](user-guide.md#visual-forms)). The release's tests cover the configuration, its
+validation and a sign-in without credentials failing with its explanation; no test in the
+suite signs in to a domain.
+
 ### Registry resolvers (stored procedures)
 
 From 0.9.0. A `sql_server` connector can also name **stored procedures** that
@@ -437,6 +525,13 @@ writes back an identifier.
   through the staged records itself, at a start with a new or changed `resolve`, in every
   full sync, and when `syncd resolver ask <connector/object>` says so. See
   [Adding a registry to sources already loaded](master-user-record.md#adding-a-registry-to-sources-already-loaded).
+- **Changing `resolve` or the registry on a loaded view.** A joined record stays on its
+  entity while its own data is unchanged and its keys still find it: a full sync keeps the
+  registry's answers, the joins and unjoins made by hand and the identity ledger. From 0.9.3
+  `syncd correlation rebuild --view <view>` (or **Rebuild view** on the console's Correlation
+  page) forgets them, the registry's answers for the view's sources included, and correlates
+  every record again, asking the registry anew; see
+  [User guide](user-guide.md#rebuild-view-designers).
 - From 0.9.1 an answer is taken without the spaces around it (a `char(n)` column
   pads its values) and an empty one is unknown; a record whose arguments are all NULL is not
   asked about; and a single call that times out while others are answered is a slow call,
@@ -613,7 +708,10 @@ one long-lived `refreshAndPersist` search per object.
   minute.
 
 Since 0.5.5 syncrepl against OpenLDAP reads the first time in pages and streams from the
-position taken before, rather than holding the whole directory in memory.
+position taken before, rather than holding the whole directory in memory. From 0.9.4 so does a
+session whose cookie the server rejects (it asks for a full refresh): before, it fell back to an
+unpaged refresh of the whole directory, buffered in memory, and logged `sync cookie rejected;
+doing a full refresh`; it now logs `sync cookie rejected; reading everything again, in pages`.
 
 ### Streaming from a change log
 
@@ -640,7 +738,7 @@ the directory's log of changes instead:
 - An entry still in scope is upserted. One deleted, moved out of the base, or no longer
   matching the filter is deleted. A renamed entry keeps its anchor, so the target entry is
   renamed, not replaced. Entries below a renamed container are read again where they are
-  now.
+  now, and from 0.9.2 so are the entries of a container moved into scope.
 - The bind DN needs read access to the log's entries.
 - The checkpoint belongs to the server that logged it. After a failover, or when the
   server has trimmed the checkpoint's own change entry, the stream starts over with a full
@@ -677,7 +775,8 @@ Novell / NetIQ eDirectory's change cache is not supported.
   server's spelling; in 0.5.0 it turned every change into a delete. Since 0.5.5 every
   changed object is read again in the base with the object's `filter`, so an object that
   stops matching is deleted, and delta reads keep their position per domain controller
-  (each reads in full once after the upgrade).
+  (each reads in full once after the upgrade). Since 0.9.2 the stream reads the entries under
+  a container moved into its base.
 - **Binary attributes** (`objectGUID`, `objectSid`, `thumbnailPhoto` and others) arrive as
   bytes; rules turn them into text with `guid()`, `sid()`, `hex()` or `base64()`.
 
@@ -730,6 +829,10 @@ connector through its HTTP sink.
   `deletion_threshold` (0.5.0 left the rows for a full read, which a Debezium object never
   makes). A truncate the threshold holds cannot be released by approving it, since the object
   never reads in full: its deletes wait for the next truncate.
+- **Since 0.9.2** a delete whose row before the change has no anchor is answered with an
+  error, not "skipped": the sink retries it, or stops, instead of moving past a delete that
+  would then be lost. Give the table a replica identity (or supplemental logging) that carries
+  the anchor. An update that changes the anchor deletes the record of the old anchor.
 - **Delivery.** An event is answered only once the engine has committed it, and the sink
   moves its offsets only past answered events. Nothing is lost when either side stops,
   and a repeat is harmless. While an object's source restarts, its events get `503` and
@@ -961,8 +1064,11 @@ connectors below, which fill in what their service fixes. Keys in
   the last tenth of each page again with the next (one record when no `page_size` is set),
   and when a page finds none of those records again, records moved between the pages: the
   read is cancelled and deletes nothing (`records moved between two pages of the read`).
-  Page-number paging (`page`, UKG Pro's) has no such overlap and can still miss a record
-  that moves between pages during a read.
+  Page-number paging (`page`, UKG Pro's) has no such overlap. From 0.9.2 it sees records move
+  by the `total` changing between pages, a record found on two pages, or fewer records read
+  than the first `total` said, and the read then ends deleting nothing; the next read takes
+  them. Without a `total` it cannot see a record go: give the service's count as `total`, or
+  page by `offset` where the service has it.
 - **Changes** (`mode: delta`). The object is read in full first and every
   `full_interval_secs` (or on `schedule`); in between, a delta read adds `delta.query`
   with `{since}`: the **service's own time** at the start of the last read (from its
@@ -986,6 +1092,10 @@ connectors below, which fill in what their service fixes. Keys in
   for. An answer with nothing where the records are is an error, not an empty page; a page
   answered again, or a next link that repeats, fails the read instead of looping; and a
   next-page or delta link is followed only on the service's own origin.
+- **Since 0.9.4** an answer larger than 64 MiB is an error rather than a body held whole in
+  memory, and an object without `fields` (whose records' top-level fields become attributes) stops
+  taking new names once the engine knows 50,000 attribute names: values of fields with new
+  names are left out, with a warning.
 - **Probes.** `syncd test-connection <connector>` signs in and reads the first page of the
   first object; `syncd discover <connector>` lists the objects and samples one. In the
   console, the connector form has the connection fields, the object's path (or report,
@@ -1137,6 +1247,43 @@ publication's DNs (and to create containers, with `create_containers`, and delet
 with `remove_empty_containers`), and read access there for adoption and drift checks,
 and to the entries' ids (below).
 
+### A target that lost its data
+
+From 0.9.2. A reconciliation and a full sync plan against what syncd recorded as exported,
+not against the target, so a directory whose database was deleted and created again gets
+nothing back from them. Two things put it back:
+
+- **A write that meets a missing entry adds it again.** A modify already did; from 0.9.2 a
+  rename and an enable or disable do too (a leaver's entry deleted by hand is not added back).
+  A missing parent that the publication does not create is named in the error, with how to
+  have syncd create it, rather than a bare `rc=32`; a change to a large group missing from the
+  target is written in full at the next attempt.
+- **`syncd push <publication>...`** (or `--all`; **Push** and **Push all** on the console's
+  engine page) reconciles the publication, so the changes it owes go through their usual
+  gates, then writes every entry it exported that is still in scope as its whole entry, and
+  its computed groups in full: what the target lacks is added, what differs is overwritten.
+  It shows what it will write and asks first (`--yes` without a terminal), and
+  `--create-containers` creates the missing parents whatever the publication's
+  `create_containers` says. Entries it adds get the publication's initial password (on Active
+  Directory an account is added disabled and enabled once it has one), and the memberships the
+  governance layer delivered are written with the entry. A group is written without the
+  members the push did not write (quarantined, held, failed); the next group pass adds them.
+  A write that fails goes to the dead-letter queue, marked, and `syncd retry`, the next
+  reconciliation and a restart write it whole again until it succeeds. A target that is held
+  or unreachable refuses the push; one that goes down part way stops it. A push does not count
+  against the modification or addition threshold, a canary or the change window, and leavers
+  and quarantined entities are not pushed.
+
+Which targets take a push: LDAP and Active Directory (an entry is found by its recorded id
+and put back, or converged where it is: the exported attributes replaced, missing object
+classes added); SQL tables (a row there is updated, see [SQL tables as targets](#sql-tables-as-targets));
+SCIM and Entra ID (the resource the recorded id names is converged, renamed at the target or
+not, and created only once it is gone); external connectors (the protocol's add takes over an
+entry already there with the key); REST targets only with `rest.find`; and not DSML files,
+where an add fails on the far side for an entry the directory there has (use
+`full_snapshots` and a reconciliation instead). On LDAP, Active Directory and SQL, attributes
+the publication maps that have no value are cleared on an entry that is there.
+
 ### Entries moved or renamed in the target
 
 The engine finds an exported entry by the DN it last wrote it at. When someone else (an
@@ -1191,7 +1338,8 @@ not taken for one elsewhere.
   RDN is already taken in that container (a second `CN=Bob Ray`, a reused `uid`), the
   entry gets an RDN of its own (`uid=jdoe~1a,ou=Disabled`), logged as a warning. The engine
   records it there, so it is not moved again while out of scope; coming back into scope
-  renames it to its own RDN again.
+  renames it to its own RDN again. Since 0.9.2 a move aside replayed after its answer was lost
+  no longer loops, or records the leaver at another leaver's DN.
 - **Anything else** renamed into a taken DN still fails: an entry the batch does not move
   away is a real conflict, such as two entities computing one DN, or an entry nobody
   manages.
@@ -1268,8 +1416,19 @@ and enables it (a leaver moved aside is not taken over).
   [How a change travels](password-sync.md#how-a-change-travels). Both need
   `ldaps://` or `starttls`; a domain whose certificate comes from its own CA needs that
   CA in the connection's `ca_file` (since 0.5.0) or the system trust store.
+- Since 0.9.2 whether a connection is encrypted is taken from the URL actually connected,
+  failover URLs included: a publication that sets passwords (`passwords.initial`, a password
+  sync) refuses a plain-LDAP URL among its `failover_urls` unless it uses `starttls`. Before,
+  the writer judged by the first URL, and sent passwords in clear after a failover to a
+  plain-LDAP server.
 - Disabling and enabling read the `userAccountControl` the directory holds and set or
   clear ACCOUNTDISABLE on it, so the other flags stay, whether mapped or set by hand.
+- Since 0.9.2 a large group is added or converged in chunks: Active Directory refuses more
+  than 5,000 values in one request. An account added again (by a push, or a write that met it
+  missing) is added disabled and enabled once it has its password, as a new one is; before, it
+  was added enabled with no password, or refused when the publication maps
+  `userAccountControl`. The search for a leaver's groups is paged, so a leaver in more groups
+  than one answer holds (1,000 on Active Directory) is taken out of them; it failed before.
 - Since 0.5.1 drift checks read every member of a large group, which Active Directory sends a
   range at a time (`member;range=0-1499`); 0.5.0 took such a group for one without
   members. A drift read that loses its connection marks the target down, as an export does.
@@ -1508,7 +1667,11 @@ publications:
   else a read, a merge and a `PUT` with `If-Match` when it supports ETags; a delete is a
   `DELETE`. Disabling is `active: false`. An initial password goes into the `POST`.
 - **Resources that already exist.** A `409` on create looks the resource up by
-  `externalId`, then `userName`, adopts it and brings it up to date.
+  `externalId`, then `userName`, adopts it and brings it up to date. Since 0.9.2 it takes over
+  only a resource whose `externalId` is empty or the entity's own: one that holds another
+  identity's key fails the export as a naming collision, where 0.9.1 handed that account to
+  the new identity. A resource exported before is looked up by its recorded id first, so a
+  push converges one renamed in the provider instead of creating a second.
 - **Throttling.** Requests are paced to `rate_limit` per second. Since 0.5.5 a `429`
   waits out a `Retry-After` of up to 5 s; a longer one stops requests to the provider
   until it ends, and the exports meanwhile fail and are retried (0.5.4 waited up to a
@@ -1631,7 +1794,11 @@ The application needs Graph application permissions for what the publications do
 - **Creating a user** needs `userPrincipalName`, `displayName`, a `mailNickname` (taken
   from the UPN when not mapped) and a password: the publication's `passwords.initial`, or
   a random one nobody keeps, which the person must change. A user or group that already
-  exists is adopted by its name and brought up to date.
+  exists is adopted by its name and brought up to date. Since 0.9.2 a user found by its UPN
+  is taken over only when the publication's key it holds is empty or the entity's own; one
+  that holds another identity's fails the export as a naming collision, where 0.9.1 took it
+  over. A user or group exported before is looked up by its recorded id first, so a push
+  converges one renamed in the tenant instead of creating a second.
 - **Licences.** `licenses` writes `assignedLicenses` from SKU part numbers
   (`ENTERPRISEPACK`), with `disabled_plans` turned off in each. They are matched with the
   tenant's `/subscribedSkus` and sent as one `assignLicense` with what to add and remove.
@@ -1639,7 +1806,10 @@ The application needs Graph application permissions for what the publications do
 - **App roles.** `appRoleAssignments` takes `<servicePrincipalId>:<appRoleId>` values,
   compared with the user's assignments and added or removed.
 - **Members** are added and removed in `$batch` calls of twenty; `manager` takes a user's
-  resource name.
+  resource name. Since 0.9.2 the parts of a `$batch` that Graph throttles (`429`) are sent
+  again once their `Retry-After` has passed, and members the engine does not know yet are
+  looked up in `$batch` calls of twenty rather than one request each. Since 0.9.4 a `$batch`
+  reply that answers one request twice and another not at all is an error, not a panic.
 - **Leavers.** Disabling is `accountEnabled: false`; a delete is a `DELETE`. Resources
   have no containers, so the leaver policy cannot move them.
 - **Users synced from on-premises.** Before every write to a user's properties (a change,
@@ -1659,6 +1829,8 @@ The application needs Graph application permissions for what the publications do
 - **Users nobody manages.** Since 0.5.0 the unmanaged-entries pass lists the tenant's
   users and reports those syncd did not export (tested against the fake Graph only).
   There are no privileged groups for Entra ID.
+- **Since 0.9.4** an answer from Graph larger than 64 MiB is an error rather than a body held
+  whole in memory, as a source and as a target.
 
 ### As a source
 
@@ -1678,6 +1850,8 @@ any other, so a view can tell synced users from cloud-only ones.
   `resyncRequired`) starts a full read, after which the engine deletes what the read did not
   find, and the log says `the delta link has expired; reading everything again`. 0.5.0 failed
   on it at every restart.
+- **Members of changed groups.** Since 0.9.4 the members of the groups of a delta page are
+  read for up to eight groups at once; they were read one group after the other.
 
 `syncd test-connection` gets a token, lists the tenant's licence SKUs and repeats the
 guard on synced users. `syncd discover` lists `users` and `groups`, and for one, a few
@@ -1789,6 +1963,10 @@ connectors:
   So with the defaults a snapshot crosses every hour; set `reconcile_interval_secs` to
   how often one should (see [Air-gapped synchronisation](air-gap.md#how-often-snapshots-cross)).
   A snapshot larger than `max_bytes` is not written, with a warning.
+- **A far side that lost its data.** From 0.9.2 `syncd push` refuses a DSML target: it writes
+  every entry again as an add, and an add request fails on the far side for an entry the
+  directory there has. With `full_snapshots`, `syncd reconcile` writes a snapshot the far side
+  reads in full instead.
 - **At least once.** An engine stopped between writing a file and recording its number
   writes the next file with the same number (and a later time) and the same changes; the
   reader takes it as the same position, not a gap. An export kept but not yet recorded is
@@ -1944,6 +2122,7 @@ publications:
 | The engine | The statement |
 |---|---|
 | adds an entity | `SELECT` by key; a row already there is updated and counted as adopted, else `INSERT` with the enabled value |
+| pushes an entity (`syncd push`, from 0.9.2) | As an add of the whole entry: the row there is updated, the publication's columns without a value set to NULL; a row missing is inserted without them (their defaults apply) |
 | changes attributes | `UPDATE` of the changed columns; a row deleted by hand is inserted again |
 | a new key value | `UPDATE` of the key, and of the membership rows |
 | disables or enables | `UPDATE` of the `account_state` column |
@@ -1959,6 +2138,15 @@ publications:
   column's type from the catalog and casts to the type without its length, so a value too
   long for a `varchar(8)` is refused by the database, not cut short. A column takes one
   value: an attribute giving a list of more than one fails the export, none writes NULL.
+  From 0.9.2 SQL Server is cast too: it takes every text parameter as `nvarchar`, which
+  compared with a `varchar` key kept its index from being used, so syncd reads the columns'
+  types there as well and converts each parameter to its column's type (any length, so a
+  value too long is refused rather than cut short).
+- **Binary columns, from 0.9.2.** A binary column (`bytea`, `binary`, `varbinary`, `image`, a
+  `blob`, Oracle's `raw`, Db2's `for bit data`) is written the value's bytes, sent as hex text
+  the statement decodes. A value that is not UTF-8 text, for any other column, fails the
+  export, as does one for a binary column of another database through the JDBC bridge; before,
+  both were written with the invalid bytes replaced.
 - **Transactions** (0.7.0's fixes after review). On PostgreSQL and MySQL the exports of a
   batch share transactions, up to 50 entities each, each entity behind a savepoint of its
   own: an entity that fails is rolled back alone, and the others commit together; should the
@@ -2061,6 +2249,8 @@ publications:
   are written one after another, in order. `rate_limit` paces them all.
 - Only reads are retried after a lost connection or a `5xx`; `429` and `503` are waited out
   for every method.
+- `syncd push` (from 0.9.2) needs `find`: a push writes each entry as an add, and without
+  `find` a create would make a second resource beside the one the service has.
 - Drift checks need `find` and `read`; the governance inventory and the unmanaged pass page
   through `list` (and `members.groups`, `members.list`) with the source's paging styles.
 - Validation refuses unknown placeholders and methods, attributes without `update`, a
@@ -2107,7 +2297,7 @@ Actions before the release's own pull request:
 | LDAP source | OpenLDAP 2.6 | Full reads, delta reads, syncrepl, failover to a second URL, the access log, a container renamed under the base, case-only renames |
 | LDAP source | 389 Directory Server 2.4 | Retro Changelog (`cn=changelog`), anchored on `nsUniqueId` |
 | Active Directory source | Samba AD DC (4.19 in the benchmarks) | DirSync streaming |
-| LDAP target | OpenLDAP 2.6, with and without ppolicy | Adds, renames, moves, case-only renames, containers created and removed when empty, groups, references, since 0.5.4 a computed `memberOf` following the source's groups (added, renamed, losing a member, deleted), adoption, drift, write-back, entries moved by hand put back (`entryUUID`), permanent values, `openldap` profile; since 0.5.0 unmanaged entries and privileged members (`tests/e2e/unmanaged.sh`), a leaver taken out of groups made by hand except `keep_groups`, a rehired person taking over their locked entry |
+| LDAP target | OpenLDAP 2.6, with and without ppolicy | Adds, renames, moves, case-only renames, containers created and removed when empty, groups, references, since 0.5.4 a computed `memberOf` following the source's groups (added, renamed, losing a member, deleted), adoption, drift, write-back, entries moved by hand put back (`entryUUID`), permanent values, `openldap` profile; since 0.5.0 unmanaged entries and privileged members (`tests/e2e/unmanaged.sh`), a leaver taken out of groups made by hand except `keep_groups`, a rehired person taking over their locked entry; since 0.9.2 a target whose database was deleted and created again (`tests/e2e/target-lost.sh`): a modify and a rename add their entries back, `syncd push` writes the rest back and overwrites a value changed by hand, a missing parent is named and then created with `--create-containers`, a leaver deleted by hand is not added back |
 | LDAP target | 389 Directory Server 2.4 | `389ds` profile: disable and re-enable, case-only renames, entries moved by hand put back (`nsUniqueId`), a move aside into a taken RDN |
 | Active Directory target | Samba AD DC | Users and groups, containers, disable and move, group membership following moves, entries moved by hand put back (`objectGUID`), two users swapping names, a move aside into a taken RDN; since 0.5.0 unmanaged entries with a nested privileged group, `sam_account_name.on_conflict: unique` |
 | Initial passwords on Active Directory | Samba AD DC over LDAPS and StartTLS, its certificate trusted through `ca_file` (`tests/e2e/ad-passwords.sh`, since 0.5.0) | Users created enabled with the password HR chose (they bind with it) or a generated one they must change; a connector with another CA, or none, refused the connection. The syncd repository's `docs/TESTED.md` still says the Samba row does not cover `unicodePwd`; its CI workflow runs this scenario |
@@ -2152,6 +2342,8 @@ Not tested against a real server:
 - **Ping Identity / UnboundID** (`unboundid` profile): only the mapping is unit-tested
   (a PingDirectory job is in the nightly workflow, not yet run).
 - **Microsoft Active Directory** itself: Active Directory is tested through Samba AD DC.
+- **SQL Server with Windows authentication** (from 0.9.3): no test signs in to a domain; the
+  configuration, its validation and a failed sign-in's explanation are unit-tested.
 - **Microsoft Entra ID** and **real SCIM applications**: the end-to-end tests use syncd's
   fake Graph and fake SCIM provider, which implement the subset syncd uses. Entra ID's
   certificate, federated-token and managed-identity sign-in are tested against the fake
@@ -2177,6 +2369,8 @@ Not tested against a real server:
   is not called; files go through a directory or an SFTP server. Not tested against a
   commercial DSML gateway or a data diode's transfer software.
 - **eDirectory's change cache** as a stream.
+- **NTLM** for SQL Server: Windows authentication is Kerberos only (from 0.9.3); the library
+  that provides NTLM conflicts with the SSH library behind SFTP.
 - **Entra ID with EC keys, an `x5c` header or a PFX file**: a certificate's key must be
   RSA, in PEM.
 - **Password capture**: since 0.5.0 the OpenLDAP overlay and the 389 Directory Server

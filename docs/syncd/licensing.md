@@ -172,8 +172,12 @@ each connector's pack.
 REST targets need no pack of their own: the `rest` connector is in Cloud and SaaS, as a source
 and as a target.
 
-0.8.1 (tag `v0.8.1`, commit `f102341`) changes no pack, and neither does 0.9.1 (tag `v0.9.1`,
-commit `7919791`, the latest release). **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`)
+0.8.1 (tag `v0.8.1`, commit `f102341`) changes no pack, and neither do 0.9.1 (tag `v0.9.1`,
+commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit
+`5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release). 0.9.2's `syncd push`
+is in no pack of its own: it writes to targets the license already allows. 0.9.3's Windows
+authentication (`auth: kerberos`) is a setting of a `sql_server` connector, so it is in
+**Enterprise Database** with the connector. **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`)
 adds no pack either: the [master user record](master-user-record.md) is in the packs that hold
 its parts. Its registry **resolvers** are settings of a `sql_server` connector, which is in
 **Enterprise Database**, whatever the sources are (a configuration with a SQL Server connector is

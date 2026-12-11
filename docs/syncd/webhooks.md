@@ -9,8 +9,11 @@ and seeing them `auditor` (or `admin`) on everything. They are for people with a
 [API token](api-reference.md#api-tokens) can see or change them. This page describes syncd 0.8.1
 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`).
 0.7.1,
-0.8.0, 0.8.1 and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release) add no event and
-change no event's data. 0.9.0 adds five events from the
+0.8.0, 0.8.1, 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`),
+0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest
+release) add no event and change no event's data; from 0.9.2 a push (`syncd push`, **Push** on
+an engine's page) is a run, which ends with `run.completed` or `run.failed` as a reconciliation
+does. 0.9.0 adds five events from the
 [identity ledger](master-user-record.md#events-for-other-systems) (`identity.created`,
 `identity.retired`, `identity.rehired`, `identity.merged`, `identity.key-reused`), and the
 posts a webhook [ticket adapter](governance.md#ticket-systems) receives for the records that wait
@@ -46,7 +49,7 @@ delivery log.
 | `engine.down`, `engine.up` | The console cannot reach an engine's control API; it answers again |
 | `source.down`, `source.up` | A source failed to read (and is retrying) or stopped; it reads again |
 | `target.down`, `target.up` | A target refused connections, as of its last operation; it takes operations again |
-| `run.completed`, `run.failed` | A run ended: a full sync, a reconciliation (scheduled or asked for), a reload, a drift check (scheduled or asked for), an approval or a dead-letter retry; `failed` when a source failed to read meanwhile (see [`run.failed` is a heuristic](#runfailed-is-a-heuristic)) |
+| `run.completed`, `run.failed` | A run ended: a full sync, a reconciliation (scheduled or asked for), a reload, a drift check (scheduled or asked for), an approval, a dead-letter retry or, from 0.9.2, a push; `failed` when a source failed to read meanwhile (see [`run.failed` is a heuristic](#runfailed-is-a-heuristic)) |
 | `dead_letters.rising` | A publication's dead letters crossed 1, 10, 100, 1 000, ... |
 | `quarantine.rising` | A view's quarantined entities crossed 1, 10, 100, ... |
 | `quality.errors` | From 0.5.0: a view's entities failing data-quality checks of severity `error` (summed over its checks) went from none to some, or rose by `CONSOLE_WEBHOOKS_QUALITY_ERRORS_RISE` (10) since last told. A falling count lowers the mark it is measured from (see [Reports, lineage and data quality](reports-and-data-quality.md)) |

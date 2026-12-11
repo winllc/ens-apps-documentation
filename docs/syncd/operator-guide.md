@@ -5,7 +5,9 @@ health, reading logs, the `syncd` and `syncdctl` commands, who may use the contr
 changes, unmanaged entries, backups, the support bundle, an active/passive pair, the files of an
 air gap, monitoring, certificates, the master key and the password keys. It describes syncd 0.8.1
 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), marked "from 0.9.0",
-and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release), marked "from 0.9.1".
+0.9.1 (tag `v0.9.1`, commit `7919791`), marked "from 0.9.1", 0.9.2 (tag `v0.9.2`, commit
+`fb61cab`), marked "from 0.9.2", 0.9.3 (tag `v0.9.3`, commit `5379f8b`), marked "from 0.9.3",
+and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release), marked "from 0.9.4".
 [Running on Kubernetes](#running-on-kubernetes) covers the same for the Helm chart.
 Installing and upgrading are in [Installation](install.md); the license is in
 [Licensing](licensing.md); what to do when something goes wrong is in
@@ -78,6 +80,39 @@ with their control API calls and tiers; seven metrics and one alert rule,
 `engine.yaml` may now run a full sync before the sources start
 ([Start, stop and status](#start-stop-and-status)). The store's format, the console's database
 schema (62) and the configuration are unchanged, and the console shows nothing new.
+
+0.9.2 is for a target that lost its data, and fixes what a review of the whole engine found
+([Upgrading from 0.9.1 to 0.9.2](install.md#upgrading-from-091-to-092)). For an operator: a
+write that meets an entry missing from the target adds it again, and `syncd push` writes a
+publication's entries to its target again, in full, from the command line or the console
+([Commands](#commands)); `syncd validate` refuses connector, view, publication and computed
+group names that are empty or hold `/` or NUL, and an Active Directory publication that sets
+passwords over a plain-LDAP URL, failover URLs included, without `starttls`; and a long pass
+(a push, a reconciliation, a full sync, a drift check) stops at its next page once the engine
+lost the lease of its pair ([Failover](#failover)). The store's format (2) and the console's
+database schema (62) are unchanged; the control API gains fields and the run kind `push`.
+
+0.9.3 is a security update with three additions
+([Upgrading from 0.9.2 to 0.9.3](install.md#upgrading-from-092-to-093)). For an operator: the
+thresholds carry their count across a restart ([Start, stop and status](#start-stop-and-status));
+`syncd correlation rebuild` rebuilds a view's correlation and `syncd discard --all` clears dead
+letters in bulk ([Commands](#commands)), with the control API call `RebuildView` at the
+`configure` tier ([Control API access](#control-api-access)); a SQL Server connection can sign in
+with Kerberos; and the engine links the system's Kerberos library (`libgssapi_krb5.so.2`): the
+`.deb` depends on `libgssapi-krb5-2`, the `.rpm` on `krb5-libs`, the image carries it, and
+`syncdctl upgrade` refuses a host installed from the bundle that lacks it, naming the package.
+The store's format, the console's database schema (62) and the configuration are unchanged.
+
+0.9.4 is a stability and throughput release
+([Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094)). For an operator: a MySQL
+or SQL Server stream whose table changed shape reads again with the new columns ([Logs](#logs));
+`syncd quality --list` reads a bounded number of entities per call and ends a listing cut short
+with the position to go on from ([Commands](#commands)); a reload that changes the Kerberos
+keytab is refused ([Start, stop and status](#start-stop-and-status)); the passive engine of a
+pair reloads the CA and secrets only when a new snapshot arrives, and a takeover no longer waits
+for a snapshot pull in flight ([High availability](#high-availability)); and the control API's
+gRPC servers send HTTP/2 keepalives and allow at most 256 TLS handshakes in progress. The store's
+format, the console's database schema (62) and the configuration are unchanged.
 
 ## What runs where
 
@@ -171,6 +206,22 @@ sudo syncd status                          # what the engine is doing
 - **What needs a restart.** Changes to `console.env` and `engine.env`, and hand edits to
   `engine.yaml`. A configuration published from the console needs none: the engine reloads with it
   (see [Admin guide](admin-guide.md)). `engine.cache_mb` takes effect only when syncd restarts.
+  So does the Kerberos keytab SQL Server connections sign in with (from 0.9.3): the engine sets
+  it for the process when it starts. From 0.9.4 a published configuration or reload that
+  changes it (another keytab, the first one, or going back to the system's credentials) is
+  refused, `the Kerberos keytab can only be changed with a restart`; 0.9.3 took it and could
+  not use it.
+- **Thresholds across a restart** (from 0.9.3). The deletion, modification and add thresholds
+  judge everything that changes between two moments when the sources are quiet as one change.
+  Each commit that counts a delete, a modification or an add stores the counts, and a start
+  carries on with them when they changed less than an hour before: the log says `thresholds:
+  carrying on with the last run's window (an approval given in it is not kept)`, with each
+  publication's counts. So a mass change streamed across a restart (an upgrade, a crash, a
+  reload) is judged whole; before 0.9.3 each half was judged alone. An approval is not carried
+  on: what the same change still brings after the restart is held again and needs `syncd
+  approve` again. A window older than an hour, one after an HA takeover, and a single pass
+  (`syncd run --once`) start from zero. See
+  [Change safety](change-safety.md#modification-and-add-thresholds).
 - **A restart with an edited `engine.yaml` may run a full sync** (from 0.9.1). Up to
   0.9.0 a file edited on the host and loaded by a restart is never recomputed: an entity keeps
   what the old rules made of it until its records change, or `syncd full-sync` is run by hand.
@@ -314,6 +365,10 @@ Useful engine log messages:
 | `the directory cannot be reached; starting with it down` | An LDAP or Active Directory target did not answer when the engine started or reloaded; it starts anyway and connects later (new in 0.5.1) |
 | `connected to the directory again` | It came back |
 | `exceeds the deletion threshold` | A deletion threshold holds deletes back |
+| `thresholds: carrying on with the last run's window (an approval given in it is not kept)` (with `publication`, `deletes`, `modifications`, `adds`) | New in 0.9.3: a start carried on with the thresholds' counts of the last run, which changed less than an hour before (see [Start, stop and status](#start-stop-and-status)) |
+| `an entry missing from the target was added again` | New in 0.9.2: on an LDAP or Active Directory target, a modify, rename, enable or disable met an entry the target lost, and added it again whole. `a leaver's entry is not in the target; it is not added again` is the same for a leaver's entry deleted by hand |
+| `view rebuild: its correlation, identity ledger and registry answers are forgotten; ...` (with the counts), `view rebuild finished: every record was correlated again`, `view rebuild done: the engine opens again to start the view's identity ledger`, `the rebuild's deletion hold is let go of` | New in 0.9.3: `syncd correlation rebuild` (see [Rebuilding a view's correlation](master-user-record.md#rebuilding-a-views-correlation)) |
+| `the object's columns changed since its query was prepared (it had ...): reading again with the new ones` | New in 0.9.4: a column was added to, dropped from or moved in a table a MySQL or SQL Server stream follows; the source reads again with the new columns. 0.9.3 and earlier panicked, or shifted values by one column (see [Troubleshooting](troubleshooting.md#the-engine-at-work)) |
 | `a canary went first; the rest of the change waits for it to soak`, `the canary passed; releasing the rest of the change`, `the canary failed: ...` | Canary publishing (see [Held changes](#held-changes)) |
 | `in report mode: changes are planned and recorded, nothing is written to ...` | A publication in report mode |
 | `approved: held changes are released, ...` | `syncd approve` released a publication's held changes |
@@ -414,8 +469,10 @@ Running the engine:
 | `syncd dlq` | Lists failed exports waiting to be retried: publication, entity id, attempts, last failure, DN, error. Reads the store directly, read-only | No (works while it runs) |
 | `syncd retry [--publication P] [--entity ID]` | Exports dead-lettered entities again now: all, one publication's, or one entity (as `syncd dlq` lists it) | Yes |
 | `syncd discard --publication P --entity ID` | Removes a dead letter without retrying it | Yes |
+| `syncd discard --all [--publication P] [--error TEXT] [--yes]` | From 0.9.3. Removes dead letters in bulk without retrying them: every publication's, or one's, and with `--error` only those whose last error contains the text (`noSuchObject`, `rc=32`). It shows how many each publication has and asks first; without a terminal it needs `--yes`. Nothing is written to the target: the next reconciliation or push plans those entities again. It keeps, and counts, two kinds nothing else would write once discarded: those a failed push still owes in full, and those waiting for their initial password (discard each with `--entity`). For after a target was restored; see [Troubleshooting](troubleshooting.md#the-engine-at-work). The console's **Discard all** on the Dead letters page does the same | Yes |
 | `syncd reconcile [--publication P]` | Reconciles a publication (or all) with its target now. From 0.6.0, for a `dsml` target, it also writes out the exports waiting for the end of the interval and, with `full_snapshots: true`, a snapshot (see [DSML files across an air gap](#dsml-files-across-an-air-gap)) | Yes |
 | `syncd full-sync` | Recomputes every entity from its sources (after a rule change), then exports. From 0.9.1 it also looks through the staged records of every source with a `resolve` and asks the registry about those with no answer for their current values (none, on a store with nothing missing) | Yes |
+| `syncd push PUBLICATION... [--create-containers] [--yes]`, `syncd push --all [--create-containers] [--yes]` | From 0.9.2. Writes every entry a publication exported to its target again, in full, for a target that lost its data (its database deleted and created again, or restored from an old backup), which `reconcile` and `full-sync` do not rewrite: they plan against the export state syncd recorded, not the target. It reconciles the publication first, so the changes it owes go through their usual gates, then writes each exported entity still in scope as its whole entry (an entry the target lacks is added, one there is overwritten) and its computed groups in full. Quarantined entities, entities with a change still held, and leavers are not pushed. It does not count against the modification or addition threshold or a canary, and does not wait for the change window. `--create-containers` creates missing parent containers, whatever the publication's `create_containers` says. It shows the publications and how many entries each exported and asks first; without a terminal it needs `--yes`. It waits for the push to end, prints per publication `<p>: N entries pushed (G groups): A added again, R rewritten, F failed`, and exits with a failure when an entry failed or a push was refused. Refused for a held or unreachable target, a DSML target, a REST target without `rest.find` and a publication in report mode (with `--all` those are named and left out). The console's **Push** on a publication's row of an engine's page, and **Push all** in its Run card, do the same (audited as `engine.run` with kind `push`). See [Troubleshooting](troubleshooting.md#the-engine-at-work) | Yes |
 | `syncd check-drift [--publication P]` | Reads a publication's entries (or every checked publication's) back from the target now, and acts on drift by its `drift` policy | Yes |
 | `syncd unmanaged [--publication P] [--last]` | Looks in a publication's target (or every one's) for [unmanaged entries](#unmanaged-entries) and for members of privileged groups no rule accounts for, and prints them; `--last` prints the last pass's result without reading the target. Writes nothing to the target. New in 0.5.0 | Yes |
 | `syncd adopt --publication P --dn DN --entity ID` | Makes an entry already in the target the entry of an entity that has none in the publication yet: moved to the entity's DN when it is elsewhere, given the exported attributes, and managed from then on. LDAP and Active Directory targets. New in 0.5.0 | Yes |
@@ -424,12 +481,13 @@ Running the engine:
 | `syncd report [--publication P] [--format text\|csv\|json] [--out FILE]` | The reconciliation report: per publication, a summary (entities, exported, the last drift check, held changes by reason, dead letters, leavers, would-dos, groups), then one row per entry with a difference. Reads nothing from the targets. New in 0.4.0. See [syncd report](reports-and-data-quality.md#syncd-report) | Yes |
 | `syncd lineage VIEW ENTITY [--format text\|json] [--reveal] [--out FILE]` | From 0.9.0 also `syncd lineage VIEW --key KEY`, the entity of an identity key (a MUID), and each value's survivorship strategy. Everything the engine knows about one entity: each attribute with the source record and rule that produced it, its source records and joins, what each publication exported for it over time, its password events (times and outcomes) and its history. The entity id is 32 hex characters, as `syncd report` and the console's explorer show it. Sensitive values only with `--reveal`. New in 0.4.0. See [Lineage export](reports-and-data-quality.md#lineage-export) | Yes |
 | `syncd history prune --now` | Prunes entity history now, as the engine does every hour (see [Entity history](#entity-history)). New in 0.4.0 | Yes |
-| `syncd quality [VIEW] [--check C] [--list] [--limit N]` | Each data-quality check with how many entities fail it; with `--list`, the failing entities (ids and messages, never values). Exits 1 while a check of severity `error` fails. New in 0.4.0. See [Data-quality checks](reports-and-data-quality.md#data-quality-checks) | Yes |
+| `syncd quality [VIEW] [--check C] [--list] [--limit N] [--after POSITION]` | Each data-quality check with how many entities fail it; with `--list`, the failing entities (ids and messages, never values), 1,000 by default. Exits 1 while a check of severity `error` fails. New in 0.4.0. From 0.9.4 a listing reads at most 20,000 entities per call, and one cut short ends `... more: --after <view>/<entity>`: run it again with that `--after` for the next page. See [Data-quality checks](reports-and-data-quality.md#data-quality-checks) | Yes |
 | `syncd group review PUBLICATION GROUP` | Reviews a computed group: its expiry and review clocks start again now, and an expired group comes back. New in 0.4.0. See [Group lifecycle](change-safety.md#group-lifecycle) | Yes |
 | `syncd correlation suggest --view V [--source S] [--above X] [--limit N] [--json]` | Scored suggestions for a view's records that joined no entity. New in 0.4.0. See [Correlation assistance](reports-and-data-quality.md#correlation-assistance) | Yes |
 | `syncd correlation accept --view V [--source S] [--above X \| --from FILE] [--limit N] [--yes] [--reason R]` | Joins the records whose best suggestion scores at least `--above` (the view's `correlation.accept_at` by default), or the decisions in a file `suggest --json` wrote. A dry run unless `--yes`. From 0.9.0 `--reason`, needed where the view requires one; refused on a view with `correlation.four_eyes` (propose in the console) | Yes |
 | `syncd correlation waiting --view V [--source S] [--reason R] [--limit N]` | From 0.9.0. The records waiting to join, with why each waits: `no-match`, `ambiguous`, `conflict`, `registry`, `reused`, `duplicate` or `require:<name>` (`--reason require` for any requirement). 100 by default | Yes |
 | `syncd correlation explain --view V --source C/O --anchor A [--anchor-key HEX] [--reveal] [--json]` | From 0.9.1. Explains one record, changing nothing: whether it is staged, which arguments of each `resolve` are NULL, whether it has an answer for its current values (its age, known or unknown), where it is in the resolvers' queue, and in the view the entity it is joined to or why it waits, with how many entities each join rule finds now. `--anchor-key` in place of `--anchor` for an anchor that is not text. Values only with `--reveal`. The `read` tier (`operate` to reveal). See [Master user record](master-user-record.md#health-and-what-to-do-when-it-fails) | Yes |
+| `syncd correlation rebuild --view V [--yes]` | From 0.9.3. Rebuilds a view's correlation from scratch, after its `join`, `require` or `resolve` rules or its registry changed: the engine restarts and, before its views load, forgets the view's entities, links, joins and unjoins made by hand, waiting records, quarantine and quality findings, `unique()` claims and identity ledger, and the registry's answers for its sources; a full sync with the sources stopped then correlates every record again. An entity keeps its id when the record that made it projects again. Every publication of the view holds its deletes until approved (`syncd approve "publication <name>"`) or a reconciliation finds none. It says what it does and asks first; without a terminal it needs `--yes`. Cannot be undone: take a backup first. Refused while a rebuild of the view is under way, and for a view whose source with `resolve` another view reads too. Needs the `configure` tier. The console's **Rebuild view** on the Correlation page does the same, for configuration editors. See [Rebuilding a view's correlation](master-user-record.md#rebuilding-a-views-correlation) | Yes |
 | `syncd correlation new-identity --view V --source C/O --anchor-key HEX [--reason R]` | From 0.9.0. Gives an ambiguous or conflicting record of a projecting source an entity of its own (not one held for its resolver or a requirement). Refused under four-eyes | Yes |
 | `syncd correlation unjoin --view V --source C/O --anchor-key HEX [--new-identity] [--reason R]` | From 0.9.0. Takes a record off its entity: it correlates anew, or with `--new-identity` is split off as an entity of its own, pinned. Refused under four-eyes | Yes |
 | `syncd correlation duplicates --view V [--source S] [--limit N] [--after P]` | From 0.9.0. Records of a source (with `duplicates` set) sharing a join key with another record of it, by group: the attributes the key joins on (never the values) and each record with its entity or why it waits. 100 groups by default; `--after` the next page | Yes |
@@ -453,7 +511,7 @@ Running the engine:
 | `syncd license show`, `syncd license verify FILE [--installation ID]` | The license as the running engine sees it (state, usage, installation id); a license file checked with this build's keys, without the engine. New in 0.5.0. See [Licensing](licensing.md) | `show`: yes; `verify`: no |
 | `syncd version` | The version, the build's FIPS support and the license keys it accepts. New in 0.5.0 | No |
 | `syncd store-format [--supported] [--features]` | Prints the store's format (`none` without a store); `--supported`, the newest format this `syncd` reads. From 0.9.0 `--features` prints, one a line, what the store holds beside its format that a release reading the format may not read (`record-stamps`, once a view used `most_recent`), and `--supported --features` what this `syncd` reads; `syncdctl rollback --keep-data` compares the two. Works while the engine runs | No |
-| `syncd run [--once]` | Runs the engine. This is what the service runs; `--once` does one full pass (read every source, export, reconcile) and exits. From 0.9.0 `--once` refuses to run after a hash key was rekeyed until the daemon has run the rekey's full sync. From 0.9.1 a single pass waits until the registry has answered for what its sources sent before it exports (a failed call is left to the next pass); in 0.9.0 it exports the records of the source that finished last without their identifier | Not with the service running: it holds the store |
+| `syncd run [--once]` | Runs the engine. This is what the service runs; `--once` does one full pass (read every source, export, reconcile) and exits. From 0.9.0 `--once` refuses to run after a hash key was rekeyed until the daemon has run the rekey's full sync. From 0.9.1 a single pass waits until the registry has answered for what its sources sent before it exports (a failed call is left to the next pass); in 0.9.0 it exports the records of the source that finished last without their identifier. From 0.9.3 `--once` refuses to run while a view's rebuild is asked for or under way (run the daemon until `syncd status` no longer lists it), and its thresholds count its own pass only | Not with the service running: it holds the store |
 
 Configuring and testing (mostly for designers):
 
@@ -492,7 +550,15 @@ when the engine gets to it.
 
 From 0.5.5 the control API's listings of dead letters, quarantined entities and quality failures
 return at most 10,000 entries, whatever limit is asked for (`syncd quality --list --limit`, the
-console's pages). `syncd dlq` and `syncd quarantine` read the store and list everything.
+console's pages). `syncd dlq` and `syncd quarantine` read the store and list everything. From
+0.9.4 a quality listing also reads at most 20,000 entities per call, so a check that few
+entities fail no longer scans the whole view in one call: it ends with the position to go on
+from (`--after`; `next` in the control API's `QualityPage`), and the console's Data quality page
+has **More**.
+
+A rebuild (`syncd correlation rebuild`, from 0.9.3) restarts the engine, so it is refused while
+a long operation runs: `a rebuild restarts the engine: ask again once the operation under way
+has finished`.
 
 ### Global options
 
@@ -590,6 +656,13 @@ strict host the command line can have the engine rehearse the configuration it r
 file: that is refused (`a rehearsal of another configuration than the running one needs the
 configure tier`), and a new file is rehearsed with the engine stopped, on a restored backup,
 or with a certificate listed under `configure`.
+
+0.9.2 adds the run kind `push` to `StartRun` (`operate`, as the other runs). 0.9.3 adds
+`RebuildView` (`syncd correlation rebuild`, the console's **Rebuild view**) at the `configure`
+tier: on a strict host the command line's certificate cannot rebuild a view unless it is listed
+under `configure`; the console's can. Its `DiscardDeadLetterRequest` gains `all` and
+`error_contains` (`syncd discard --all`), still `operate`. 0.9.4's `ListQualityRequest` gains
+`after` and `QualityPage` gains `next`, at `read`. An older client works as before with each.
 
 `api.access` in the host's `engine.yaml` says which client certificate (by common name, or
 `uri:` and a URI subject alternative name, or `*`) has which tier:
@@ -1261,7 +1334,9 @@ passive engine keeps the one before. On a takeover the newest received snapshot 
 the passive engine's store, in recorded steps (`ha/swap.json`) that a crash recovers from at the
 next start. An agent enrolled or a key rotated after the last snapshot is lost with the active
 engine, and so is a WebAssembly module kept next to a hand-written configuration (it is not in
-snapshots).
+snapshots). From 0.9.4 the passive engine reloads the CA and the secrets only when a new
+snapshot arrives; before, it did so every five seconds, each time two key derivations of
+600,000 iterations and, with a KMS configured, a call to it.
 
 ### Failover
 
@@ -1272,7 +1347,12 @@ checkpoints. A clean stop gives the lease up at once. From 0.5.1 the takeover's 
 and the full read of PostgreSQL streams that goes with it, happen after a promotion or a restart
 only, not again at every reload of the active engine. If a promotion cannot release the store within 30 seconds while a received snapshot
 waits, the engine exits (`the store is still in use by calls the passive engine was answering`):
-its restart, by systemd or Kubernetes, swaps the snapshot in. After a failover:
+its restart, by systemd or Kubernetes, swaps the snapshot in. From 0.9.4 a takeover no longer
+waits for a snapshot pull in flight to finish. From 0.9.2 an engine that lost the lease stops a
+long pass (a push, a reconciliation, a full sync, a drift check) at its next page; before, the
+pass went on, and its sources acknowledged positions the new active engine then missed. The
+thresholds' counts (from 0.9.3 kept across a restart) are not carried over a takeover: the
+engine that takes over counts from zero. After a failover:
 
 1. Find out why the old active engine stopped: its host, its log, or `the pair's lease is lost`
    (it was cut off from the lease for longer than the TTL).
@@ -1450,7 +1530,7 @@ other rules select on the engine's own metrics.
 | `SyncdLicenseDevelopmentKey` | warning | The build accepts the development license key, or the license was signed with it, for an hour (new in 0.5.0) |
 
 The file holds 30 rules up to 0.8.1, and 38 from 0.9.0, which adds the eight marked
-0.9.0 for the [master user record](master-user-record.md#metrics-and-alerts); 0.9.1's file holds 39, with `SyncdRegistryHeldNotAsked`. 0.4.0 added the
+0.9.0 for the [master user record](master-user-record.md#metrics-and-alerts); 0.9.1's file holds 39, with `SyncdRegistryHeldNotAsked`; 0.9.2, 0.9.3 and 0.9.4 change no rule. 0.4.0 added the
 eight rules marked 0.4.0 (its release notes said seven; 0.4.1's correct it), 0.4.1 the two
 password rules, and 0.5.0 the nine marked 0.5.0: copy the file again after upgrading, or upgrade
 the chart with the PrometheusRule on. The file and the chart's
@@ -1989,6 +2069,19 @@ configuration in the console by importing the running one, which copies them.
   ([Upgrading from 0.9.0 to 0.9.1](install.md#upgrading-from-090-to-091)); load the new alert
   rules; do not edit `engine.yaml` in the same restart as the upgrade (or run `syncd full-sync`
   afterwards); and allow for a full sync at later restarts that load an edited file.
+- **Once, when upgrading to 0.9.2:** check the configuration with the 0.9.2 binary first
+  (`syncd validate`): rename connectors, views, publications and computed groups whose names
+  hold `/` (a renamed publication is a new one to the engine, with nothing exported: have it
+  [adopt](configuration.md#adopting-existing-entries-adopt) its entries, so they are not added a
+  second time), and give an Active Directory publication that sets passwords `starttls` or `ldaps://`
+  failover URLs ([Upgrading from 0.9.1 to 0.9.2](install.md#upgrading-from-091-to-092)).
+- **Once, when upgrading to 0.9.3:** on a host installed from the bundle, install the Kerberos
+  library first (`libgssapi-krb5-2` or `krb5-libs`; `syncdctl upgrade` refuses the host without
+  it), and expect an approval given just before a restart not to cover what the same change
+  brings after it ([Upgrading from 0.9.2 to 0.9.3](install.md#upgrading-from-092-to-093)).
+- **Once, when upgrading to 0.9.4:** change scripts that read `syncd quality --list` to follow
+  `... more: --after <position>`; change a SQL Server keytab with a restart, not a publish
+  ([Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094)).
 - **Once, after upgrading from 0.6.1:** change scripts that match the evaluation's whole
   `license:` line (it now ends with `governance`); before using **My password** or reset links,
   list the console's certificate under `api.access.passwords` on the self-service engine's host

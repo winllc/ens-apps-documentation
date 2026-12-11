@@ -1,8 +1,25 @@
 # API reference
 
 syncd has these programmable interfaces. This page describes syncd 0.8.1 (tag `v0.8.1`, commit
-`f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`) and 0.9.1 (tag `v0.9.1`, commit `7919791`,
-the latest release).
+`f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`),
+0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag
+`v0.9.4`, commit `d124a62`, the latest release).
+**0.9.4** adds no operation to the console's API (334, as 0.9.3):
+`GET /api/v1/engines/{id}/quality/entities` takes `after` and answers `next`, to page through
+the failing entities ([Data quality](#data-quality)). On the engine's control API,
+`ListQualityRequest` gains `after` and `QualityPage` `next`, and `ListQuality` reads a bounded
+number of entities per call; the gRPC servers send HTTP/2 keepalives and limit the TLS
+handshakes under way ([Engine control API](#engine-control-api-grpc)). An older client works as
+before. **0.9.3** adds one operation (333 to 334): `POST /api/v1/engines/{id}/views/{view}/rebuild`,
+which rebuilds a view's correlation ([Correlation](#correlation)); and
+`POST /api/v1/engines/{id}/dead-letters/discard` takes `all` and `error_contains`, to discard
+many dead letters at once ([Engines](#engines)). On the control API it adds `RebuildView`, in
+the `configure` tier, and the fields `all` and `error_contains` of `DiscardDeadLetterRequest`.
+**0.9.2** adds no operation (333): `POST /api/v1/engines/{id}/runs` takes the kind `push` and
+`create_containers` ([Engines](#engines)). On the control API it adds the run kind
+`RUN_KIND_PUSH`, `StartRunRequest.create_containers` and `PublicationStatus.exported`. None of
+the three adds a Prometheus metric or changes the console's database schema (62), and each
+release's additions are marked "from 0.9.2", "from 0.9.3" or "from 0.9.4" below.
 **0.9.1** adds nothing to the console's API (333 operations, as
 0.9.0: the console compiles against the new engine API and exposes none of it) and, on the
 engine's control API, three RPCs (`ResolverAsk`, `ExplainRecord`, `ExistingDryRun`), status
@@ -355,14 +372,14 @@ Session only.
 | GET | `/api/v1/engines/{id}/dead-letters` | any | `engines:read` | Failed exports waiting (`publication`, `limit`) |
 | GET | `/api/v1/engines/{id}/quarantine` | any | `engines:read` | Entities whose exports a failing rule (`on_error: quarantine`) holds back (`view`, `limit` up to 500) |
 | GET | `/api/v1/engines/{id}/held` | any | `engines:read` | A publication's held changes: what a change window, a threshold or a canary holds, or what report mode would write (`publication`, `kind`, `reason`, `after`, `limit`). See [Change safety and lifecycle](change-safety.md) |
-| POST | `/api/v1/engines/{id}/runs` | operator | `runs:run` | `{"kind": "reconcile" \| "full_sync", "publication": ...}`; returns when done |
+| POST | `/api/v1/engines/{id}/runs` | operator | `runs:run` | `{"kind": "reconcile" \| "full_sync", "publication": ...}`; returns when done. From 0.9.2 also `"kind": "push"`, with `create_containers` (create the missing parents of the entries, whatever the publication says): the publication (or every one) is reconciled, then every entry it exported is written to its target again in full (`syncd push`; see [User guide](user-guide.md#run-operators)). Audited as `engine.run` with the kind |
 | POST | `/api/v1/engines/{id}/approvals` | operator | `runs:run` | `{"scope": ...}`, as the status lists it. Lets deletes over a deletion threshold through once; with `publication <name>`, also the changes its change window (overdue), its modification or add threshold, or a failed canary holds |
 | POST | `/api/v1/engines/{id}/groups/review` | operator | `runs:run` | `{"publication", "group"}`: a computed group's expiry and review clocks start again, and an expired group comes back |
 | POST | `/api/v1/engines/{id}/drift-check` | operator | `runs:run` | Read a publication's entries (or every checking publication's) back from the target now |
 | POST | `/api/v1/engines/{id}/unmanaged/check` | operator | `runs:run` | From 0.5.0: look in a publication's target (`{"publication"}`, or every one's) for entries the engine does not manage and members of privileged groups no rule accounts for. Reads the target and writes nothing there; the result is in the status |
 | POST | `/api/v1/engines/{id}/unmanaged/adopt` | operator | `runs:run` | From 0.5.0: `{"publication", "dn", "entity_id"}`: make an entry already in the target the entry of an entity that has none in the publication yet (moved to the entity's DN when it is elsewhere, given the exported attributes, managed from then on) |
 | POST | `/api/v1/engines/{id}/dead-letters/retry` | operator | `runs:run` | Export dead letters again now (all, a publication's, or one entity's) |
-| POST | `/api/v1/engines/{id}/dead-letters/discard` | operator | `runs:run` | Remove one dead letter without retrying it |
+| POST | `/api/v1/engines/{id}/dead-letters/discard` | operator | `runs:run` | Remove one dead letter without retrying it (`publication`, `entity_id`). From 0.9.3 `"all": true` removes every dead letter of `publication` (of every publication when it is left out), or with `error_contains` those whose last error contains that text; nothing is written to the target, and those a failed push still owes in full and those waiting for their initial password are kept and counted |
 | GET | `/api/v1/engines/{id}/password-agents` | admin (`manage_passwords`) | — | From 0.7.0: the engine's capture agents, with their sources, enrollment, certificate expiry, last seen and counts |
 | POST | `/api/v1/engines/{id}/password-agents` | admin (`manage_passwords`) | — | From 0.7.0: add a capture agent, or a new enrollment token for one: the token is in the answer, once, with the agent CA's certificate. Audited as `password.agent.added` |
 | POST | `/api/v1/engines/{id}/password-agents/{name}/bind` | admin (`manage_passwords`) | — | From 0.7.0: the sources the agent may submit changes for (`password.agent.bound`) |
@@ -399,8 +416,12 @@ allowed under (`details.assignment`).
 | POST | `/api/v1/engines/{id}/correlation/csv/{upload}/apply` | operator | `runs:run` | From 0.9.0. Apply a checked CSV with no errors (`reason`), checked again first; under four-eyes it becomes one batch proposal. Refused for an upload applied or proposed already, and after a day. Audited as `correlation.csv.applied` |
 | GET | `/api/v1/engines/{id}/correlation/csv/{upload}/report` | any | `engines:read` | From 0.9.0. The checked rows and their outcome, as CSV, with the formula guard |
 | GET | `/api/v1/engines/{id}/correlation/escalations` | any | `engines:read` | From 0.9.0. The tickets of the engine's waiting records, newest first (at most 500): state, attempts, last error |
+| POST | `/api/v1/engines/{id}/views/{view}/rebuild` | designer | — | From 0.9.3. Rebuild the view's correlation from scratch: the engine forgets the view's entities, joins and unjoins made by hand, waiting records, identity ledger and the registry's answers for its sources, restarts, and correlates every record again under the rules as they are. An entity keeps its id when the record that projected it projects again; the view's publications hold their deletes until approved. Answers with the engine's `RunResult` once the rebuild is under way. Audited as `engine.view.rebuild` |
 
-0.9.1 adds no route here. The engine's new commands for the registry and for one
+0.9.3 adds the rebuild, for configuration editors with a session (as publishing is), not
+an API token: it is the console's form of `syncd correlation rebuild --view <view>`; see
+[User guide](user-guide.md#correlation-review-enginesidcorrelation). 0.9.2 and 0.9.4 add no route
+here. 0.9.1 adds no route here. The engine's new commands for the registry and for one
 record (`syncd resolver ask`, `syncd correlation explain`, the rehearsal `syncd dry-run
 existing`) are **not exposed by the console**: they are the command line's (the control API's
 `ResolverAsk`, `ExplainRecord` and `ExistingDryRun`), and the engine page's Resolvers card
@@ -513,7 +534,7 @@ identity key.
 | Method | Path | Role | Token | Purpose |
 |---|---|---|---|---|
 | GET | `/api/v1/engines/{id}/quality` | any | `engines:read` | Per view, each check's failing entities now and its trend over the last seven days |
-| GET | `/api/v1/engines/{id}/quality/entities` | any | `engines:read` | The entities failing a view's checks, or one check (`view`, `check`, `limit`): ids, check, severity and message, never values |
+| GET | `/api/v1/engines/{id}/quality/entities` | any | `engines:read` | The entities failing a view's checks, or one check (`view`, `check`, `limit`): ids, check, severity and message, never values. From 0.9.4 a page cut short (`truncated`) gives `next`, which `after` takes to list the next page |
 | POST | `/api/v1/engines/{id}/quality/try` | any | — | Try a check (`view`, `expr` or `unique`, `sample`) on a random sample of entities. Sensitive attributes are not read |
 
 ### Reports and exports
@@ -779,7 +800,7 @@ compatible mode; see [Security](security.md#access-tiers).
 | `read` | `GetStatus`, `WatchStatus`, `ListDeadLetters`, `ListQuarantined`, `ListQuality`, `ListHeld`, `GetConfig`, `SimulateConfig`, `SearchEntities`, `GetEntity`, `GetEntityHistory`, `GetLineage`, `ListUnjoined`, `SuggestJoins`, `ReconciliationReport`, `GetPasswordKey`, `ListPasswordAgents`, `ListQueuedPasswords`; from 0.7.0 `ListGrantStates`, `GetPasswordPolicy`; from 0.9.0 `ListDuplicates`, `GetIdentity`, `GetIdentityHistory`, `GetIdentityAt`, `ListIdentityEvents`, `ListMismatches`; from 0.9.1 `ExplainRecord` (`operate` to reveal values) |
 | `operate` | `StartRun`, `ApproveDeletions`, `CheckDrift`, `CheckUnmanaged`, `AdoptEntry`, `RetryDeadLetters`, `DiscardDeadLetter`, `JoinRecord`, `UnjoinRecord`, `AcceptJoins`, `ReviewGroup`, `PruneHistory`, `ChangeOwnPassword`, `RevokePasswordAgent`, `Backup`, `PullSnapshot`, `SnapshotManifest`, `PullSnapshotFiles`, `FollowPasswordQueue`, `TestConnector`, `DiscoverSchema`, `PreviewConfig`; from 0.7.0 `ListInventory`; from 0.9.0 `ProjectRecord`, `ConfirmIdentityKey`, `EraseIdentity`, `ResolverDrift` (it calls the registry) and `FirstLoadDryRun` (`configure` too for a candidate configuration); from 0.9.1 `ResolverAsk` and `ExistingDryRun` (`configure` too for a candidate configuration: `PERMISSION_DENIED`, "a rehearsal of another configuration than the running one needs the configure tier", below it); and `reveal` on any call that takes it |
 | `operate`, and in strict mode `api.access.passwords` (or the control socket) | `SubmitPasswords`, `AddPasswordAgent`, `BindPasswordAgent`, `RotatePasswordKey`, `RotatePasswordAgentCa`, `ForwardPasswordIngest`; from 0.5.1, on an engine that holds password key material, also `Backup`, `PullSnapshot`, `PullSnapshotFiles` and `FollowPasswordQueue` (`KEY_RPCS`), which hand the keys out; from 0.7.0 `ResetPassword` and `UnlockAccount` |
-| `configure` | `ApplyConfig`, `SetLicense`; from 0.7.0 `ApplyGrants` (only the console grants access) |
+| `configure` | `ApplyConfig`, `SetLicense`; from 0.7.0 `ApplyGrants` (only the console grants access); from 0.9.3 `RebuildView` |
 
 On top of the tier, each listener keeps its own limits:
 
@@ -802,12 +823,12 @@ On top of the tier, each listener keeps its own limits:
 | `WatchStatus` | Snapshots every `interval_ms` (at least 100 ms; 0 means one second) until the client disconnects. From 0.5.5 the engine updates its status at most every 250 ms while source events keep coming, and at once when they stop; from 0.8.1 it publishes it once a second at most, and every 15 s when idle, so a change can show up to a second late |
 | `ListDeadLetters` | Failed exports waiting to be retried. From 0.5.5 at most 10,000 in one answer, whatever `limit` asks for (1,000 without one) |
 | `ListQuarantined` | Entities whose exports a failing rule (`on_error: quarantine`) holds back. From 0.5.5 at most 10,000 |
-| `ListQuality` | Entities failing a view's data-quality checks (`quality`), with the check's message. From 0.5.5 at most 10,000 |
+| `ListQuality` | Entities failing a view's data-quality checks (`quality`), with the check's message. From 0.5.5 at most 10,000. From 0.9.4 a call reads at most 20,000 entities, so a check few entities fail no longer has the whole view scanned in one call: a page cut short ends with `next`, which `after` takes to go on from there |
 | `ListHeld` | Changes planned but not applied: held by a change window, a threshold or a canary, or what a report-mode publication would write (filters: kind, reason; cursor: the last entity id) |
-| `StartRun` | Run a reconciliation (`RUN_KIND_RECONCILE`, optionally one publication) or a full sync (`RUN_KIND_FULL_SYNC`) now; returns when done |
+| `StartRun` | Run a reconciliation (`RUN_KIND_RECONCILE`, optionally one publication) or a full sync (`RUN_KIND_FULL_SYNC`) now; returns when done. From 0.9.2 also a push (`RUN_KIND_PUSH`, one publication or every one, with `create_containers`): a reconciliation, then every entry the publication exported, and its computed groups, written to the target again in full, not counted by the modification and addition thresholds or a canary |
 | `ApproveDeletions` | For a scope as the status lists it: let deletes held by a deletion threshold through once, and for `publication <name>` release its held changes that need approval |
 | `CheckDrift` | Read a publication's entries (or every checked publication's) back from the target and act by policy |
-| `RetryDeadLetters`, `DiscardDeadLetter` | Export dead letters again now; remove one without retrying |
+| `RetryDeadLetters`, `DiscardDeadLetter` | Export dead letters again now; remove one without retrying. From 0.9.3 `DiscardDeadLetter` takes `all` (every dead letter of `publication`, or of every publication when it is empty) and `error_contains` (only those whose last error contains the text); nothing is written to the targets, and the next reconciliation or push plans each entity again |
 | `GetConfig` | The running configuration (YAML) and its version label. Secrets the configuration reads from the host appear only as references. Values the console rendered into it from its environments (`{{ env.* }}`) are there as sent to a caller with the `configure` tier; from 0.5.5 a caller below it gets the configuration without the values its environment marks secret (before, every caller got them: give `read` only to whom may see them). The console masks them too (from 0.5.1) |
 | `ApplyConfig` | Validate, save and reload with a new configuration, then run a full sync. The answer comes before the reload. From 0.5.0 it carries the console's `signature`, which an engine with `engine.require_signed_config` requires (see [Security](security.md#signed-configurations)), and the engine records who applied it. From 0.5.1 a configuration that changes `passwords.key_file` is refused ("can only be changed on the engine host") |
 | `SetLicense` | From 0.5.0: the console gives the engine its license; the engine verifies and keeps it, and leaves enforcement to the console from then on. From 0.5.1 only while the console gave a usable license: told there is none, the engine judges a publish by its own evaluation period (see [Licensing](licensing.md#with-a-console-the-usual-case)) |
@@ -851,7 +872,14 @@ On top of the tier, each listener keeps its own limits:
 | `ListMismatches` | From 0.9.0: a page of a view's source mismatch report, off the run loop, at most two pages at once and 5,000 entities a page |
 | `ListDuplicates` | From 0.9.0: records of one source sharing a join key, by group (`after`; `next` and each group's `total`) |
 | `FirstLoadDryRun` | From 0.9.0: the first-load dry run of the running or a candidate configuration, read-only, one at a time with the simulations |
+| `RebuildView` | From 0.9.3: rebuild a view's correlation from scratch (`view`). The engine restarts and, before its views load, forgets the view's entities, links, joins and unjoins made by hand, waiting records, identity ledger, and the registry's answers for its sources; a full sync with the sources stopped then correlates every staged record again under the rules as they are. An entity keeps its id when the record that projected it projects again; each publication of the view holds its deletes until approved, or until a reconciliation after the rebuild finds none. Refused for a view whose source with `resolve` another view reads too |
 | `ExistingDryRun` | From 0.9.1: the [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) of the running or a candidate configuration (`yaml`) against the records already loaded, on a checkpoint of the engine's store, off its run loop (`sample_limit`, `no_registry`, `max_seconds`). The report gives, per source, the records staged, to ask about, known, unknown, in error, with nothing to ask with and not asked; per resolver the calls and their times; per view the entities before and after, merged, and what newly waits; per publication the adds, modifications, renames, removals, removals held back and each threshold; and `complete` with why not. Nothing is written to the store, a source, the registry or a target. One at a time with the first-load dry runs and the simulations |
+
+From 0.9.2 the status gains `PublicationStatus.exported`: the entries the publication has
+exported to its target, as recorded. From 0.9.4 the gRPC servers send HTTP/2 keepalives (every
+30 seconds, dropping a connection that does not answer within 10, such as a `WatchStatus` client
+gone half-open) and let at most 256 TLS handshakes be under way at once on a listener; the
+connections past that wait their turn.
 
 From 0.9.1 the status gains, by additions only: `ResolversStatus.sources`, one
 `ResolverSourceStatus` per source object with a `resolve` (`source`, `staged`, `known` with
@@ -893,7 +921,8 @@ from 0.7.0 `grants` (and `grants --apply FILE`, which needs the configure tier),
 and `password reset`, `unlock` and `policy`; from 0.9.0 `correlation waiting`, `new-identity`,
 `unjoin` and `duplicates`, `identity show|history|at|confirm|erase`, `resolver drift`,
 `mismatches` and `dry-run first-load --engine`; from 0.9.1, `resolver ask`,
-`correlation explain` and `dry-run existing --engine`).
+`correlation explain` and `dry-run existing --engine`; from 0.9.2 `push`; from 0.9.3
+`correlation rebuild` and `discard --all`; from 0.9.4 `quality --list --after`).
 From 0.5.0 `syncd apply-config` is refused on an engine in strict mode (`ApplyConfig needs the
 configure tier`), and on one that requires signed configurations. `syncd quarantine`
 reads the store directly (read-only), not through the API. On the engine's host the command line
@@ -1069,6 +1098,8 @@ Added in 0.9.1:
 | `syncd_resolver_source_looking{source}` | gauge | 1 while the source's staged records are looked through for ones to ask about, or a look is due |
 | `syncd_resolver_slow_calls_total{resolver}` | counter | Single calls that timed out while other calls of the resolver were answered (0.9.0 counts them in `syncd_resolver_request_errors_total`) |
 
+0.9.2, 0.9.3 and 0.9.4 add no metric and no alert rule. From 0.9.4 the endpoint gives up
+on a client that does not take its answer within 10 seconds.
 0.9.1 adds one alert rule, `SyncdRegistryHeldNotAsked`.
 0.9.0 adds eight alert rules: `SyncdResolverFailing`, `SyncdResolverNoRecentSuccess`,
 `SyncdResolverWaitingAgeing`, `SyncdResolverUnknownAgeing`, `SyncdUnmatchedConflict`,

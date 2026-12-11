@@ -344,7 +344,10 @@ directory is fixed whatever a configuration says.
 - **Host-only settings.** `engine.data_dir`, `engine.ha`, the whole `api` section,
   since 0.5.0 `engine.require_signed_config`, `engine.config_signing_keys` and
   `engine.license_file`, and since 0.5.1 `passwords.key_file` can only be changed in the
-  file on the engine host. The engine
+  file on the engine host, and from 0.9.4 so can the keytab of the SQL Server connections with
+  `auth: kerberos` (a configuration that changes it is refused with `the Kerberos keytab can
+  only be changed with a restart`; a configuration without such connections is not held to it).
+  The engine
   refuses a configuration sent through the control API that changes them, so a mistake
   there cannot leave the engine unreachable, and an applied configuration cannot say who
   may apply the next one. Start a configuration in the console by importing the running
@@ -386,11 +389,20 @@ directory is fixed whatever a configuration says.
   reads an attribute an LDAP object does not list, a `refresh_after` shorter than `1h`, an
   `unknown_alert_after` shorter than `retry_unknown_after`, a `bulk.batch_size` above 2,000, a
   projecting source that joins on an attribute it has no flow for, and projecting sources that
-  join only on the registry's identifier (see [Validation rules](#validation-rules)). At start, a PostgreSQL stream whose
+  join only on the registry's identifier (see [Validation rules](#validation-rules)). From
+  0.9.3 two more, for a SQL Server connection with `auth: kerberos`: a `host` given as an IP
+  address, and `tls: disable` (the default). At start, a PostgreSQL stream whose
   publication does not publish `TRUNCATE`, and since 0.5.1 a streamed query whose watched
   table's replica identity leaves out the watched column, are warned about in the log; see
   [Connectors](connectors.md#postgresql).
-- **Rolling back.** 0.7.0 adds settings and renames or removes nothing: `grants` on a
+- **Rolling back.** 0.9.3 adds two settings, `auth` and `keytab` on a
+  [database connection](#database-connections-postgres-mysql-sql_server), and renames or
+  removes nothing; 0.9.2 refuses a configuration that uses them, so before rolling back to
+  0.9.2 with the store kept, publish a configuration without them (SQL Server connections
+  signing in with a SQL Server login). 0.9.4 adds no settings: a configuration 0.9.4 accepts
+  works on 0.9.3. 0.9.2 adds none either, and only refuses more (marked "from 0.9.2" in
+  [Validation rules](#validation-rules)): a configuration 0.9.2 accepts works on 0.9.1.
+  0.7.0 adds settings and renames or removes nothing: `grants` on a
   publication (see [Grants](#grants-grants)) and the `grants()` and `granted()` rule
   functions; `passwords.self_service.policy_dn`, and `self_service` serving resets and unlocks;
   publications to `postgres`, `mysql` and `sql_server` connectors (`table`, `key`,
@@ -720,13 +732,62 @@ pack](licensing.md#packs) each type belongs to.
 
 | Key | Type | Default | What |
 |---|---|---|---|
-| `host` | text | required | Server host name or address. |
+| `host` | text | required | Server host name or address. With `auth: kerberos`, the name the server's SPN is registered with (below). |
 | `port` | integer | `5432` PostgreSQL, `3306` MySQL, `1433` SQL Server | |
-| `user` | text | required | |
-| `password` | secret | unset | |
+| `user` | text | required | The database login. Not required, and refused, with `auth: kerberos`. |
+| `password` | secret | unset | Refused with `auth: kerberos`. |
 | `dbname` | text | required | The database. |
 | `tls` | `disable`, `require`, `verify_full` | `disable` | `require` encrypts without verifying the server (as in libpq). `verify_full` checks the certificate chain and host name. |
 | `ca_file` | path | Mozilla root set | PEM CA certificates trusted for `verify_full`. Refused with any other `tls` mode. |
+| `auth` | `password`, `kerberos` | `password` | From 0.9.3. How syncd signs in: `password`, the database's own login with `user` and `password`; or `kerberos`, `sql_server` only: Windows authentication, as the Kerberos principal whose ticket syncd holds. |
+| `keytab` | path | unset | From 0.9.3, with `auth: kerberos` only. The keytab syncd gets its tickets with (`/path` or `FILE:/path`), holding the service account's key. Without it, the system's default credentials. |
+
+**Windows authentication for SQL Server** (from 0.9.3). A `sql_server` connector (a
+source, a SQL target or a registry with [resolvers](#resolvers-resolvers-and-resolve)) with
+`auth: kerberos` signs in with a Kerberos ticket, through GSSAPI and the system's Kerberos
+library (MIT krb5's `libgssapi_krb5`), and holds no password:
+
+```yaml
+connectors:
+  - name: hr
+    type: sql_server
+    connection:
+      host: sql01.corp.example.com          # the name the server's SPN is registered with
+      dbname: hr
+      auth: kerberos
+      keytab: /etc/syncd/syncd.keytab
+      tls: verify_full
+```
+
+- **The ticket** is asked for the service principal `MSSQLSvc/<host>:<port>`, so `host` must be
+  the name that SPN is registered with, usually the server's fully qualified name; an IP
+  address does not work. NTLM is not offered.
+- **Credentials belong to the process**, not to a connection: every connection that names a
+  keytab names the same one, and the engine takes it when it starts. It sets
+  `KRB5_CLIENT_KTNAME` to the keytab and keeps its tickets in memory
+  (`KRB5CCNAME=MEMORY:syncd`), unless its environment (`/etc/syncd/engine.env`) sets those
+  itself; the library renews the tickets from the keytab as they expire. A
+  `KRB5_CLIENT_KTNAME` set outside syncd wins over `keytab`. A connection without `keytab`
+  uses the system's default credentials: a ticket cache `KRB5CCNAME` names (kept by `kinit` or
+  `k5start`), or the keytab `KRB5_CLIENT_KTNAME` names.
+- **A changed keytab needs a restart.** In 0.9.3 a keytab named in a configuration published
+  later takes effect at the next restart, and the connector says so until then. From 0.9.4 a
+  configuration that changes the keytab the connections sign in with (another keytab, the
+  first one, or going back to the system's credentials) is refused when it is applied (`the
+  Kerberos keytab can only be changed with a restart`): change it in the file on the host and
+  restart the engine (see **Host-only settings** in
+  [Changing the configuration](#changing-the-configuration)).
+- **Keep TLS.** The Kerberos login is mutually authenticated, but SQL Server neither encrypts nor
+  signs the session after it: keep `tls: verify_full` (or `require`).
+- **Not with FIPS.** An engine started with `--fips` refuses `auth: kerberos` (`auth: kerberos
+  is not available with --fips`): Kerberos encrypts in the system's Kerberos library, outside
+  the FIPS module. See [FIPS 140-3 and STIG](fips-and-stig.md).
+- **A failed sign-in** says why: no ticket (no keytab, or one the engine cannot read), a service
+  name the domain does not know, a domain controller that does not answer, clock skew, an old
+  key, or a login SQL Server does not have.
+
+The account, the keytab, `krb5.conf`, the SPN and the login are set up as in
+[Install](install.md#sql-server-with-windows-authentication-kerberos).
 
 ### Resolvers (`resolvers` and `resolve`)
 
@@ -2146,6 +2207,24 @@ DN. Beyond the per-key rules above, a configuration is refused when:
   only on a resolved attribute, in a view with no `identity` ledger and no `require` on it
   (for information). Each names the connector or the view and source, what follows and what to
   set; see [Master user record](master-user-record.md#the-registrys-resolver);
+- from 0.9.2, which 0.9.1 accepts: a connector, a view, a publication or a computed group has
+  an empty name (`a connector needs a name`), or one that holds `/` or a NUL character (`a name
+  may not contain '/' or a NUL character`): the store builds these names into its keys, with
+  `/` between the parts, so two names could share a key (publication `hr` with group
+  `x/admins`, and publication `hr/x` with group `admins`). Rename them before upgrading; to
+  the engine a renamed publication is a new one, with nothing exported yet, so adopt its
+  entries ([`adopt`](#adopting-existing-entries-adopt)) so that they are not added a second
+  time. Also from 0.9.2, a publication that sets passwords on Active Directory is refused
+  when its target's `url`, or any of its `failover_urls`, is not `ldaps://` and `starttls` is
+  off (`connects to <url> (a failover server) without starttls`); before, only the first URL
+  was checked, and after a failover to a plain-LDAP server the passwords were sent;
+- from 0.9.3, `auth: kerberos` on a `postgres` or `mysql` connection (`auth: kerberos is for
+  sql_server connections only`), or with a `user` or a `password`, an empty `keytab` or no
+  `host`; a `keytab` without `auth: kerberos`; two connections with `auth: kerberos` that name
+  different keytabs (`syncd signs in to every server with one Kerberos identity`). `syncd
+  validate` also warns about a Kerberos connection whose `host` is an IP address (the ticket
+  is for the server's DNS name) or that has `tls: disable`. An engine started with `--fips`
+  refuses `auth: kerberos` at start, and an applied configuration with it;
 - a quality check has both or neither of `check` and `unique`, a `unique` check does not
   only report, or `skip_publication` names a publication of another view; a correlation
   hint's weight or `accept_at` is out of range;
@@ -2170,7 +2249,8 @@ DN. Beyond the per-key rules above, a configuration is refused when:
   Entra target, or `bases` and `privileged_groups` that are not fixed DNs or are on a
   SCIM or Entra target;
 - a publication's `passwords` takes them from a connector that is not a source of its
-  view, or from its own target, or writes to Active Directory over plain `ldap://`, or
+  view, or from its own target, or writes to Active Directory over plain `ldap://` (from
+  0.9.2, through any of its `failover_urls` too), or
   (without `passwords.allow_cleartext`) to another directory over `ldap://` without
   `starttls` beyond this host; the self-service source is such a directory;
   `must_change` is set for a target that is not Active Directory;
@@ -2296,6 +2376,7 @@ The `syncd` command reads these; a flag wins over its variable.
 | `SYNCD_DRY_RUN_MIN_FREE_MB` | `--min-free-mb` | `1024` | From 0.9.0. MiB the scratch store's disk must keep free, checked before the run and every 50,000 records. From 0.9.1 also what a rehearsal leaves free beside the store's size, checked before and while it runs. |
 | `SYNCD_DRY_RUN_REGISTRY_CONNECTIONS` | `--registry-connections` | `0` (half the resolver's `concurrency`, at least one) | From 0.9.0. Registry connections per resolver a first-load dry run opens, beside the engine's own; from 0.9.1 a rehearsal too. |
 | `RUST_LOG` | | `info` | Log level filter (`debug`, `syncd=debug`). From 0.9.0 the SQL Server driver's own log, which can quote the values a resolver asks about, is off unless `RUST_LOG` names `tiberius`. |
+| `KRB5_CLIENT_KTNAME`, `KRB5CCNAME`, `KRB5_CONFIG` | | `keytab`; `MEMORY:syncd`; `/etc/krb5.conf` | From 0.9.3, for SQL Server connections with `auth: kerberos`: the Kerberos library's own variables. With a `keytab`, the engine sets the first two at start unless they are already set (one set outside syncd wins over `keytab`); `KRB5_CONFIG` names another `krb5.conf`. Set them in `/etc/syncd/engine.env`. See [Database connections](#database-connections-postgres-mysql-sql_server). |
 
 Any other variable in `engine.env` is there for `{ env: NAME }` references.
 
@@ -2864,9 +2945,9 @@ The images (`ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console`) and the H
 (`oci://ghcr.io/winllc/charts/syncd`) run the same two programs with the settings on this
 page. This section is a reference for what differs; [Install](install.md) has the
 procedure. They are pushed to GHCR, signed, when a `v*` tag is built in the repository's
-`release` environment. The latest published images and chart are 0.9.1's
-(`ghcr.io/winllc/syncd:0.9.1`, `ghcr.io/winllc/syncd-console:0.9.1` and their `-fips`
-variants, for amd64 and arm64, and chart 0.9.1), signed with cosign, the images with SBOM
+`release` environment. The latest published images and chart are 0.9.4's
+(`ghcr.io/winllc/syncd:0.9.4`, `ghcr.io/winllc/syncd-console:0.9.4` and their `-fips`
+variants, for amd64 and arm64, and chart 0.9.4), signed with cosign, the images with SBOM
 attestations. Not every release published both: the 0.7.0 chart was not published (an
 artifact upload in the push-and-sign job failed on GitHub Actions' storage quota, just before
 the chart step), and neither were the 0.6.1 images and chart (that tag's `Container` run
@@ -2877,6 +2958,12 @@ The images are built for `linux/amd64` and `linux/arm64` (unless a release was b
 the arm64 jobs switched off). The `<version>-fips` images, for the same platforms since
 0.5.0, are the FIPS build, which takes `SYNCD_FIPS_MODE=true`; the standard images refuse
 it.
+
+From 0.9.3 the engine image carries the system's Kerberos library (`libgssapi_krb5` and the
+libraries it needs), for SQL Server's Windows authentication, but no `krb5.conf`: mount the
+keytab and a `krb5.conf` from a Secret and set `KRB5_CONFIG` (see
+[Install](install.md#sql-server-with-windows-authentication-kerberos)). In FIPS mode the
+engine refuses `auth: kerberos`.
 
 ### The engine image
 
@@ -2964,9 +3051,9 @@ system. Their base images are pinned by digest.
 
 ### Helm chart values
 
-The chart's `values.yaml`, by key. The chart's version is the release's; `0.9.1` is the latest
+The chart's `values.yaml`, by key. The chart's version is the release's; `0.9.4` is the latest
 published. 0.5.5 adds `engine.startupProbe` and `engine.minReadySeconds`, and points the
-console's probes at `/livez`; 0.6.0 to 0.9.1 add no values and change no templates, and
+console's probes at `/livez`; 0.6.0 to 0.9.4 add no values and change no templates, and
 neither did 0.5.2 or 0.5.4.
 
 | Key | Default | What |

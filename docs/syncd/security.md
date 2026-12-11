@@ -46,9 +46,29 @@ by a second operator and **signed by the console**, which the engine checks
 ([Hash keys](#hash-keys-and-the-ledgers-fingerprint-key)); **anchors masked** when they are
 sensitive themselves ([Sensitive attributes and reveal](#sensitive-attributes-and-reveal));
 escalation tickets that carry no attribute value; and errors of the registry's SQL Server that
-never quote the values asked about. 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release)
+never quote the values asked about. 0.9.1 (tag `v0.9.1`, commit `7919791`)
 changes no security control; it accepts a second finding of the images' scan (see
 [Supply chain](#supply-chain)).
+
+0.9.2 (tag `v0.9.2`, commit `fb61cab`) brings the fixes of a review of the whole engine, three
+of them to controls: **Active Directory passwords were sent in clear after a failover** to a
+plain-LDAP server, because the writer judged by the first URL (see
+[Cryptography](#cryptography), "Writing to targets"); **entity history** showed every view's
+entries for an entity id, masked as the view the caller named, so a read-tier caller naming a
+view without sensitive attributes saw another view's sensitive values (see
+[Sensitive attributes and reveal](#sensitive-attributes-and-reveal)); and **SCIM and Entra ID
+creates took over an account** whose user name or UPN collided with a new one, whatever
+identity it belonged to: they now take over only an account whose key is empty or syncd's, and
+fail the others as a naming collision. 0.9.3 (tag `v0.9.3`, commit `5379f8b`) is a security
+update: `p521` 0.14.1 for RUSTSEC-2026-0662 ([Supply chain](#supply-chain)). It also adds
+Windows authentication (Kerberos) for SQL Server connections, which links the system's Kerberos
+library and is refused in FIPS mode (see [Connections](#connections)). 0.9.4 (tag `v0.9.4`,
+commit `d124a62`, the latest release) changes no security control. Among its fixes from a
+production-readiness review: the control API's gRPC servers send HTTP/2 keepalives and limit TLS
+handshakes in progress to 256 ([The engine control API](#the-engine-control-api)), REST and
+Entra ID response bodies are capped at 64 MiB, a secret store that cannot be read no longer
+holds up every read ([Engine secrets](#engine-secrets)), a reload refuses a changed Kerberos
+keytab, and rotating the agent CA no longer stalls agents' handshakes.
 
 The source repository's `SECURITY.md` says how to report a vulnerability (GitHub's private
 vulnerability reporting) and that fixes go to the latest minor version only; its
@@ -463,6 +483,9 @@ on the process's TLS provider (the FIPS module in a FIPS build) and without a ve
 - From 0.5.5 a store that cannot be read once a value's `cache_secs` have passed leaves the last
   value read in use, with a warning, rather than failing a reload or a reconnect. A value dropped
   because a connection made with it failed is read for real, and the store's error shows.
+- From 0.9.4 a read that fails while a store is out is not tried again for 30 seconds, and
+  concurrent reads of one key share one request; before, every read waited out the network
+  timeout.
 - An engine that cannot read a reference at start does not start. Values are never logged.
 - **Tested against doubles of Vault, AWS and Azure only**, never against the services
   themselves. Google Secret Manager is not built; Vault's dynamic secrets and certificate auth
@@ -590,6 +613,10 @@ The engine serves its gRPC control API on `api.listen` (default `127.0.0.1:7443`
 | Plain text on a loopback address (no `api.tls`) | Read-only by default: status, the status stream, dead letters, held changes, quality failures, the running configuration, the object explorer and lineage without sensitive values, the reconciliation report, the password public key. `api.local_control: true` also allows commands; `api.local_reveal: true` also allows sensitive values. Any local account on the host can connect. In strict mode it stops at `operate` and may not set passwords |
 | mTLS (`api.tls`: `cert_file`, `key_file`, `client_ca_file`) | Clients whose certificate chains to `client_ca_file`, each with the tier `api.access` gives it (below). Required for any address that is not loopback; the engine refuses to start otherwise |
 | `api.control_socket` (a Unix socket path) | The engine's own user and root only: the socket is created under a temporary name, set to mode 0600, then moved into place. The packaged unit creates `/run/syncd` for it (`RuntimeDirectory`, mode 0750). In compatible mode it may do everything; in strict mode it reads, operates and sets passwords, and applies no configuration. The console can be registered at it (`unix:/run/syncd/control.sock`, without mTLS) only when it runs as a user that may open it; the packaged console runs as `syncd-console`, so it keeps mTLS |
+
+From 0.9.4 the control API's gRPC servers send HTTP/2 keepalives, so a client gone half-open
+(a `WatchStatus` stream whose peer vanished) is dropped, and they limit the TLS handshakes in
+progress to 256.
 
 ### Access tiers
 
@@ -847,7 +874,7 @@ synchronisation has been done; the plan makes both release gates for it.
 | Setting passwords through the control API | `SubmitPasswords` (`syncd password set`), adding and binding agents and the rotations, and from 0.7.0 `ResetPassword` and `UnlockAccount` (`syncd password reset`, `syncd password unlock`): in strict mode a certificate must be listed under `api.access.passwords`, or the caller be on the control socket. In compatible mode, any control certificate can (see [The engine control API](#the-engine-control-api)) |
 | Passwords in memory | Opened in memory only, just before delivery, and zeroized when dropped. Never logged, never in `Debug` output, status, metrics, lineage or history. The LDAP library's encoding buffers are not zeroized, and there is no locked memory or core-dump suppression in the engine (the agent's sample unit sets `LimitCORE=0`) |
 | Echo suppression | A change captured right after syncd wrote the same password is dropped, recognised by a keyed hash kept for 10 minutes, with a random key per process; from 0.5.5 up to eight per account, kept across a configuration reload. The agent also drops what the account named in its `ignore_actor` set |
-| Writing to targets | Password Modify (RFC 3062), `userPassword` replace, or Active Directory's `unicodePwd`, which is refused unless the connection is LDAPS or StartTLS. From 0.5.0 **clear text to any LDAP directory is refused**: a configuration that delivers passwords, initial passwords or self-service changes to an LDAP directory on another host over `ldap://` without `starttls` no longer validates, unless `passwords: { allow_cleartext: true }` (with a warning at every start and in `syncd status`); loopback and `ldapi://` are exempt, and Active Directory never takes passwords without TLS. SCIM targets get `password` over HTTPS |
+| Writing to targets | Password Modify (RFC 3062), `userPassword` replace, or Active Directory's `unicodePwd`, which is refused unless the connection is LDAPS or StartTLS. From 0.5.0 **clear text to any LDAP directory is refused**: a configuration that delivers passwords, initial passwords or self-service changes to an LDAP directory on another host over `ldap://` without `starttls` no longer validates, unless `passwords: { allow_cleartext: true }` (with a warning at every start and in `syncd status`); loopback and `ldapi://` are exempt, and Active Directory never takes passwords without TLS. Up to 0.9.1 the writer judged Active Directory's connection by its first URL, so after a failover to a plain-LDAP server it sent passwords in clear; from 0.9.2 it judges by the URL actually connected, and a publication that sets passwords on Active Directory is refused when any of its target's URLs, failover URLs included, is plain LDAP without `starttls`. SCIM targets get `password` over HTTPS |
 
 - **Seal the keys, and keep the passphrase apart.** Whoever reads the key files and the queued
   changes in the store can open the changes; with the keys sealed, they also need the passphrase.
@@ -1001,7 +1028,7 @@ is `false`. The post goes to the address that was checked (no DNS rebinding), th
 
 | Connection | Protection |
 |---|---|
-| PostgreSQL, MySQL, SQL Server, MongoDB sources | `tls: disable` (the default), `require` (encrypted, server not verified), or `verify_full` (chain and host name checked, with `ca_file` or the Mozilla root set) |
+| PostgreSQL, MySQL, SQL Server, MongoDB sources | `tls: disable` (the default), `require` (encrypted, server not verified), or `verify_full` (chain and host name checked, with `ca_file` or the Mozilla root set). From 0.9.3 a SQL Server connection can sign in with Kerberos instead of a SQL Server login (`auth: kerberos`, a keytab readable by the engine only), through the system's Kerberos library (`libgssapi_krb5`), whose encryption is not syncd's crypto module: an engine in FIPS mode refuses it. The Kerberos login is mutually authenticated, but SQL Server neither encrypts nor signs the session after it, so keep `tls: verify_full`; `syncd validate` warns about `tls: disable`. NTLM is not offered |
 | LDAP and Active Directory | `ldaps://`, or `starttls: true`, checked against the host's trust store, or from 0.5.0 only against the CAs in the connector's `connection.ca_file` (read at each connection) |
 | SCIM 2.0 targets, Entra ID (Microsoft Graph) | HTTPS through rustls on the process provider. SCIM: a bearer token, basic credentials, or OAuth 2.0 client credentials, from 0.5.0 also with a signed assertion (`private_key_jwt`). Entra ID: a client secret, or from 0.5.0 a certificate (a client assertion, PS256 or RS256), a federated token (workload identity) or a managed identity. Only the client secret has run against a real tenant |
 | REST/OData sources, Workday, SuccessFactors, UKG Pro | From 0.5.0: HTTPS through rustls on the process provider, with a bearer token, basic credentials, an API key header, OAuth 2.0 (client credentials, `private_key_jwt`, refresh token, JWT and SAML bearer) or a client certificate. Tested against fakes only, never a real tenant |
@@ -1081,6 +1108,11 @@ never its values. Escalation tickets carry no attribute value, and name the reco
 reference (an HMAC under a key of the installation) and its anchor only when the route asks.
 Errors of a registry's procedures keep SQL Server's error number and line and drop any message
 that quotes the values asked about.
+
+**Entity history** (fixed in 0.9.2): up to 0.9.1 it showed every view's entries for an entity
+id, masked as the view the caller named, so a caller of the read tier who named a view without
+sensitive attributes saw the sensitive values of another view's entries with that id. From
+0.9.2 it shows the named view's entries only, masked as that view.
 
 ## Audit trail
 
@@ -1305,7 +1337,7 @@ The engine and console images (`deploy/container/Dockerfile`) and the Helm chart
 
 | Control | Implementation |
 |---|---|
-| Base | `gcr.io/distroless/cc-debian12:nonroot`, pinned by digest: glibc and the C++ runtime, no shell, no package manager. The console's image adds Debian's `git` and `ssh` for Git sync. The binaries are stripped |
+| Base | `gcr.io/distroless/cc-debian12:nonroot`, pinned by digest: glibc and the C++ runtime, no shell, no package manager. The console's image adds Debian's `git` and `ssh` for Git sync. From 0.9.3 the engine's image adds the system's Kerberos libraries (`libgssapi_krb5` and the five libraries it needs, taken from Debian 12, where the engine is built), for SQL Server's Windows authentication. The binaries are stripped |
 | User | uid and gid 65532, set in the images (`USER 65532:65532`); CI checks it. The chart also sets `runAsNonRoot`, `runAsUser`/`runAsGroup`/`fsGroup` 65532 |
 | File system | `readOnlyRootFilesystem: true` in the chart. Writes go only to volumes: the engine's store and configuration (`/var/lib/syncd`), its control socket (`/run/syncd`, in memory), and `/tmp`; the console's data directory and `/tmp` (`emptyDir`) |
 | Privileges | `allowPrivilegeEscalation: false`, all capabilities dropped, seccomp `RuntimeDefault`, no service account token mounted (`automountServiceAccountToken: false`), except the engine's when an HA pair's lease is a Kubernetes Lease (from chart 0.5.0; its Role reaches that one Lease). From chart 0.5.0 `engine.serviceAccount` and `console.serviceAccount` name accounts of the chart's own, for a vault role or a workload identity to be bound to |
@@ -1342,7 +1374,15 @@ the sign-in limit see client addresses.
       2.0.3: 2.0.2 was yanked upstream in turn. The example custom-functions module is byte for
       byte what it was (`66671f41…`);
     - `url` is 2.5.9 from 0.7.0 (0.6.1 had 2.5.8), for RUSTSEC-2026-0592, a stack overflow in
-      `Url::origin` on nested `blob:` URLs.
+      `Url::origin` on nested `blob:` URLs;
+    - `p521` is 0.14.1 from 0.9.3 (0.9.2 had 0.14.0), for RUSTSEC-2026-0662: 0.14.0 could leak
+      private keys through its digest and prehash signing APIs. syncd has it through `russh`,
+      the SSH library behind the `dsml` connector's SFTP. 0.9.3 changes no other dependency
+      for it; it adds `libgssapi` 0.11.0 and `libgssapi-sys` 0.3.4 (with `bindgen` to build
+      them), for SQL Server's Kerberos sign-in, which link the system's `libgssapi_krb5` (the
+      `.deb` depends on `libgssapi-krb5-2`, the `.rpm` on `krb5-libs`, and the engine image
+      carries it). 0.9.2 moved `ecdsa` from 0.17.0, which was yanked upstream, to 0.17.1, and 0.9.4 moves
+      no dependency.
 
   From 0.6.0 the SFTP client of the `dsml` connector (`russh`) is built without RSA, so the `rsa`
   crate, whose timing advisory (RUSTSEC-2023-0071) has no fixed release, stays out of the build;
@@ -1386,8 +1426,8 @@ the sign-in limit see client addresses.
     the pinned nfpm and check its SHA-256.
 - **Container images and chart.** A `v*` tag also pushes `ghcr.io/winllc/syncd:<version>`,
   `ghcr.io/winllc/syncd-console:<version>`, their `<version>-fips` variants and the chart
-  (`oci://ghcr.io/winllc/charts/syncd`). The newest published images and chart are **0.9.1's**
-  (the images also as `0.9.1-fips`), signed with cosign, the images with their SBOM
+  (`oci://ghcr.io/winllc/charts/syncd`). The newest published images and chart are **0.9.4's**
+  (the images also as `0.9.4-fips`), signed with cosign, the images with their SBOM
   attestations. 0.6.1's images and chart were not published: the tag's Container workflow failed
   building the amd64 binaries, so its push-and-sign job was skipped (0.6.1 changes only the host
   installer). 0.7.0's push-and-sign job pushed and signed the images, then failed uploading a
@@ -1411,7 +1451,8 @@ the sign-in limit see client addresses.
       2026-12-08; the fix is not in the distroless image yet. 0.9.1 adds a
       second: CVE-2026-136270 (glibc passes `OUTPUT_CHARSET` on to setuid programs, in the
       base's `libc6`; the images hold no setuid program, have no shell and run as uid 65532),
-      published on 2026-12-08 and accepted until 2027-01-08.
+      published on 2026-12-08 and accepted until 2027-01-08. 0.9.2, 0.9.3 and 0.9.4 change
+      neither entry.
     - **Pinned:** the base images are referenced by digest, and Dependabot proposes updates.
 
     CI also checks that the images run as uid 65532 and that only the FIPS images accept
@@ -1471,6 +1512,9 @@ is not validated, and the settings a STIG deployment needs.
       bucket policy; they hold entity data, the password keys, the engine's secrets and the
       console's master key
 - [ ] Source and target connections with `tls: verify_full`, `ldaps://` or `starttls: true`
+- [ ] With SQL Server's Windows authentication (`auth: kerberos`): the keytab readable by the
+      engine only (`root:syncd`, mode 0640), renewed when the service account's password
+      changes, and `tls: verify_full` on the connection
 - [ ] With DSML files across an air gap: SFTP host keys pinned, the outbox, the inbox and the
       transfer media protected (the files hold the exported attributes in clear text, with a
       checksum but no signature), `require_checksums: true` on the far side, and no secret

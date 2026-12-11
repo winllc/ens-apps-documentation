@@ -17,9 +17,11 @@ both themes; 0.8.0 reworks them, with labels, focus and status words in common (
 [What 0.8.0 changes](#what-080-changes)). **The screen-reader pass of the reviewer's and the
 requester's pages, which the plan asks for, has not been done**. 0.8.1 (tag `v0.8.1`, commit
 `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`) are in
-[What 0.8.1 and 0.9.0 change](#what-081-and-090-change). 0.9.1 (tag `v0.9.1`, commit `7919791`,
-the latest release) changes no console page: the console compiles against the new engine API
-and shows nothing new.
+[What 0.8.1 and 0.9.0 change](#what-081-and-090-change). 0.9.1 (tag `v0.9.1`, commit `7919791`)
+changes no console page: the console compiles against the new engine API and shows nothing new.
+0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag
+`v0.9.4`, commit `d124a62`, the latest release) add a few controls and dialogs; see
+[What 0.9.2 to 0.9.4 change](#what-092-to-094-change).
 
 ## How it is checked
 
@@ -227,6 +229,28 @@ pages":
   unjoin dialog's split and the **Resolvers** card. They use the same components, but no
   automated or manual check has confirmed them.
 - The self-audit's and the draft VPAT's reflow and resize-text rows now say twenty-one pages.
+
+### What 0.9.2 to 0.9.4 change
+
+None of the three adds a route, and the self-audit and the draft report in the source are
+unchanged. In the suite (`console/web/e2e/a11y.spec.ts`):
+
+- **Checked.** 0.9.2: **Push** on a publication's row of an engine's page, its dialog
+  (**Push &lt;publication&gt; to &lt;target&gt;?**, with its **Create missing parent containers** check
+  box) scanned in both themes and the push's result read from the row's status region, and
+  the **Push every publication?** dialog of **Push all**, scanned and cancelled. 0.9.3: the
+  **Discard dead letters?** dialog of **Discard all** on the Dead letters page and the
+  **Rebuild view &lt;view&gt;?** dialog on the Correlation page, each through the dialog checks
+  (its name, focus moved in and kept in, **Escape**, focus given back). The per-row discard
+  button is now found by its full name (**Discard uid=…**), since **Discard all** also begins
+  with "Discard". 0.9.2's reworked **Precedence** section is part of a view's form, which the
+  suite scans as before, in the state its test configuration gives it; its move and remove
+  buttons are named after the source and the order they act on (**Move hr up in the priority
+  of title**, for example).
+- **Not shown to the checks.** 0.9.3's **Sign-in** and **Keytab** fields (the test
+  configurations have no SQL Server connector), and 0.9.4's **More** under a check's failing
+  entities on the Data quality page (the check the suite opens has one failing entity). They use the same components, but no automated or manual
+  check has confirmed them.
 
 ## Known limits
 

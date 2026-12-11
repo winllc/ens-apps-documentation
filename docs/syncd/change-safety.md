@@ -5,14 +5,22 @@ go first**. It can also run in a mode that writes nothing. Changes that wait are
 engine can also act at a set time: an attribute that applies from a start date, a leaver who is
 disabled at once and deleted ninety days later, a group that expires. All of this is new in syncd
 0.4.0. This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`,
-commit `4a9a6ab`) and 0.9.1 (tag `v0.9.1`, commit `7919791`, the latest release); 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
+commit `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit
+`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`,
+the latest release); 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
 record](master-user-record.md) uses its thresholds: an `add_threshold` holds a first load's adds,
 and a `modification_threshold` the values a hash key's change rewrites). 0.9.1
 changes three things for a publication whose view asks a registry: the thresholds
 judge a load's answers together, an approval covers the answers still on their way
 ([Approving](#approving), [Modification and add thresholds](#modification-and-add-thresholds)),
 and the removal of an entry waits while the registry is asked about its entity
-([Staged leaver policy](#staged-leaver-policy)). 0.5.0 added group
+([Staged leaver policy](#staged-leaver-policy)). 0.9.2 adds `syncd push`, which writes a
+publication's entries to a target that lost its data and goes round some of the guards
+([How the guards combine](#how-the-guards-combine)). 0.9.3 keeps the thresholds' count across
+a restart, does not keep an approval across one, and has a rebuild of a view's correlation hold
+its publications' deletes ([Modification and add thresholds](#modification-and-add-thresholds),
+[Approving](#approving)). 0.9.4 changes nothing here (it writes the thresholds' count once per
+commit instead of once per exported change). 0.5.0 added group
 reviews that reach a person, `placeholder_member`, leavers stripped of groups syncd does not
 manage, unique `sAMAccountName`s, and held changes kept in the store; 0.5.1 checks deletion
 thresholds as strictly as the others, follows `effective()` dates in group filters and join
@@ -122,6 +130,20 @@ the sources quiescent, it releases what is held, as before. A load whose answers
 than ten minutes is judged in windows of ten minutes: an approval covers the rest of its
 window, and what arrives after is held again.
 
+**An approval is not kept across a restart** (from 0.9.3). The thresholds' count is
+([Modification and add thresholds](#modification-and-add-thresholds)), but an approval is not:
+what was approved went through, and what the same change still brings after a restart is held
+again and needs `syncd approve` again. The log line at the start says so
+(`thresholds: carrying on with the last run's window (an approval given in it is not kept)`).
+
+**After a rebuild** (from 0.9.3). [`syncd correlation rebuild`](master-user-record.md#rebuilding-a-views-correlation)
+makes every publication of the view hold its deletes, whatever its own `deletion_threshold`:
+`syncd status` lists `publication <name>` among the deletes held back. Once the registry has
+answered the rebuilt view's records, approve them (`syncd approve "publication <name>"`) if they
+are intended; later deletes are judged by the publication's own threshold again. A
+reconciliation after the rebuild that finds nothing to delete lets the hold go by itself (the
+log says `the rebuild's deletion hold is let go of`).
+
 In the console, an operator or administrator uses **Approve and apply** on the Held changes card.
 It is the same approval (`POST /api/v1/engines/{id}/approvals` with the scope
 `publication <name>`), and API tokens need `runs:run`. From 0.5.0 an operator's role may be
@@ -218,6 +240,16 @@ configuration with `syncd validate` and the new binary before the upgrade.
 - A **stream of changes** is judged batch by batch, counting what is held already and what went
   through since the sources were last quiet. So a mass change that arrives in small pieces is
   caught too.
+- **Across a restart** (from 0.9.3). That count used to start again at each start, so a mass
+  change streamed across a restart (an upgrade, a crash, a configuration reload) was judged in
+  two halves, each of which could stay under the threshold. Each commit that counts a delete, a
+  modification or an add into a publication's thresholds now stores the counts, and the next
+  start carries on with them if they changed less than an hour before, logging `thresholds:
+  carrying on with the last run's window` with each publication's counts. Not carried on: a
+  window older than an hour (what comes after a long stop is a new change), one after an HA
+  takeover (the other engine's counts, in the snapshot it shipped, are dropped), and an
+  approval ([Approving](#approving)). `syncd run --once` starts its own count: its run is its
+  own change. The first start of 0.9.3 finds no stored count and counts from zero.
 - **A registry's answers count with their load** (from 0.9.1). A registry's answers
   ([master user record](master-user-record.md)) arrive after the sources went quiet. In 0.9.0
   every commit of answers is a change of its own, judged alone. From 0.9.1 the count is kept
@@ -246,6 +278,11 @@ configuration with `syncd validate` and the new binary before the upgrade.
 - **A pass with no deletes clears the hold** (since 0.5.5). A reconciliation of a held publication
   that finds nothing to delete clears its deletion hold, and drops an approval given for it.
 - Writes to computed group entries are not counted and not held.
+- **A rebuild holds every delete** (from 0.9.3). After `syncd correlation rebuild`, each
+  publication of the view holds its deletes until they are approved or a reconciliation finds
+  none to make (see [Approving](#approving)): an entry is deleted only for an entity the old
+  join rules made and the new ones do not, or for a record still waiting for the registry,
+  and the second is not what the rebuild was for.
 
 **A mass delete put right at the source** (since 0.5.5). When a source came back empty and its
 deletes were held, fix the source: the next full read, or the next reconciliation of the held
@@ -347,6 +384,18 @@ or out of groups meanwhile.
 `syncd simulate`, the console's preview and golden-file tests ([Configuration as
 code](config-as-code.md)) leave change safety out: they show what a configuration would do, not
 when.
+
+**A push** (`syncd push`, from 0.9.2; see [Commands](operator-guide.md#commands)) writes a
+publication's exported entries to its target again, for a target that lost its data. It
+reconciles the publication first, so the changes it owes go through the thresholds, the
+canary, the change window and approvals as usual. What it then writes again
+does not count against the modification or add threshold or a canary, and does not wait for
+the change window: it re-asserts what syncd already recorded as exported and decides nothing
+new. It leaves out quarantined entities, entities with a change still held or pending, and
+leavers: a leaver's disabled or moved-aside entry is not added again. A publication in report
+mode is refused. An entry it adds again gets the publication's initial password
+(`passwords.initial`), as a new entry does; on Active Directory an account is added disabled
+and enabled once it has one.
 
 ## Persisted timers
 
@@ -474,6 +523,10 @@ publications:
   (a record re-keyed, or restored at the source after a held mass delete): the new entity's plan
   is made against the entry, and the gone entity's record goes without deleting it. A leaver
   moved aside (`move_to`) is not taken over.
+- **A leaver's entry missing from the target** (from 0.9.2): a write that meets an entry the
+  target lost adds it again, but not a leaver's, which someone may have deleted by hand (`a
+  leaver's entry is not in the target; it is not added again`); `syncd push` leaves leavers out
+  too.
 - **Groups syncd does not manage** keep the leaver unless `strip_unmanaged_groups` is set. A
   group that cannot lose its last member (a `groupOfNames` must have one) is left as it is, with a
   warning.
@@ -733,6 +786,11 @@ starts another ninety days.
   only; removals held back while the registry is asked are in the log, not in `syncd status`
   or `syncd held`; and only the removal waits, not a DN, an attribute or a computed group's
   filter that reads the identifier.
+- **Thresholds across a restart** (0.9.3): the count is carried on for an hour after its last
+  change, not after an HA takeover, and an approval is not carried on at all.
+- **A push** goes round the modification and add thresholds, canaries and the change window
+  for what it writes again, by design: it is an operator's command, taken when the target
+  needs it.
 - **Long operations:** source changes still wait during the end-of-pass checks of thresholds and
   canaries, the release of held changes, `syncd approve`'s reconciliation, a full read's deletes,
   the first export after an initial load, drift checks, dead-letter retries and write-back.

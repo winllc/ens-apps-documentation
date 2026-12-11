@@ -54,17 +54,19 @@ The requirements for the [Helm chart](#install-with-helm) are listed with it.
 | **`openssl`** | Issues the control API's certificates at install time. The packages depend on it. |
 | **PostgreSQL client tools** | `pg_dump`, `pg_restore` and `psql`, for backups. Upgrades refuse to run without them unless you pass `--skip-db-backup`; from 0.5.1 they check, before stopping anything, that `pg_dump` can dump the server (a `pg_dump` older than the server's major version cannot). The `.deb` recommends `postgresql-client`; the `.rpm` recommends `postgresql`. |
 | **`curl`** *(recommended)* | For the health checks. Without it, `syncdctl` falls back to a bash TCP check. |
+| **The Kerberos library** | From 0.9.3, `libgssapi_krb5.so.2` (`libgssapi-krb5-2` on Debian and Ubuntu, `krb5-libs` on RHEL), which the engine links for SQL Server's [Windows authentication](#sql-server-with-windows-authentication-kerberos), whether that is used or not. Most hosts have it. The packages depend on it; on a bundle install, `syncdctl install` and `syncdctl upgrade` refuse a host without it and name the package. |
 | **`git`** *(recommended)* | For the console's Git sync (see [Configuration as code](config-as-code.md)). From 0.4.0 the packages recommend it. Not needed otherwise |
 | **Disk** | Room for the engine store, its history, and backups: see [Sizing](availability-and-sizing.md#sizing). An upgrade checks that `/var/lib/syncd/backups` has room for a backup before it stops anything. |
 | **Java 17 or newer** *(only for the JDBC bridge)* | To read databases syncd has no driver of its own for (Db2, Informix, Oracle, ...). See [The JDBC bridge](#the-jdbc-bridge). |
 | **The source and target systems** | Network access from the engine's host to the databases and directories it reads and writes, and the accounts it uses. See [Connectors](connectors.md). |
 
 **Supported platforms.** The source repository's `docs/SUPPORT.md` ("Supported platforms at
-0.9.1", and "at 0.9.0" at the tag `v0.9.0`) gives, for each platform, the release file,
+0.9.4", and "at 0.9.0" at the tag `v0.9.0`) gives, for each platform, the release file,
 where it is built and what CI tests; 0.8.1 and 0.8.0 change none of it from 0.7.1, nor 0.7.1 from
 0.7.0, nor 0.7.0 from 0.6.1, 0.9.0 adds only that SQL Server 2019 and 2022 are tested as the
-registry of the [master user record](master-user-record.md) (stored procedures), and 0.9.1
-changes none of it from 0.9.0. Tested: the bundle and the `.deb` on Ubuntu 24.04 x86_64 (install,
+registry of the [master user record](master-user-record.md) (stored procedures), and 0.9.1, 0.9.2,
+0.9.3 and 0.9.4 change none of it from 0.9.0 (0.9.3 adds the Kerberos library to the
+prerequisites above). Tested: the bundle and the `.deb` on Ubuntu 24.04 x86_64 (install,
 and the upgrade from the previous release, under systemd), the `.rpm` on Rocky Linux 9 x86_64 and
 aarch64 and the `.el8.rpm` on Rocky Linux 8 (the package's install, upgrade and removal, in a
 container without systemd), and PostgreSQL 16 and 13 for the console. Ubuntu 22.04, Debian 12,
@@ -119,7 +121,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
     is not GPG-signed (see below); its images and chart are signed with cosign. The source
     repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.0.
 
-!!! note "0.9.1, the latest release"
+!!! note "0.9.1"
     **0.9.1** (tag `v0.9.1`, commit `7919791`) fixes faults of 0.9.0's
     [master user record](master-user-record.md), found in production and in a review, and adds
     the commands an operator lacked while they happened; the store's format (2), the console's
@@ -129,12 +131,49 @@ the `.rpm` files and publishes the apt and dnf repositories.
     pushed before `main`'s builds of the commit had finished, so its release runs built the
     binaries themselves, as 0.8.1's did. Like the releases before it, it is not GPG-signed (see
     below); its images and chart are signed with cosign. The source repository's
-    `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.1. The examples on this page name
-    0.9.1's files.
+    `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.1.
 
-!!! warning "0.5.0 to 0.9.1: unsigned, and no package repositories yet"
-    0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0 and 0.9.1 are
-    tagged (14, 15, 18, 19, 20, 20 and 26 November, and 1, 3, 6, 8 and 9 December 2026), and
+!!! note "0.9.2"
+    **0.9.2** (tag `v0.9.2`, commit `fb61cab`) puts right a target that lost its data (writes
+    that meet a missing entry add it again, and the new `syncd push` writes a publication's
+    entries to its target again in full), sets attribute precedence per attribute in the
+    console's view editor, and brings the fixes of a review of the whole engine; the store's
+    format (2) and the console's database schema (62) are unchanged, and `syncd validate`
+    refuses two things it accepted (see
+    [Upgrading from 0.9.1 to 0.9.2](#upgrading-from-091-to-092)). Its notes are
+    `docs/releases/0.9.2.md`. It was published on 10 December 2026. Like the releases before
+    it, it is not GPG-signed (see below); its images and chart are signed with cosign. The
+    source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.2.
+
+!!! note "0.9.3"
+    **0.9.3** (tag `v0.9.3`, commit `5379f8b`) is a security update (`p521` 0.14.1, for
+    RUSTSEC-2026-0662), keeps the thresholds' window across a restart, and adds
+    `syncd correlation rebuild`, `syncd discard --all` and
+    [Windows authentication for SQL Server](#sql-server-with-windows-authentication-kerberos);
+    the store's format (2), the console's database schema (62) and the configuration are
+    unchanged, but the engine now needs the system's Kerberos library (see
+    [Upgrading from 0.9.2 to 0.9.3](#upgrading-from-092-to-093)). Its notes are
+    `docs/releases/0.9.3.md`. It was published on 11 December 2026. Like the releases before
+    it, it is not GPG-signed (see below); its images and chart are signed with cosign. The
+    source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.3.
+
+!!! note "0.9.4, the latest release"
+    **0.9.4** (tag `v0.9.4`, commit `d124a62`) brings the fixes of a production-readiness
+    review of the engine, its connectors and the console: two of them protect data (a MySQL or
+    SQL Server stream whose table changed shape, and a full sync that could drop records it had
+    queued again), the rest keep the engine's run loop, the control API and the console
+    responsive under load; the store's format (2), the console's database schema (62) and the
+    configuration are unchanged (see
+    [Upgrading from 0.9.3 to 0.9.4](#upgrading-from-093-to-094)). Its notes are
+    `docs/releases/0.9.4.md`. It was tagged on 11 December 2026. Like the releases before it, it
+    is not GPG-signed (see below); its images and chart are signed with cosign. The source
+    repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.4. The examples on this
+    page name 0.9.4's files.
+
+!!! warning "0.5.0 to 0.9.4: unsigned, and no package repositories yet"
+    0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0, 0.9.1, 0.9.2,
+    0.9.3 and 0.9.4 are tagged (14, 15, 18, 19, 20, 20 and 26 November, and 1, 3, 6, 8, 9, 10,
+    11 and 11 December 2026), and
     their files are on the portal's **Downloads** page and on the source
     repository's GitHub releases. They were built without the release signing key: there is no
     `SHA256SUMS.asc`, the `.rpm` files are not signed, and the apt and dnf repositories were not
@@ -143,7 +182,37 @@ the `.rpm` files and publishes the apt and dnf repositories.
     [Verifying a release](#verifying-a-release)), which shows that a file is complete, not who
     built it. From 0.5.5 the release job refuses to publish without the signing key unless the
     maintainers set the repository variable `ALLOW_UNSIGNED_RELEASE`; they did, for 0.5.5, 0.6.0,
-    0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0 and 0.9.1.
+    0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0, 0.9.1, 0.9.2, 0.9.3 and 0.9.4.
+
+    - **0.9.4** (11 December, tag `v0.9.4`, commit `d124a62`) brings the fixes of a
+      production-readiness review; the store's format, the console's database schema (62) and
+      the configuration are unchanged. It is published as 0.9.3 was, by its own `Package` and
+      `Container` runs: the bundles, packages, SBOMs, `SHA256SUMS` and `TESTED-0.9.4.md`, the
+      images `0.9.4` and `0.9.4-fips` for amd64 and arm64, and chart 0.9.4. Its RHEL 8 build
+      starts from a clean Rust toolchain, the fault that stopped 0.9.3's first run.
+
+    - **0.9.3** (11 December, tag `v0.9.3`, commit `5379f8b`) is a security update
+      (RUSTSEC-2026-0662) and adds Windows authentication for SQL Server; the store's format,
+      the console's database schema (62) and the configuration are unchanged. Its GitHub release
+      holds 31 files with its notes, the same set as 0.9.2's. Its release run built the
+      binaries itself; its first attempt stopped when the RHEL 8 build failed (`'rustc' is not
+      installed`, a Rust toolchain a cancelled run had left half installed on the self-hosted
+      runner), before its files were published, and the re-run of the failed jobs built the RHEL 8
+      `.rpm`, uploaded the files to the portal's release bucket and pointed its `latest.txt` at
+      0.9.3; the apt and dnf repositories job was skipped (no signing key). Its `Container` run
+      built the binaries itself too, pushed and signed the images, `0.9.3` and `0.9.3-fips` for
+      amd64 and arm64, with their SPDX attestations, and chart 0.9.3, and attached the images'
+      SPDX SBOMs to the GitHub release.
+
+    - **0.9.2** (10 December, tag `v0.9.2`, commit `fb61cab`) writes back what a target lost,
+      adds `syncd push` and brings the fixes of a review of the whole engine; the store's format
+      and the console's database schema (62) are unchanged. Its GitHub release holds 31 files
+      with its notes, the same set as 0.9.1's. Its release run built and tested the binaries
+      itself, uploaded the files to the portal's release bucket and pointed its `latest.txt` at
+      0.9.2; the apt and dnf repositories job was skipped (no signing key). Its `Container` run
+      took `main`'s builds of the commit, as 0.9.0's did, pushed and signed the images, `0.9.2`
+      and `0.9.2-fips` for amd64 and arm64, and chart 0.9.2, and attached the images' SPDX SBOMs
+      to the GitHub release.
 
     - **0.9.1** (9 December, tag `v0.9.1`, commit `7919791`) fixes faults of 0.9.0's master
       user record and adds commands for an operator; the store's format, the console's
@@ -228,8 +297,8 @@ the `.rpm` files and publishes the apt and dnf repositories.
     - **0.5.0 and 0.5.1.** Their GitHub releases, marked pre-release, were made by hand; 0.5.1's
       holds only the images' SPDX SBOMs, not the bundles or the packages.
 
-    The 0.9.1, 0.9.0, 0.8.1, 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4, 0.5.2 and 0.5.1 images and
-    charts, and the 0.7.0 images, are on ghcr.io, signed with cosign.
+    The 0.9.4, 0.9.3, 0.9.2, 0.9.1, 0.9.0, 0.8.1, 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4, 0.5.2 and
+    0.5.1 images and charts, and the 0.7.0 images, are on ghcr.io, signed with cosign.
 
 | File | For |
 |---|---|
@@ -241,7 +310,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
 | `syncd-capture_<version>_amd64.deb`, `syncd-capture_<version>_arm64.deb`, `syncd-capture-<version>-1.x86_64.rpm`, `syncd-capture-<version>-1.aarch64.rpm`, `syncd-capture-<version>-1.el8.x86_64.rpm` | The password capture agent alone, for the directory servers' hosts (see [The capture agent's package](#the-capture-agents-package)). New in 0.5.0 |
 | `syncd-<version>.cdx.json`, `syncd-console-<version>.cdx.json`, `syncd-capture-<version>.cdx.json` | The software bill of materials of the engine, of the console and of the capture agent (CycloneDX JSON) |
 | `SHA256SUMS` | The checksums of every file above |
-| `SHA256SUMS.asc` | The release signing key's GPG signature over `SHA256SUMS`. Not in 0.5.0 to 0.9.1, which are unsigned |
+| `SHA256SUMS.asc` | The release signing key's GPG signature over `SHA256SUMS`. Not in 0.5.0 to 0.9.4, which are unsigned |
 | `sbom-syncd-<version>[-fips]-<arch>.spdx.json`, `sbom-syncd-console-<version>[-fips]-<arch>.spdx.json` | The SPDX bill of materials of each container image and platform, attached to the source repository's GitHub release (not on the **Downloads** page). Not in `SHA256SUMS`: each is also a signed attestation on its image. New in 0.5.0; none for 0.6.1, whose images were not published, and none on 0.7.0's or 0.8.0's GitHub release (their images carry them as attestations only); from 0.8.1 each release has all eight |
 | `TESTED-<version>.md` | What CI ran the release against, row by row with the results. On the source repository's GitHub release only, not in `SHA256SUMS` |
 
@@ -262,7 +331,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
 
 ### Verifying a release
 
-New in 0.4.0. Check what you downloaded before you install it. For 0.5.0 to 0.9.1, which
+New in 0.4.0. Check what you downloaded before you install it. For 0.5.0 to 0.9.4, which
 are unsigned, only step 2 applies: it shows that each file is complete and matches the `SHA256SUMS`
 you downloaded with it, and the **Downloads** page shows each file's SHA-256 as well.
 
@@ -285,11 +354,11 @@ sha256sum -c SHA256SUMS --ignore-missing
 - **`.rpm` signatures.** From 0.5.0 the `.rpm` files of a signed release carry the same key's
   signature, which `dnf` checks when it installs from the repository. To check a downloaded
   file: `sudo rpm --import syncd-release.asc && rpm -K syncd-*.rpm` (`digests signatures OK`).
-  The `.rpm` files of 0.5.0 to 0.9.1 carry no signature.
+  The `.rpm` files of 0.5.0 to 0.9.4 carry no signature.
 - **A release without `SHA256SUMS.asc`** was published without the signing key (the release
-  workflow's summary says so), as 0.5.0 to 0.9.1 were. Its checksums still show that a file is
+  workflow's summary says so), as 0.5.0 to 0.9.4 were. Its checksums still show that a file is
   complete, not who built it.
-- **The bundle alone:** `sha256sum -c syncd-0.9.1-linux-x86_64.tar.gz.sha256`. Inside the bundle,
+- **The bundle alone:** `sha256sum -c syncd-0.9.4-linux-x86_64.tar.gz.sha256`. Inside the bundle,
   every file is listed in `MANIFEST.sha256`, and the installer checks the release against it
   before it copies anything, so a damaged archive is refused even without these steps.
 - **SBOMs.** The two CycloneDX files list the crates and the web console's packages each
@@ -315,8 +384,13 @@ SBOMs to the GitHub release. Its run for `v0.9.0` pushed and signed the 0.9.0 im
 variants and the chart, and attached the images' SPDX SBOMs too. Its run for `v0.9.1` built the
 binaries itself, as its run for `v0.8.1` did (the tag was pushed before `main`'s builds of the
 commit had finished), then pushed and signed the 0.9.1 images, their FIPS variants and the
-chart, and attached the images' SPDX SBOMs: the newest images and chart are 0.9.1's (see the
-note on 0.9.1 in [Getting the release](#getting-the-release)).
+chart, and attached the images' SPDX SBOMs. Its run for `v0.9.2` took `main`'s builds, as its run
+for `v0.9.0` did, and its run for `v0.9.3` built the binaries itself; each pushed and signed its
+release's images, their FIPS variants and the chart, and attached the images' SPDX SBOMs. Its run
+for `v0.9.4` does the same for 0.9.4: the newest images and chart are 0.9.4's (see the note on
+0.9.4 in [Getting the release](#getting-the-release)). From 0.9.3 the engine's image also carries
+the system's Kerberos library, for SQL Server's
+[Windows authentication](#sql-server-with-windows-authentication-kerberos).
 
 | What | Where |
 |---|---|
@@ -324,8 +398,8 @@ note on 0.9.1 in [Getting the release](#getting-the-release)).
 | The console's image | `ghcr.io/winllc/syncd-console:<version>` (with the web UI, `git` and `ssh`), and `<version>-fips` |
 | The Helm chart | `oci://ghcr.io/winllc/charts/syncd`, version `<version>` |
 
-- **Tags.** Each release is tagged with its version, for example `0.9.1`, and its FIPS variant
-  `0.9.1-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
+- **Tags.** Each release is tagged with its version, for example `0.9.4`, and its FIPS variant
+  `0.9.4-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
 - **Platforms.** A tag holds `linux/amd64` and `linux/arm64`, unless the release was built with
   `ARM64_RUNNERS` set to `false`. `docker buildx imagetools inspect
   ghcr.io/winllc/syncd:<version>` lists a tag's platforms. From 0.5.0 the `-fips` tags are built
@@ -349,7 +423,7 @@ note on 0.9.1 in [Getting the release](#getting-the-release)).
 
 ```bash
 # A tag's digest (the image index: every platform)
-docker buildx imagetools inspect ghcr.io/winllc/syncd:0.9.1
+docker buildx imagetools inspect ghcr.io/winllc/syncd:0.9.4
 
 # The image's signature, and its SBOM attestations
 cosign verify ghcr.io/winllc/syncd@<digest> \
@@ -373,10 +447,10 @@ the images (see [Air-gapped clusters](#air-gapped-clusters)).
 **Images you build yourself**, from the source repository:
 
 ```bash
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.1 .
-docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.9.1 .
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.4 .
+docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.9.4 .
 # The FIPS variant
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.1-fips \
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.4-fips \
   --build-arg FEATURES=syncd/fips,syncd-console/fips .
 ```
 
@@ -407,13 +481,13 @@ production.
 ## Install from the bundle
 
 ```bash
-sha256sum -c syncd-0.9.1-linux-x86_64.tar.gz.sha256
-tar -xzf syncd-0.9.1-linux-x86_64.tar.gz
-sudo ./syncd-0.9.1-linux-x86_64/install.sh --local-database
+sha256sum -c syncd-0.9.4-linux-x86_64.tar.gz.sha256
+tar -xzf syncd-0.9.4-linux-x86_64.tar.gz
+sudo ./syncd-0.9.4-linux-x86_64/install.sh --local-database
 ```
 
-On aarch64, use `syncd-0.9.1-linux-aarch64.tar.gz`. For FIPS mode, use
-`syncd-0.9.1-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.9.1-linux-aarch64-fips.tar.gz`)
+On aarch64, use `syncd-0.9.4-linux-aarch64.tar.gz`. For FIPS mode, use
+`syncd-0.9.4-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.9.4-linux-aarch64-fips.tar.gz`)
 and add `--fips`.
 
 `install.sh` runs `bin/syncdctl install` with the options you give it. On a host where syncd is
@@ -502,9 +576,9 @@ left as they are.
 ## Install from a package
 
 ```bash
-sudo apt install ./syncd_0.9.1_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.9.1_arm64.deb)
-sudo dnf install ./syncd-0.9.1-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.9.1-1.aarch64.rpm)
-sudo dnf install ./syncd-0.9.1-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
+sudo apt install ./syncd_0.9.4_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.9.4_arm64.deb)
+sudo dnf install ./syncd-0.9.4-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.9.4-1.aarch64.rpm)
+sudo dnf install ./syncd-0.9.4-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
 sudo syncdctl install --local-database              # or --database-url ...
 ```
 
@@ -530,7 +604,7 @@ release published with the signing key and with GitHub Pages set up; until then 
 answers 404 (see [Getting the release](#getting-the-release)).
 
 !!! warning "Not published yet"
-    0.5.0 to 0.9.1 were released without the signing key, so no repository has been published
+    0.5.0 to 0.9.4 were released without the signing key, so no repository has been published
     and the commands below do not work yet. Install and upgrade from the files on the portal's
     **Downloads** page, as in [Install from a package](#install-from-a-package).
 
@@ -573,9 +647,9 @@ servers people change their passwords in (OpenLDAP, 389 Directory Server). It is
 engine's host, and the bundle's `install.sh` is not for a directory server:
 
 ```bash
-sudo apt install ./syncd-capture_0.9.1_amd64.deb       # from the repositories, once published: apt install syncd-capture
-sudo dnf install ./syncd-capture-0.9.1-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
-                                                       # RHEL 8: ./syncd-capture-0.9.1-1.el8.x86_64.rpm
+sudo apt install ./syncd-capture_0.9.4_amd64.deb       # from the repositories, once published: apt install syncd-capture
+sudo dnf install ./syncd-capture-0.9.4-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
+                                                       # RHEL 8: ./syncd-capture-0.9.4-1.el8.x86_64.rpm
 ```
 
 It installs the agent (`/usr/bin/syncd-capture`), a sample `/etc/syncd-capture/capture.conf`
@@ -1155,12 +1229,13 @@ console:
 Then install:
 
 ```bash
-helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.9.1 \
+helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.9.4 \
   --namespace syncd -f syncd-values.yaml --wait
 ```
 
-Chart 0.9.1 changes nothing in chart 0.9.0 but its version, its `appVersion` and the alert rules
-it ships (`files/syncd-alerts.yaml` gains `SyncdRegistryHeldNotAsked`); chart 0.9.0 changes
+Charts 0.9.4, 0.9.3 and 0.9.2 change nothing in chart 0.9.1 but their version and `appVersion`
+(`git diff v0.9.1 v0.9.4 -- deploy/helm`); chart 0.9.1 changes nothing in chart 0.9.0 but its
+version, its `appVersion` and the alert rules it ships (`files/syncd-alerts.yaml` gains `SyncdRegistryHeldNotAsked`); chart 0.9.0 changes
 nothing in chart 0.8.1 but its version, its `appVersion` and the alert rules (the eight alerts
 of the [master user record](master-user-record.md#metrics-and-alerts)); charts 0.8.1, 0.8.0 and 0.7.1
 change nothing in chart 0.6.0 but their version and `appVersion`: the templates and values are
@@ -1515,7 +1590,38 @@ engine:
       readOnly: false
 ```
 
-The connector itself is in [Connectors](connectors.md). The console's Git sync takes its deploy
+The connector itself is in [Connectors](connectors.md).
+
+From 0.9.3 a SQL Server connector with Windows authentication (`auth: kerberos`; see
+[SQL Server with Windows authentication](#sql-server-with-windows-authentication-kerberos)) takes
+its keytab and `krb5.conf` this way, from one Secret; the engine image has the Kerberos library,
+not a `krb5.conf`:
+
+```bash
+kubectl create secret generic syncd-krb5 -n syncd \
+  --from-file=syncd.keytab --from-file=krb5.conf
+```
+
+```yaml
+engine:
+  extraVolumes:
+    - name: krb5
+      secret: { secretName: syncd-krb5, defaultMode: 0440 }
+  extraVolumeMounts:
+    - name: krb5
+      mountPath: /etc/syncd/krb5
+      readOnly: true
+  env:
+    - { name: KRB5_CONFIG, value: /etc/syncd/krb5/krb5.conf }
+```
+
+and in the engine's configuration `keytab: /etc/syncd/krb5/syncd.keytab`. The engine keeps its
+tickets in memory, so the read-only root file system is no obstacle. A keytab replaced in the
+Secret is read again when tickets are next needed; a different keytab path takes effect when the
+pod restarts. Do not also set `KRB5_CLIENT_KTNAME` in the engine's environment: it wins over
+`keytab`. The `-fips` images in FIPS mode refuse `auth: kerberos` at start.
+
+The console's Git sync takes its deploy
 key and `known_hosts` the same way, through `console.extraVolumes`, with the
 `CONSOLE_CONFIG_GIT_*` settings in `console.env` (see [Configuration as code](config-as-code.md)).
 `file://` repositories do not work in the image, which has no shell.
@@ -1869,8 +1975,8 @@ kubectl -n syncd get lease syncd -o yaml     # holderIdentity, renewTime, leaseT
 
 ```yaml
 image:
-  engine: { tag: 0.9.1-fips }
-  console: { tag: 0.9.1-fips }
+  engine: { tag: 0.9.4-fips }
+  console: { tag: 0.9.4-fips }
 engine:
   env:
     - { name: SYNCD_FIPS_MODE, value: "true" }
@@ -1911,7 +2017,10 @@ again. The engine pod has 10 minutes to open its store and listen (its startup p
 Kubernetes restarts it (from 0.5.5 `engine.startupProbe` sets this: raise `failureThreshold` for
 a large store and a release whose notes say it migrates the store; `engine.minReadySeconds` makes
 a new engine pod stay ready that long before it counts as available). `helm rollback` and its limits are in [Rollback](#rollback). What changes
-from chart 0.9.0 to chart 0.9.1 is in
+from chart 0.9.3 to chart 0.9.4 is in
+[Upgrading from 0.9.3 to 0.9.4](#upgrading-from-093-to-094), from chart 0.9.2 to chart 0.9.3 in
+[Upgrading from 0.9.2 to 0.9.3](#upgrading-from-092-to-093), from chart 0.9.1 to chart 0.9.2 in
+[Upgrading from 0.9.1 to 0.9.2](#upgrading-from-091-to-092), from chart 0.9.0 to chart 0.9.1 in
 [Upgrading from 0.9.0 to 0.9.1](#upgrading-from-090-to-091), from chart 0.8.1 to chart 0.9.0 in
 [Upgrading from 0.8.1 to 0.9.0](#upgrading-from-081-to-090), from chart 0.8.0 to chart 0.8.1 in
 [Upgrading from 0.8.0 to 0.8.1](#upgrading-from-080-to-081), from chart 0.7.1 to chart 0.8.0 in
@@ -1953,15 +2062,15 @@ the console Secret alone loses the master key (see
 ### Air-gapped clusters
 
 1. On a connected host, get the chart: `helm pull oci://ghcr.io/winllc/charts/syncd --version
-   0.9.1` gives `syncd-0.9.1.tgz`. Verify it and the images with cosign there (see
+   0.9.4` gives `syncd-0.9.4.tgz`. Verify it and the images with cosign there (see
    [Verifying the images and the chart](#verifying-the-images-and-the-chart)).
-2. Copy `ghcr.io/winllc/syncd:0.9.1` and `ghcr.io/winllc/syncd-console:0.9.1` (or the `-fips`
+2. Copy `ghcr.io/winllc/syncd:0.9.4` and `ghcr.io/winllc/syncd-console:0.9.4` (or the `-fips`
    tags) into your registry, for example with `skopeo copy --all` (every platform) or `docker
    pull`, `docker tag` and `docker push`. The chart uses no other image.
 3. Install from the file, with your registry:
 
 ```bash
-helm install syncd ./syncd-0.9.1.tgz --namespace syncd -f syncd-values.yaml \
+helm install syncd ./syncd-0.9.4.tgz --namespace syncd -f syncd-values.yaml \
   --set image.engine.repository=registry.example.gov/winllc/syncd \
   --set image.console.repository=registry.example.gov/winllc/syncd-console
 ```
@@ -2034,11 +2143,320 @@ repository has a starting `application.properties` in `deploy/debezium/`:
 Run it with a restart policy (systemd `Restart=always`, or a container with
 `--restart unless-stopped`). See [Connectors](connectors.md) for the connector.
 
+## SQL Server with Windows authentication (Kerberos)
+
+New in 0.9.3. A SQL Server connector (a source, a SQL target or a registry with resolvers)
+signs in with a SQL Server login, `user` and `password`, unless its connection says
+`auth: kerberos`. Then it signs in as a Windows account, with a Kerberos ticket, and holds no
+password (the settings are in [Configuration](configuration.md#database-connections-postgres-mysql-sql_server)):
+
+```yaml
+connectors:
+  - name: hr
+    type: sql_server
+    connection:
+      host: sql01.corp.example.com          # the name the server's SPN is registered with
+      dbname: hr
+      auth: kerberos
+      keytab: /etc/syncd/syncd.keytab
+      tls: verify_full
+```
+
+It goes through the system's Kerberos library (MIT krb5's `libgssapi_krb5.so.2`), which the
+engine links from 0.9.3 whether Kerberos is used or not: the `.deb` depends on
+`libgssapi-krb5-2` and the `.rpm` on `krb5-libs`, the engine image carries it, and
+`syncdctl install` and `syncdctl upgrade` refuse a host installed from the bundle that lacks it,
+naming the package (see [Prerequisites](#prerequisites)). NTLM is not supported.
+
+What it takes:
+
+1. **An account for syncd** in Active Directory, say `svc-syncd`, with a password that does not
+   expire (or that you renew the keytab with), and AES enabled for it ("This account supports
+   Kerberos AES 256 bit encryption").
+2. **A keytab** holding that account's key, readable by the engine only:
+
+    ```bash
+    # on a Windows host, as a domain administrator (this sets the account's password)
+    ktpass /princ svc-syncd@CORP.EXAMPLE.COM /mapuser CORP\svc-syncd /pass * ^
+      /crypto AES256-SHA1 /ptype KRB5_NT_PRINCIPAL /out syncd.keytab
+    # or on the engine's host, with the account's password (ktutil asks for it; -f takes
+    # the salt from the domain controller, with krb5 1.19 or newer: not on RHEL 8)
+    ktutil
+      addent -password -p svc-syncd@CORP.EXAMPLE.COM -k 1 -e aes256-cts-hmac-sha1-96 -f
+      wkt /etc/syncd/syncd.keytab
+      quit
+    sudo chown root:syncd /etc/syncd/syncd.keytab && sudo chmod 0640 /etc/syncd/syncd.keytab
+    ```
+
+    The keytab must be made again when the account's password changes. `klist -kte
+    /etc/syncd/syncd.keytab` shows what it holds; the first principal in it is the one syncd
+    signs in as.
+3. **`/etc/krb5.conf`** naming the realm. Where DNS has the domain's SRV records this is enough:
+
+    ```ini
+    [libdefaults]
+      default_realm = CORP.EXAMPLE.COM
+      dns_lookup_kdc = true
+      rdns = false
+    ```
+
+    Otherwise list the domain controllers under `[realms]`. Another file can be named with
+    `KRB5_CONFIG=` in `/etc/syncd/engine.env`. The host's clock must be within five minutes of
+    the domain controllers'.
+4. **The server's SPN.** Kerberos asks a ticket for `MSSQLSvc/<host>:<port>` (port 1433 unless
+   `port` says otherwise), so `host` must be the name that SPN is registered with, usually the
+   server's fully qualified name; an IP address does not work, and `syncd validate` warns about
+   one. SQL Server registers its SPN itself when it runs as a domain account allowed to;
+   otherwise a domain administrator does, for the account SQL Server runs as:
+   `setspn -S MSSQLSvc/sql01.corp.example.com:1433 CORP\svc-sql`.
+   `setspn -Q MSSQLSvc/sql01.corp.example.com:1433` shows which account has it (exactly one
+   may).
+5. **A login on SQL Server** for the account, with the permissions the connector needs (see
+   [Connectors](connectors.md)):
+
+    ```sql
+    CREATE LOGIN [CORP\svc-syncd] FROM WINDOWS;
+    USE hr;
+    CREATE USER [CORP\svc-syncd] FOR LOGIN [CORP\svc-syncd];
+    ```
+
+To check the keytab, the SPN and the domain controllers from the engine's host before syncd uses
+them (`kinit` and `kvno` are in `krb5-user` on Debian and Ubuntu, `krb5-workstation` on RHEL):
+
+```bash
+sudo -u syncd sh -c 'export KRB5CCNAME=$(mktemp) &&
+  kinit -kt /etc/syncd/syncd.keytab svc-syncd@CORP.EXAMPLE.COM &&
+  kvno MSSQLSvc/sql01.corp.example.com:1433; kdestroy'
+```
+
+- **One identity for the process.** Kerberos credentials belong to the process, not to a
+  connection: every connection that names a keytab names the same one (validation refuses two),
+  and syncd takes it when it starts. It sets `KRB5_CLIENT_KTNAME` to the keytab and keeps its
+  tickets in memory (`KRB5CCNAME=MEMORY:syncd`), unless `/etc/syncd/engine.env` (or the
+  service's environment) sets those itself; the library renews the tickets from the keytab as
+  they expire. A `KRB5_CLIENT_KTNAME` set outside syncd wins over `keytab`: if it names another
+  file, every sign-in fails and the connector says so; remove the variable, or make the two
+  agree. A connection without `keytab` uses the system's default credentials: a ticket cache
+  that `KRB5CCNAME` in `engine.env` names, kept by `k5start` or a similar service, or a keytab
+  `KRB5_CLIENT_KTNAME` names there.
+- **A new keytab needs a restart.** A keytab named in a configuration published later takes
+  effect at the next restart (in 0.9.3 the connector says so until then); from 0.9.4 a
+  configuration that changes the keytab is refused when it is published, with a message to
+  restart: change it in `engine.yaml` on the host and restart the engine.
+- **Keep TLS.** The Kerberos login is mutually authenticated, but SQL Server neither encrypts nor
+  signs the session after it: without TLS its statements and rows cross the network in the
+  clear, and could be changed there. Keep `tls: verify_full` (or `require`); `syncd validate`
+  warns about a Kerberos connection with `tls: disable`, the default.
+- **Not with FIPS.** Kerberos encrypts and checksums its tickets in the system's Kerberos
+  library (`libk5crypto`), not in the FIPS 140-3 module the rest of syncd's cryptography runs
+  in. An engine started with `--fips` refuses a configuration with `auth: kerberos` at start
+  ("auth: kerberos is not available with --fips"); sign in with a SQL Server login there, over
+  `tls: verify_full`. See [FIPS 140-3 and DISA STIG](fips-and-stig.md).
+- **When signing in fails**, the connector's error says what is wrong: no ticket (no keytab, or
+  one syncd cannot read), an SPN the domain does not know, a domain controller that does not
+  answer, the clock, or a login SQL Server does not have. `user` and `password` are refused with
+  `auth: kerberos`, as is `auth: kerberos` on a `postgres` or `mysql` connector.
+
+On Kubernetes, the keytab and a `krb5.conf` come in from one Secret, through
+[Extra volumes](#extra-volumes); the image has the Kerberos library, not a `krb5.conf`.
+
 ## Upgrade
 
 On Kubernetes, upgrade with `helm upgrade` (see [Upgrade with Helm](#helm-upgrade)). On a host,
 upgrade as in [Bundle installs](#bundle-installs) or [Package installs](#package-installs). Read
 what changes first.
+
+### Upgrading from 0.9.3 to 0.9.4
+
+Upgrade as usual: replace the binaries and restart (`syncdctl upgrade`, `apt` or `dnf` with the
+downloaded files, or `helm upgrade` with chart 0.9.4). 0.9.4 brings the fixes of a
+production-readiness review of the engine, its connectors and the console. Its notes are
+`docs/releases/0.9.4.md` ("Upgrading from 0.9.3").
+
+- **Formats are unchanged.** The store's format stays 2, with no new setting or feature; the
+  console's database schema stays 62 (no migration); the configuration is unchanged, with no new
+  setting. The control API's `ListQualityRequest` gains `after` and `QualityPage` gains `next`;
+  an older client works as before.
+- **Two fixes protect data**, and need nothing done:
+    - **A MySQL or SQL Server stream whose table changed shape** mapped result columns by the
+      positions it saw when it started: a column added made the source panic and restart, and a
+      column dropped, or added `FIRST` or `AFTER` another, shifted every value by one column, so
+      anchors became another column's values and the next re-read upserted bogus records and
+      deleted the real ones, for the life of the stream. From 0.9.4 the stream checks each
+      result's columns by name and, when they changed, reads again with the new ones, logging
+      `the object's columns changed since its query was prepared`.
+    - **A full sync could drop records it had queued again**: a source that finished its own full
+      read during one of the sources' turns in a full sync's last, paged phase replaced the queue
+      the sync was still working through, so records not yet correlated, and those to be read
+      again, were left until the next full sync or restart. The two queues are now merged.
+- **A reload that changes the Kerberos keytab is refused.** A configuration that changes the
+  keytab the SQL Server connections with `auth: kerberos` sign in with (another keytab, the first
+  one, or going back to the system's credentials) is refused with a message to restart: the
+  keytab is set for the process when it starts. Change it in `engine.yaml` on the host and
+  restart the engine. See
+  [SQL Server with Windows authentication](#sql-server-with-windows-authentication-kerberos).
+- **`syncd quality --list` and `ListQuality` read a bounded number of entities per call.** A
+  listing cut short ends with the position to go on from (`--after <position>`); the console's
+  Data quality page lists failing entities a page at a time (**More**), and its REST call takes
+  `after` and returns `next`. A script that read the whole list in one call reads it in pages.
+- **An HA pair.** The passive engine loads the CA and the secrets again only when a new snapshot
+  arrives, instead of every five seconds; a takeover no longer waits for a snapshot pull in
+  flight; the passive copy of the password queue moves its position only once a write is synced;
+  the `file` lease's lock and `fsync` no longer run on the async workers, so its timeout fires on
+  a hung file system. See [High availability](availability-and-sizing.md#high-availability).
+- **The control API's gRPC servers send HTTP/2 keepalives**, so a `WatchStatus` client gone
+  half-open is dropped, and limit TLS handshakes in progress to 256.
+- **Bounds that can now refuse.** REST and Entra ID response bodies are capped at 64 MiB; CSV
+  discovery reads at most the first 1 MiB of a file; database calls in a stream (MySQL, SQL
+  Server, MongoDB, PostgreSQL re-reads and lookups) have a timeout, so a hung server no longer
+  stalls the stream for good; the metrics endpoint's writes time out after 10 seconds.
+- **Secrets from a store that is down** are tried again after 30 seconds, and concurrent reads of
+  one key share one request, instead of every read waiting out the network timeout.
+- **The console.** A CSV download whose client stops reading gives up after 60 seconds without
+  progress; the audit CSV export is streamed in pages, byte for byte the same file; audit
+  retention deletes 50,000 rows at a time, each chunk recorded with its own `audit.pruned` event
+  (a reader of the audit trail sees several such events where there was one); a role losing
+  entitlements ends its holders' assignments in one statement, with the same removals, tasks,
+  events and exclusions.
+- **Other fixes**, with nothing to do: the MySQL binary log decodes `UNSIGNED` keys as unsigned
+  (updates to rows with large keys were missed); a syncrepl refresh the server asks for is read
+  in pages, not buffered whole; MySQL and SQL Server re-read changed keys up to 100 at a time; the
+  run loop yields between the pages of its long sweeps and prunes.
+- **Helm.** Chart 0.9.4 changes nothing in chart 0.9.3 but its version and `appVersion`. No new
+  values.
+- **Builds.** The RHEL 8 package build starts from a clean Rust toolchain, as the Rocky Linux 9
+  builds have since 0.9.1.
+- **Files.** The example custom-functions module is byte for byte 0.9.2's (`66671f41…`).
+- **Known limitations:** a full sync does not read the target (entries missing from it are
+  written back by a change to them, a drift check that reverts missing entries, or `syncd push`);
+  DirSync does not notice the entries of a container moved out of its base until its next full
+  read; SQL watermark reads (`mode: delta`) can miss a row committed late with an earlier value;
+  `lookup()` in expressions still looks its map up per call.
+
+**Rolling back** to 0.9.3 restores nothing: see
+[Rolling back 0.9.4 to 0.9.3](#rolling-back-094-to-093). **From 0.9.2 or earlier**, upgrade
+straight to 0.9.4: the sections below apply as well, from the release you run.
+
+### Upgrading from 0.9.2 to 0.9.3
+
+Upgrade as usual: replace the binaries and restart (`syncdctl upgrade`, `apt` or `dnf` with the
+downloaded files, or `helm upgrade` with chart 0.9.3), once the host has the Kerberos library
+(below). 0.9.3 is a security update, keeps the thresholds' window across a restart, and adds a
+correlation rebuild, a bulk discard of dead letters and Windows authentication for SQL Server.
+Its notes are `docs/releases/0.9.3.md` ("Upgrading from 0.9.2").
+
+- **A new system library.** The engine now links the system's Kerberos library
+  (`libgssapi_krb5.so.2`), present on nearly every host, whether or not a connector uses
+  Kerberos. The `.deb` depends on `libgssapi-krb5-2` and the `.rpm` on `krb5-libs`, so the
+  package manager installs it; the container image carries it. **On a host installed from the
+  bundle**, install it before the upgrade (`sudo apt-get install libgssapi-krb5-2`, or
+  `sudo dnf install krb5-libs`): `syncdctl upgrade` (and the bundle's `install.sh`) refuses a host
+  that lacks it and names the package, before it stops anything. The FIPS bundle needs it too.
+- **Formats are unchanged.** The store's format stays 2 and holds no new feature, and the
+  console's database schema stays 62 (no migration). The configuration is unchanged; it gains two
+  optional settings of a database connection, `auth` and `keytab`
+  ([Configuration](configuration.md#database-connections-postgres-mysql-sql_server)). The
+  control API gains `RebuildView` (`configure` tier) and two fields of
+  `DiscardDeadLetterRequest` (`all`, `error_contains`); an older client works as before. The
+  engine keeps new settings in its store, which 0.9.2 ignores: `threshold_window`, and while a
+  view is rebuilt, `rebuild_view/<view>`, `rebuilding/<view>`, `rebuild_ids_recorded/<view>` and
+  `rebuild_hold/<publication>`.
+- **A mass change streamed across a restart is judged whole.** Each commit that counts a delete,
+  a modification or an add into a publication's thresholds stores the counts; the next start
+  carries on with them if they changed less than an hour before, and logs `thresholds: carrying
+  on with the last run's window` with each publication's counts. Not carried on: a window older
+  than an hour, one after an HA takeover (the other engine's counts are dropped), and an
+  approval: what was approved went through, but what the same change still brings after a
+  restart is held again and needs `syncd approve` again. `syncd run --once` starts its own count.
+  See [Change safety](change-safety.md). The first start of 0.9.3 finds no stored window, so it
+  counts from zero, as before.
+- **Security.** `p521` 0.14.0, which the SSH library behind the `dsml` connector's SFTP uses,
+  could leak private keys through its digest and prehash signing APIs (RUSTSEC-2026-0662);
+  0.9.3 ships 0.14.1. See [Security](security.md#supply-chain).
+- **New, with nothing to do until used:** `syncd correlation rebuild --view <view>` (the
+  console's **Rebuild view**), which forgets how a view correlated its records and correlates
+  every record again under the rules as they are; `syncd discard --all` (the console's
+  **Discard all**), which removes dead letters in bulk; and
+  [Windows authentication for SQL Server](#sql-server-with-windows-authentication-kerberos)
+  (`auth: kerberos`), which an engine in FIPS mode refuses.
+- **Helm.** Chart 0.9.3 changes nothing in chart 0.9.2 but its version and `appVersion`. No new
+  values; the engine image now carries the Kerberos library. A keytab comes in through
+  [Extra volumes](#extra-volumes).
+- **Building from source** needs the Kerberos headers (`libkrb5-dev` on Debian and Ubuntu,
+  `krb5-devel` on RHEL); `scripts/package.sh` says when they are missing. The release builds
+  take 70 to 75 minutes each instead of up to 117.
+- **Files.** The example custom-functions module is byte for byte 0.9.2's (`66671f41…`).
+- **Known limitations:** 0.9.2's still apply, except that threshold windows are no longer kept in
+  memory only.
+
+**Rolling back** to 0.9.2 needs a configuration without `auth` and `keytab`: see
+[Rolling back 0.9.3 to 0.9.2](#rolling-back-093-to-092). **From 0.9.1 or earlier**, upgrade
+straight to 0.9.3 or 0.9.4: everything in
+[Upgrading from 0.9.1 to 0.9.2](#upgrading-from-091-to-092) applies, and this section on top.
+
+### Upgrading from 0.9.1 to 0.9.2
+
+Upgrade as usual: replace the binaries and restart (`syncdctl upgrade`, `apt` or `dnf` with the
+downloaded files, or `helm upgrade` with chart 0.9.2), after checking the configuration with the
+0.9.2 binary (below). 0.9.2 puts right a target that lost its data, sets attribute precedence
+per attribute in the console's view editor, and brings the fixes of a review of the whole engine.
+Its notes are `docs/releases/0.9.2.md` ("Upgrading from 0.9.1").
+
+- **Formats are unchanged.** The store's format stays 2 and holds no new feature, and the
+  console's database schema stays 62 (no migration). The control API only gains fields and a run
+  kind (`push`). The engine keeps a new setting in its store, which 0.9.1 ignores:
+  `push_owed/<publication>/<entity id>`, for each whole-entry write a failed push still owes.
+- **Check the configuration with the 0.9.2 binary's `syncd validate` first.** Two things it
+  accepted are refused, and the engine does not start on a configuration it refuses:
+    - **Names may not be empty or hold `/` or NUL**: connectors, views, publications and
+      computed groups. They name the store's keys, where `/` separates parts, so two names could
+      share a key (publication `hr` with group `x/admins`, and publication `hr/x` with group
+      `admins`). Rename them before upgrading. To the engine a renamed publication is a new one,
+      with nothing exported yet: adopt its entries ([`adopt`](configuration.md#adopting-existing-entries-adopt))
+      so they are not added a second time.
+    - **An Active Directory publication that sets passwords** (`passwords.initial`, a password
+      sync) refuses a plain-LDAP URL, failover URLs included, unless it uses `starttls`. The
+      writer already refused passwords over plain LDAP, but it judged by the first URL, so after
+      a failover to a plain-LDAP server it sent them.
+- **A target that lost its data is put right.** A write that meets an entry missing from the
+  target (a modify, a rename, an enable or disable) adds it again; a leaver's entry deleted by
+  hand is not added back. A missing parent that the publication does not create is named, with
+  how to have syncd create it, instead of a bare `rc=32`. The new `syncd push` writes a
+  publication's entries to its target again, in full (the console's **Push** on a publication's
+  row of an engine's page, or **Push all** in its Run card, for operators, audited as
+  `engine.run` with kind `push`). See the [Operator guide](operator-guide.md).
+- **Behaviour that changes on its own:**
+    - A Debezium delete whose row has no anchor is answered with an error instead of "skipped":
+      the sink retries it, or stops, instead of moving past a delete that is then lost. Give the
+      table a replica identity (or supplemental logging) that carries the anchor.
+    - A REST source read with page numbers ends without deleting anything when records moved
+      between its pages (the total changed, a record came back on two pages, or fewer came than
+      the first total said). The next read takes them.
+    - The SQL target writes binary columns as bytes, and refuses a value that is not text for a
+      text column; before, both were written with invalid bytes replaced. On SQL Server each
+      parameter is cast to its column's type.
+    - SCIM and Entra ID take over an existing account on a user name or UPN collision only when
+      its key is empty or syncd's; the others fail as a naming collision (a dead letter), where
+      0.9.1 took the account over whatever identity it belonged to.
+    - Entity history shows only the entries of the view the caller names, masked as that view
+      masks.
+    - A long pass (a push, a reconciliation, a full sync, a drift check) stops at its next page
+      once an engine of an HA pair has lost the lease, and a full sync asked for by command and
+      cut short is resumed at the next start.
+- **The example custom-functions module's bytes follow the workspace version, and changed**: its
+  SHA-256 is `66671f41…` (0.9.1's was `732b8651…`). A package file of your own that pins the
+  example module needs the new value.
+- **Helm.** Chart 0.9.2 changes nothing in chart 0.9.1 but its version and `appVersion`. No new
+  values.
+- **Known limitations:** a full sync does not read the target; threshold windows are kept in
+  memory, so a mass change streamed across a restart is judged in two parts (fixed in 0.9.3);
+  DirSync does not notice the entries of a container moved out of its base until its next full
+  read; SQL watermark reads (`mode: delta`) can miss a row committed late with an earlier value.
+
+**Rolling back** to 0.9.1 restores nothing: see
+[Rolling back 0.9.2 to 0.9.1](#rolling-back-092-to-091). **From 0.9.0 or earlier**, upgrade
+straight to 0.9.2 or later: everything in
+[Upgrading from 0.9.0 to 0.9.1](#upgrading-from-090-to-091) applies, and this section on top.
 
 ### Upgrading from 0.9.0 to 0.9.1
 
@@ -3127,14 +3545,16 @@ Upgrade as below, with `syncdctl upgrade`, `apt` or `dnf`. What to know first:
 Either command upgrades:
 
 ```bash
-sudo syncdctl upgrade syncd-0.9.1-linux-x86_64.tar.gz
-sudo ./syncd-0.9.1-linux-x86_64/install.sh        # on a host that runs syncd
+sudo syncdctl upgrade syncd-0.9.4-linux-x86_64.tar.gz
+sudo ./syncd-0.9.4-linux-x86_64/install.sh        # on a host that runs syncd
 ```
 
 The new release's own `syncdctl` runs the upgrade:
 
 1. It checks the archive against its `.sha256` (when it is next to it), the release against its
-   manifest, and that it is newer than the installed one.
+   manifest, and that it is newer than the installed one. From 0.9.3 it also checks that the host
+   has the system libraries the new engine loads, and refuses a host without the Kerberos library,
+   naming the package to install (`libgssapi-krb5-2` or `krb5-libs`).
 2. It checks that the new programs run on this host and that the new engine accepts the current
    configuration (`syncd validate`).
 3. It checks there is enough disk space for a backup and, from 0.5.1, that `pg_dump` can dump the
@@ -3188,8 +3608,8 @@ strict pair that delivers passwords to 0.5.1, list the passive engine's certific
 Upgrade with the package manager:
 
 ```bash
-sudo apt install ./syncd_0.9.1_amd64.deb
-sudo dnf upgrade ./syncd-0.9.1-1.x86_64.rpm          # RHEL 8: ./syncd-0.9.1-1.el8.x86_64.rpm
+sudo apt install ./syncd_0.9.4_amd64.deb
+sudo dnf upgrade ./syncd-0.9.4-1.x86_64.rpm          # RHEL 8: ./syncd-0.9.4-1.el8.x86_64.rpm
 # From the package repositories, once they are published:
 sudo apt update && sudo apt install syncd
 sudo dnf upgrade syncd
@@ -3206,7 +3626,7 @@ itself: a failed health check fails the package's configuration step and names t
   package's script does this, whatever the installed release).
 - **Without a working `pg_dump`**, leave the database out of the backup with
   `SYNCD_SKIP_DB_BACKUP=1` in the package manager's environment:
-  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.9.1_amd64.deb`, or the same with `dnf`.
+  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.9.4_amd64.deb`, or the same with `dnf`.
   0.5.0's `syncdctl`, which takes the backup when you upgrade from 0.5.0, honours it only when
   `pg_dump` is not installed at all.
 - **To go back,** install the previous package version (`sudo apt install syncd=<version>`,
@@ -3284,6 +3704,53 @@ restored:
   or restore the engine to match.
 
 See [Security, backups](security.md#backups).
+
+### Rolling back 0.9.4 to 0.9.3
+
+Going back to 0.9.3 needs nothing:
+
+- **Nothing is restored for the format's sake.** 0.9.4 changes neither the store's format nor
+  the console's schema, and adds nothing to the store, so `syncdctl rollback --keep-data` is not
+  refused for them, and a package downgrade or `helm rollback` to chart 0.9.3 works on the data
+  as it is. The configuration has no setting 0.9.3 would refuse.
+- **What 0.9.3 does again:** a MySQL or SQL Server stream whose table changes shape panics or
+  shifts values; a source that finishes a full read during a full sync's last phase can drop
+  what the sync had queued again; a reload accepts a changed Kerberos keytab, which takes effect
+  at the next restart; quality listings read the whole view in one call; and the other faults
+  0.9.4 fixed come back. Prefer fixing forward.
+
+### Rolling back 0.9.3 to 0.9.2
+
+- **Nothing is restored for the format's sake.** 0.9.3 changes neither the store's format nor
+  the console's schema, so `syncdctl rollback --keep-data` is not refused for them, and a
+  package downgrade or `helm rollback` to chart 0.9.2 works on the data as it is.
+- **The configuration first.** 0.9.2 refuses `auth` and `keytab` on a database connection. Before
+  rolling back with the store kept (`--keep-data`, a package downgrade or `helm rollback`),
+  publish a configuration without them, with SQL Server logins in their place. A full
+  `syncdctl rollback` restores `/etc/syncd` from the backup taken before the upgrade, which had
+  none.
+- **0.9.2 ignores the new settings** in the store: the thresholds' window (`threshold_window`),
+  so the first start of 0.9.2 counts from zero; and a correlation rebuild's state, so a rebuild
+  under way is not finished and the hold on its publications' deletes lapses. Let a rebuild end
+  before rolling back.
+- **What comes back:** `p521` 0.14.0 (RUSTSEC-2026-0662) in the SFTP client of the `dsml`
+  connector, and threshold windows kept in memory only. Prefer fixing forward. The Kerberos
+  library installed for 0.9.3 can stay.
+
+### Rolling back 0.9.2 to 0.9.1
+
+- **Nothing is restored for the format's sake.** 0.9.2 changes neither the store's format nor
+  the console's schema, so `syncdctl rollback --keep-data` is not refused for them, and a
+  package downgrade or `helm rollback` to chart 0.9.1 works on the data as it is. A
+  configuration 0.9.2 accepts works on 0.9.1.
+- **0.9.1 ignores the marks** of whole-entry writes a failed push still owes
+  (`push_owed/<publication>/<entity id>`), so it does not write such an entry whole again.
+- **What comes back:** the faults 0.9.2 fixed, among them Active Directory passwords sent in
+  clear after a failover to a plain-LDAP server, entity history unmasked for a caller naming
+  another view, and SCIM and Entra ID creates that take over another person's account on a name
+  collision. Prefer fixing forward.
+- **Files.** A package file of your own that pins the example custom-functions module needs
+  0.9.1's value again (`732b8651…`).
 
 ### Rolling back 0.9.1 to 0.9.0
 
@@ -3507,6 +3974,11 @@ newer release changed neither the store's format nor the console's schema. Other
 backups taken before the upgrade first: the older engine refuses a store format it cannot read.
 See [Backups on Kubernetes](availability-and-sizing.md#backups-on-kubernetes).
 
+From chart 0.9.4 to 0.9.3, 0.9.3 to 0.9.2, 0.9.2 to 0.9.1 and 0.9.1 to 0.9.0, neither the
+store's format nor the console's schema changed: `helm rollback` is enough. Before going back to
+chart 0.9.2 or earlier, publish a configuration without `auth: kerberos` (see
+[Rolling back 0.9.3 to 0.9.2](#rolling-back-093-to-092)).
+
 From chart 0.9.0 to 0.8.1, and from chart 0.8.1 to 0.8.0, the console's schema changed (60 to
 62, and 58 to 60): restore the console's database dump taken before the upgrade into an empty
 database (drop and create it first), and the engine's volume from the same time, then `helm
@@ -3575,7 +4047,9 @@ Stores written by 0.2.1 and older record no format: they are format 1. 0.3.0 sta
 it. **0.5.0 moved it to format 2**, which keeps a link from each source record to its entity for
 every view that reads it, where format 1 kept one for all views; 0.5.0 and newer migrate a
 format-1 store at their first start, and 0.4.1 and older refuse a format-2 one. 0.5.1 to 0.9.0
-keep format 2, and so does 0.9.1, which adds settings only. New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>`,
+keep format 2, and so do 0.9.1 to 0.9.4, which add settings only (0.9.2 the marks of
+whole-entry writes a push owes, 0.9.3 the thresholds' window and a correlation rebuild's state)
+and no feature. New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>`,
 0.7.0's grants and 0.9.0's resolver answers and identity ledger, are not a format change: an
 older release passes over them. 0.9.0 also adds, without changing the format, an optional
 section at the end of a staged record (the instants its values changed, written once a view
@@ -3607,7 +4081,7 @@ That stops and disables the services; `/etc/syncd` and `/var/lib/syncd` stay.
 
 - [ ] You verified the download: `sha256sum -c SHA256SUMS --ignore-missing`, and for a signed
       release `gpg --verify SHA256SUMS.asc SHA256SUMS` against the release key's fingerprint
-      (0.5.0 to 0.9.1 are unsigned).
+      (0.5.0 to 0.9.4 are unsigned).
 - [ ] `sudo syncdctl status` shows the engine `active, control API answers` and the console
       `active, http://127.0.0.1:8080 answers`.
 - [ ] The console is served over HTTPS (its own certificate, or nginx with
