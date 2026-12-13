@@ -18,7 +18,10 @@ A signed-in user is an administrator when:
 
 With [several directories](configuration.md#several-directories) (v0.0.6), each directory
 has its own `ADMINUSERS` / `ADMINGROUPS`, matched against users and groups of that directory only; an
-administrator from any of them administers the whole portal.
+administrator from any of them administers the whole portal. So whoever controls a secondary
+directory's administrators group (or can create an entry its `ADMINUSERS` names) can make portal
+administrators: connect only directories you trust as much as the primary for this, or leave their
+administrator settings empty.
 
 See [Configuration → Users, groups and administrators](configuration.md#users-groups-and-administrators).
 Administrators see an **Admin** section in the sidebar with **Directory definitions**, **Forms**,
@@ -39,6 +42,8 @@ requires the administrator role.
   `groups:write`), an expiry, and optionally the directories it may use and its own rate limit. The token is
   shown once. It acts as you, with your rights as the directory has them at each call, so it stops working if
   you lose them or your account is disabled. Revoke tokens nobody uses; the list shows each one's last use.
+  From v0.0.14 a token is not created while the audit trail can't be written, and one whose
+  `api.token-created` event fails is revoked at once.
 - **Webhooks** post signed events (`entry.changed`, `group.membership_changed`, `form.submitted`) to an HTTPS
   receiver, optionally for some directories only. The signing secret is shown once; **Send test event** checks
   the receiver, and the delivery log shows what was sent. From v0.0.9 **New secret** asks before it replaces a
@@ -83,6 +88,15 @@ The browser filters by name, OID and description and by source (**All sources**,
 **Custom**). It shows the kind (structural / auxiliary / abstract), inheritance (SUP), MUST/MAY
 attributes, syntax, equality rule, single/multi-value, and which classes use an attribute.
 
+From v0.0.14:
+
+- Typing in the filter stays responsive with a schema the size of Active Directory's: the list
+  follows the typed text a step behind and is marked busy meanwhile.
+- An imported `cn=config` LDIF file keeps long names and OIDs whole where LDIF folded a line inside
+  a word (they were joined with a space before).
+- A directory whose schema can't be read is asked again after 60 seconds, not by every request that
+  needs it; **Pull from directory** always asks at once.
+
 Attribute type fields: **OID** (use your private enterprise arc, for example
 `1.3.6.1.4.1.99999.1.10`), **Names** (the first is primary, the others are aliases), **Description**,
 **Display name (portal only)**, **Superior attribute (SUP)**, **Syntax**, **Equality matching rule**,
@@ -124,13 +138,22 @@ while a directory definition uses it ("Form is used by: ...").
 | **Required** | Must have a value |
 | **Read only** | Shown, never written |
 | **Self-service** | Users may edit this field on their own entry through **My profile** |
-| **Format** | Any text, e-mail address, phone number, URL, number or distinguished name |
-| **Pattern (regular expression)** | The whole value must match |
+| **Format** | Any text, e-mail address, phone number, URL, number, distinguished name or, from v0.0.13, **Date** (`yyyy-mm-dd`; a generalized time is read too), which [entry expiry](configuration.md#entry-expiry) needs |
+| **Pattern (regular expression)** | The whole value must match. From v0.0.14 patterns that a time budget can't stop are refused when the form is saved: repetition counts above 1000, a repeated part that can match nothing (such as `(a*)+`), and back-references. Patterns saved before keep working, with a time budget per value |
 | **Max length** | 1–65536 characters |
 
 Use the arrows to reorder fields, and the buttons to duplicate or remove them. A live **Preview**
 shows the create form. Directory-backed drop-downs load their options only when the form is used in a
 directory.
+
+**Checked alike in the browser and on the server** (v0.0.14). The browser checks a field's pattern
+by translating the server's (Java) pattern into one that matches the same values, and checks URLs,
+dates, e-mail addresses and phone numbers by the server's rules, so a value the form accepts as it
+is typed is not refused on save, and the other way round. A pattern the browser can't translate
+exactly (flags such as `(?i)`, possessive quantifiers, atomic groups, class intersections,
+`\Q…\E`, POSIX and script properties) is checked only when the entry is saved; the
+form editor warns about it instead of refusing it. DNs are parsed in the browser as the server
+parses them.
 
 ### Drop-down options
 
@@ -158,6 +181,16 @@ directory.
     exact LDAP filter. Submitted values are always checked against the directory, including values
     beyond the display limit.
 
+    From v0.0.14:
+
+    - A directory's options are listed and searched only for someone who can set the field (it is
+      editable for them, in the directory or on their own profile); others get just the labels of
+      the values they are shown.
+    - A password attribute (`userPassword`, `unicodePwd`, ... by any name, option or OID) can't be
+      the value, label, sort, search or second-line attribute, nor in a template.
+    - A value many entries share (a department) is no longer refused on save as missing from the
+      source.
+
 ### Schema checks
 
 The editor checks the form against the schema. **Errors** block saving; **warnings** are shown and
@@ -172,6 +205,7 @@ returned with the save.
 | Invalid regular expression | Attribute not allowed by the selected object classes |
 | Multi-valued field on a `SINGLE-VALUE` attribute | `NO-USER-MODIFICATION` attribute not marked read-only |
 | Directory search without a search base, or invalid label template | Exact matching, or a large "load all" list (consider *Search as you type*) |
+| A pattern the checks refuse, or a drop-down attribute that is a password attribute (v0.0.14) | A pattern the browser can't check as it is typed: checked when the entry is saved (v0.0.14) |
 
 ## Directory definitions
 
@@ -183,7 +217,8 @@ compares parsed DNs (RFC 4514), so string tricks cannot escape the namespace. Fr
 also holds for what is written: a create or a change after which the entry would no longer match
 the filter is refused (400, *... it would not match the directory's filter*), judged by the
 attributes the write sets. So with the filter `(department=Sales)`, nobody can save an entry of this
-definition with another department.
+definition with another department. From v0.0.14 the same holds for a change of a group's members or
+owners through group access, a sponsor's renewal and an approval.
 
 | Section | Setting | Description |
 |---|---|---|
@@ -202,6 +237,11 @@ definition with another department.
 | | **Containers for new entries** | Parent DNs where users can create entries (must be within the base DN) |
 | Find the signed-in user | **Self match** | How **My profile** finds the user's own entries: *none*, *entry DN equals the user's DN*, or *entry attribute equals the user's attribute* (for example `member` = user `dn`, `acmeAssignedTo` = user `dn`, `uid` = user `uid`) |
 | Group access (v0.0.7) | **Let users find these groups and request access**, and its settings | For definitions of groups on a read/write directory. See [Group access](#group-access) |
+| Entry expiry (v0.0.13) | **End date field**, **Sponsor field**, **Days of warning**, **Longest extension (days)** | For entries that end on a date, such as contractors: each day the sponsor of every entry ending soon is mailed and the `entry.expiring` webhook event is sent, and sponsors move the end date out under **Sponsored entries** without write access. Off until both fields are chosen. See [Configuration → Entry expiry](configuration.md#entry-expiry) |
+
+From v0.0.14 a definition whose list, search or title attributes include a password attribute is
+not saved (400). Definitions saved before are refused when next saved, and such attributes are
+ignored meanwhile.
 
 Deleting a definition also removes all its permission grants. The audit log records how many grants
 were removed.
@@ -234,6 +274,12 @@ were removed.
     The form linter warns before a form makes a match attribute self-editable. Check definitions
     that match by `mail` or similar: make the field not self-editable, or match on an attribute
     users can't change. Matching by DN (*entry DN equals the user's DN*) is not affected.
+
+    From v0.0.14 it is also refused for a user who can change the user attribute on their own
+    entry through an ordinary **Can view and edit** grant on another definition (one holding their
+    entry whose form lets them edit it), unless they may write the matching definition anyway: they
+    would otherwise be one `mail` change away from a colleague's entry. The message names both
+    definitions. Prefer an attribute nobody can change, such as the DN or `entryUUID`.
 
 !!! example "Demo definitions"
     | Name | Base DN | Scope | Mode | Everyone reads | Self match |
@@ -273,6 +319,10 @@ flowchart TD
 - A grant for the same definition and subject replaces the previous access level. From v0.0.9
   **Revoke** asks for confirmation, naming the user or group and the directory.
 - Read-only definitions accept only view grants.
+- **Grants stored under a definition's slug** (v0.0.14). A grant saved under the definition's URL
+  slug instead of its id was kept but never took effect. From v0.0.14 such grants are accepted and
+  stored under the id; grants already stored under a slug stay without effect until they are saved
+  again on this page.
 - **Several directories (v0.0.6)**: a grant names the directory of its user or group. The
   **Grant access** form then has a directory list, set to the definition's directory; pick another
   to grant to users or groups of another directory (for example a partner forest), and the search
@@ -305,7 +355,8 @@ up. See [Group access → License](#group-access-license).
 ## Group access
 
 *Admin → Directory definitions → Group access* (v0.0.7; owners managing owners, expiring requests,
-open groups and time-limited membership from v0.0.11)
+open groups and time-limited membership from v0.0.11; owners of organizational units from v0.0.12;
+[governed mode](configuration.md#governed-mode) from v0.0.13)
 
 Group access lets the people in a directory find its groups, ask to join one, and have the group's
 owners decide, without anyone holding edit access to the whole definition. It is off until you turn
@@ -323,8 +374,9 @@ it on for a definition whose entries are groups. The definition must be **Read /
 | **Require a reason** | off | A request must say why |
 | **Members may leave on their own** | off | Members can remove themselves; otherwise they ask the owners |
 | **Owners may add and remove owners** (v0.0.11) | off | A group's owners change its owners on the group's page, without write access to the definition. The owner attribute must then be a multi-valued field of the form; otherwise the definition is not saved (*Owners can only change owners the form holds*) |
+| **Owner attribute of organizational units** (v0.0.12) | empty: off | The DN-valued attribute of an organizational unit (or other container) in this namespace that names its owners: people, or groups whose members all count. They create groups directly in their unit and delete the groups directly in it. There is no default, because the standard `organizationalUnit` class has no owner attribute: Active Directory has `managedBy`, other directories need a schema that allows one |
 
-Definitions saved before v0.0.11 keep working as they did: the four new settings are off or empty
+Definitions saved before v0.0.11 keep working as they did: the new settings are off or empty
 until you set them.
 
 How it works:
@@ -345,7 +397,11 @@ How it works:
   decided and why (for example one that somebody else answered meanwhile).
 - **Owners manage members** on the group's page: find people by name, login or e-mail to add them,
   and remove members. This is the only write group access allows; owners can't edit the group's
-  other attributes unless they hold **Can view and edit** on the definition. From v0.0.11:
+  other attributes unless they hold **Can view and edit** on the definition. From v0.0.14 owners add
+  only people (entries under the user search base that the sign-in filter matches, or for
+  `memberUid` a person's login); adding a group or another entry as a member takes write access to
+  the definition. Members that aren't people are listed and exported by their DN's first value
+  (RDN), not their name. From v0.0.11:
     - **Add from a list** takes pasted logins, e-mail addresses or DNs, one per line (at most 200).
       A line must name exactly one person of the directory, by login name, e-mail address or DN.
       The owner sees who was found (and who is **Already a member**), which lines nobody matches
@@ -379,6 +435,19 @@ How it works:
       import, a bulk change, the integration API, the directory itself) have none. A record whose
       member is no longer in the group is dropped, and adding the person again without a date
       clears it.
+    - From v0.0.14 a member removed anywhere in the portal (the directory editor, the bulk tool,
+      the integration API, an import) loses the end date at once, so being added again later
+      doesn't bring it back. Renaming a group or a member in the portal keeps the end dates with
+      them; deleting a group drops its end dates. A group the definition no longer shows (its
+      filter or base changed) keeps its end dates until it is back; they are dropped, and recorded
+      as `group.membership-end-date` by the system with `details.why`, only when the group is gone
+      from the directory, or the directory or its group access is removed. When the directory's
+      answer to an approval or a member change is lost, the portal reads the group again: if the
+      change is there, the end date stays and the request is approved. A group or record the hourly
+      job can't read or act on is logged and skipped, and the others are handled.
+    - Approving a request of someone who is already a member (an owner added them meanwhile)
+      leaves their membership and its end date as they are (v0.0.14); the audit event says
+      `alreadyMember: true`.
     - A member the directory won't let go (for example the last member of a group whose form
       requires one) stays: `group.membership-expired` is recorded as failed, and the portal tries
       again a day later.
@@ -390,6 +459,44 @@ How it works:
 - **Past requests** (v0.0.11). On the group's page, those who manage it see its closed requests,
   newest first, 20 a page: who asked and why, who approved or rejected it (or that it was withdrawn
   or expired), when, and the note. As long as the portal keeps them (a year).
+- **Owners of an organizational unit create and delete its groups** (v0.0.12), where **Owner
+  attribute of organizational units** is set. The units are the base DN's own entry and, with scope
+  *sub*, the containers below it (`organizationalUnit`, `organization`, `container`, `domain`,
+  `builtinDomain`, `locality`, `country`, `nsContainer`). The attribute names people, or groups
+  whose members all count, as a group's owner attribute does. Their owners don't need write access
+  to the definition for this.
+    - **New group** on the Group access page, for someone who owns a unit: they pick the unit if
+      they own several and fill in the directory's own form for a new entry, so its required
+      fields, its validation and the definition's filter apply. The group goes directly into that
+      unit, and the server refuses any other parent. The creator becomes the group's owner and,
+      where the form or the object class requires a member, its first member, unless they name
+      others.
+    - **Delete group** on the page of a group directly in a unit they own, after a confirmation that
+      names the group. The directory is asked who owns the unit at that moment. Owning a unit gives
+      nothing over the groups of the units below it. Open requests to join the group are closed as
+      rejected with the note *The group was deleted.*, and its end dates dropped.
+    - Owning a unit gives nothing else: no access to the directory's other pages, and no say over
+      the members of groups one doesn't own. Those who may edit the definition keep creating and
+      deleting in the directory editor. Both need the `directory-editor` license feature, and a
+      license that isn't read-only.
+    - Owning a unit does mean control of every group directly in it, owned or not: an owner can
+      delete one and create a group of the same name, which they then own, with the members they
+      choose (administrators' groups excepted, below). Give a unit's ownership only to people you
+      would let own each group in it.
+- **A group deleted or renamed elsewhere** (v0.0.14). A group deleted in the directory editor, the
+  bulk tool or the integration API has its open requests closed as rejected, by the portal
+  (`group.access-rejected` by the system, `details.via` `group-change`); a group renamed there keeps
+  them, under its new name. Approving a request for a group deleted outside the portal closes it
+  (409, *The group no longer exists.*) instead of leaving it open.
+- **Administrators' groups are guarded** (v0.0.14). A group whose members are portal administrators
+  (a directory's `ADMIN_GROUPS`, or an `SSO_*_ADMIN_GROUPS` entry given as a DN) is never open, and
+  only an administrator or someone who may edit the definition can approve a request for it, add
+  members or owners, change an end date, or delete or create it as an owner of its unit (403 for
+  anyone else). Requests can still be made, and removing members works as for other groups. If the
+  **Open groups** filter matches such a group, the API logs a warning at startup.
+- **Governed mode** (v0.0.13). With the ENS identity governance console configured for a directory,
+  its groups' requests are decided by the console's approval workflows instead of the owners. See
+  [Configuration → Governed mode](configuration.md#governed-mode).
 - **Audit and webhooks.** Requests and decisions are audited (see [Audit log](#audit-log)). A
   membership change is the usual `entry.update` event, and its `details.via` says why someone
   without write access could make it: `group-access-request`, `group-owner`, `group-leave` or,
@@ -398,11 +505,17 @@ How it works:
   `details.via` `group-owners`; an end date set, changed or removed is
   `group.membership-end-date`; and a member removed after their end date is an `entry.update` by
   the system with `details.via` `group-membership-expired`, the webhook, and a
-  `group.membership-expired` event.
+  `group.membership-expired` event. From v0.0.12 a group created or deleted by an owner of its
+  organizational unit is the usual `entry.create` or `entry.delete`, with `details.via`
+  `group-container-owner` and the `entry.changed` webhook an editor's create or delete sends; the
+  open requests closed with a deleted group are `group.access-rejected` with the same `via`.
 - **Storage.** Requests are kept in `group-access-requests.json` in the data directory, or in the
-  shared database when one is configured. Closed requests are kept for a year (at most 5,000); the
-  audit trail keeps them for good. End dates are kept in `group-membership-expiries.json`, or in
-  the shared database's table `dsp_group_membership_expiry` (the file is imported once).
+  shared database when one is configured: from v0.0.14 in the table `dsp_access_request`, one row
+  per request (Flyway V15; before, one shared document written whole on every change). Closed
+  requests are kept for a year (at most 5,000); the audit trail keeps them for good. End dates are
+  kept in `group-membership-expiries.json`, or in the shared database's table
+  `dsp_group_membership_expiry`. A file found at the first start with the database is imported
+  once (from v0.0.14 renamed `*.json.imported`).
 
 !!! warning "Expiry pauses unless the license is in full effect"
     The two jobs that close expired requests and remove members after their end date run only
@@ -418,7 +531,7 @@ How it works:
 |---|---|
 | `directory-editor` and `self-service-profile` | Available |
 | `directory-editor` only | Available |
-| `self-service-profile` only | Available: users look groups up, ask to join and leave, and owners decide and manage members, although the **Directories** menu is hidden. Administrators and editors still approve. **Export CSV** on a group's page is not offered: it needs `directory-editor` |
+| `self-service-profile` only | Available: users look groups up, ask to join and leave, and owners decide and manage members, although the **Directories** menu is hidden. Administrators and editors still approve. **Export CSV** on a group's page, and creating and deleting groups as an owner of an organizational unit (v0.0.12), are not offered: they need `directory-editor` |
 | Neither | Off: `/api/groups/**` answers 403 `feature_not_licensed`, and **Group access** is not in the menu |
 | Several directories without `multi-directory` | Only the first directory's group directories take part; users of other directories see none |
 
@@ -428,7 +541,9 @@ approval. Grants and `white-pages` don't change who may look groups up or ask to
 !!! example "Demo"
     The demo turns group access on for **Groups**. Carol Chen co-owns *engineering* (and, from
     v0.0.11, may change its owners), *directory-admins* doesn't take requests, *social-club* is
-    open to join, and requests expire after 30 days.
+    open to join, and requests expire after 30 days. From v0.0.12 Carol Chen also owns the unit
+    `ou=groups` (the demo names a unit's owners in `seeAlso`, the one DN attribute the standard
+    class allows), so she creates and deletes groups there.
 
 ## Metrics dashboards
 
@@ -463,9 +578,26 @@ Chart settings:
     Administrators may chart any attribute of a directory's object classes. Other users are limited
     to the attributes the directory shows them (form fields, list columns and the title attribute) and
     to entry timestamps. The same rule applies to extra filters. Password attributes can never be
-    charted or filtered on. User-supplied regular expressions run with a time budget.
+    charted or filtered on. User-supplied regular expressions run with a time budget (from v0.0.14
+    50 ms per value and 2 seconds per chart), so a pathological pattern fails that chart instead of
+    tying up the server. From v0.0.14 patterns the budget can't stop are refused when they are
+    entered: repetition counts above 1000, a repeated part that can match nothing (such as
+    `(a*)+`), and back-references. Values longer than 4096 characters are not matched.
 
 Creating, changing and deleting dashboards is recorded in the audit log.
+
+From v0.0.14:
+
+- **Dates are grouped in UTC**, whatever the browser's or server's time zone, and weeks start on
+  Monday.
+- **A breakdown tells apart at most 20,000 distinct values**; values first seen after that are
+  counted under "Other" (shown as, say, "Other (19995+)"), and the chart says so. An "over time"
+  chart shows at most its last 1000 periods; a running total still includes earlier entries.
+- **A chart that can't be computed** from the entries shows an error on its own; the dashboard's
+  other charts are unaffected. Identical charts on one dashboard are computed once, and when several
+  people ask for the same chart at the same time it is computed once for all of them.
+- **Moving, renaming or resizing a chart in the dashboard editor**, or changing its chart type,
+  doesn't compute the charts again; changing what a chart measures does.
 
 From v0.0.11 a dashboard's results stay as they are, for each viewer, until that viewer clicks
 **Refresh** (or reloads the page in the browser): opening the dashboard again shows them with the time they were computed and does not
@@ -521,10 +653,16 @@ Running and results:
 - The latest result of each saved analysis is kept on disk (`DATA_DIR/analysis-results/`) and
   reopens later. It is marked out of date when the analysis settings change afterwards.
 - Running with unsaved changes keeps the saved result and shows the draft's result separately
-  (*Results of an unsaved analysis*).
+  (*Results of an unsaved analysis*). From v0.0.14 each administrator keeps one draft result, which
+  their next draft run replaces once it succeeds (whichever analysis it was for), and a saved
+  analysis's task keeps only the run's summary: its findings are the stored result's until the
+  analysis runs again.
 - Counts cover every entry read. The list of individual findings is capped at
   `ANALYSIS_MAX_ISSUES` (default 50,000). The server pages, filters (by rule, severity, source and
-  status) and searches the findings.
+  status) and searches the findings. From v0.0.14, when a quality check finds more than that, it
+  keeps the worst (errors before warnings), not the first ones found; comparison rows are still
+  capped in the order they are found. A value a rule's pattern can't be checked against within its
+  limits is reported as a finding (*Could not be checked against ...*).
 - **CSV download** includes every finding that matches the current filters, not just the page shown.
   Each export is recorded in the audit log (`analysis.export`).
 - Each finding links to the entry.
@@ -542,18 +680,20 @@ application. The format, the outputs to Splunk and syslog, and integrity checkin
 
 | Recorded | Activity names | Includes |
 |---|---|---|
-| Entries created, updated, renamed, deleted (through a directory or **My profile**) | `entry.create`, `entry.update`, `entry.self_update`, `entry.delete` | Each changed attribute's values before and after. A delete keeps everything the entry held; a rename records `previousDn`. From v0.0.9 an update whose rename the directory refused after its other changes were made is recorded as what was done (a success), with `partial` saying that it was not renamed |
-| Sign-ins and sign-outs (password or certificate) | `auth.login`, `auth.logout`, `auth.lockout` | For failures: the name tried, or the certificate subject, serial and issuer, and the reason. From v0.0.9 a wrong or revoked token presented to the audit pull API (`/api/audit/events`) is recorded as a failed `auth.login` with `method` `api-token` and the source address, never the token; repeats from one address within a minute are folded into one more event with a count. A certificate header that did not come from the portal's proxy is recorded with `reasonCode` `untrusted_certificate_header` and the connecting `peerAddress`. A revoked certificate, or one whose status is unknown, is recorded with `certificate_revoked` or `revocation_unknown`. A sign-in before the consent banner was acknowledged is recorded with `consent_required` |
-| Sessions ending | `auth.session-expired` | The reason: `idle`, `absolute`, `concurrent`, `account-removed` or, from v0.0.9, `account-disabled` (the directory marks the account disabled or locked) |
+| Entries created, updated, renamed, deleted (through a directory or **My profile**) | `entry.create`, `entry.update`, `entry.self_update`, `entry.delete` | Each changed attribute's values before and after. A delete keeps everything the entry held; a rename records `previousDn`. From v0.0.9 an update whose rename the directory refused after its other changes were made is recorded as what was done (a success), with `partial` saying that it was not renamed. `details.via` says why someone without write access could make a change (group access, and from v0.0.13 `sponsor-renewal`). From v0.0.14 each entry an import writes names the request the import came from (address, user agent, request id and session), also when the import runs as a background task |
+| Entries ending soon (v0.0.13) | `entry.expiring` | The daily notice to an entry's sponsor ([entry expiry](configuration.md#entry-expiry)) |
+| Imports | `data.imported` | From v0.0.14 an import with rows that failed is recorded with severity `warning` and the reason *N of M rows failed*; its outcome stays **Success**, since the other rows were written |
+| Sign-ins and sign-outs (password or certificate) | `auth.login`, `auth.logout`, `auth.lockout` | For failures: the name tried, or the certificate subject, serial and issuer, and the reason. From v0.0.9 a wrong or revoked token presented to the audit pull API (`/api/audit/events`) is recorded as a failed `auth.login` with `method` `api-token` and the source address, never the token; repeats from one address within a minute are folded into one more event with a count. A certificate header that did not come from the portal's proxy is recorded with `reasonCode` `untrusted_certificate_header` and the connecting `peerAddress`. A revoked certificate, or one whose status is unknown, is recorded with `certificate_revoked` or `revocation_unknown`. A sign-in before the consent banner was acknowledged is recorded with `consent_required`. From v0.0.14 sign-in attempts refused by `LOGIN_RATE_LIMIT_PER_MINUTE` are one failed event per network block and minute, with `details.count`, and of the attempts refused after a lockout only the first in its window is recorded |
+| Sessions ending | `auth.session-expired` | The reason: `idle`, `absolute`, `concurrent`, `account-removed`, from v0.0.9 `account-disabled` (the directory marks the account disabled or locked) or, from v0.0.14, `replaced-by-sign-in` (another user signed in in the same browser) |
 | The consent banner | `auth.consent-acknowledged` | The client address |
 | Password changes | `auth.password-changed`, `auth.password-reset` | A password attribute changed by the user themselves (`changed`), or by someone else through a directory (`reset`). The value is never recorded |
-| Refused requests | `access.denied` | Method, path and reason (role, license, feature, CSRF header, the portal's own permission checks). Identical denials within 60 seconds are folded into one event with a count. From v0.0.9, when a client is refused on very many different paths at once, further denials are folded per person and reason whatever the path (`anyPath`) |
+| Refused requests | `access.denied` | Method, path and reason (role, license, feature, CSRF header, the portal's own permission checks). Identical denials within 60 seconds are folded into one event with a count. From v0.0.9, when a client is refused on very many different paths at once, further denials are folded per person and reason whatever the path (`anyPath`). From v0.0.14 refusals of requests that are not signed in are folded per reason and network block (`details.network`, the /24 or /64) whatever the path, with a sample in `details.paths` and `details.distinctPaths` |
 | Configuration changes | `grant.save`, `grant.revoke`, `definition.*`, `form.*`, `schema.import`, `schema.attribute_type.save/delete`, `schema.object_class.save/delete`, `dashboard.*`, `analysis.*` | The settings that changed, before and after |
-| Group access requests (v0.0.7) | `group.access-requested`, `group.access-cancelled`, `group.access-approved`, `group.access-rejected` and, from v0.0.11, `group.access-expired` (by the system) | The group; for a decision also the request, the requester and the owner's note. From v0.0.11 also `until`: the end date asked for, or the one an approval granted; and for an expired request `afterDays`. The membership change itself is an `entry.update` with `details.via` |
+| Group access requests (v0.0.7) | `group.access-requested`, `group.access-cancelled`, `group.access-approved`, `group.access-rejected` and, from v0.0.11, `group.access-expired` (by the system) | The group; for a decision also the request, the requester and the owner's note. From v0.0.11 also `until`: the end date asked for, or the one an approval granted; and for an expired request `afterDays`. The membership change itself is an `entry.update` with `details.via`. From v0.0.13 a governed request says `governed` and `governanceRequest`. From v0.0.14 an approval of someone already a member says `alreadyMember: true`, and the requests closed because their group was deleted outside group access are `group.access-rejected` by the system with `details.via` `group-change` |
 | Group membership end dates (v0.0.11) | `group.membership-end-date`, `group.membership-expired` (by the system) | `group.membership-end-date`: the group and the member with the date before and after, or, for members added with an end date, the members, their number and the date. `group.membership-expired`: the group, the member and the date; **Failed** when the directory refused to remove the member. The removal itself is an `entry.update` by the system with `details.via` `group-membership-expired` |
-| The license | `license.installed`, `license.rejected`, `license.mode-changed` | The reason for a rejection; the old and new mode |
+| The license | `license.installed`, `license.rejected`, `license.mode-changed` and, from v0.0.14, `license.clock-reset` | The reason for a rejection; the old and new mode; for a reset of the recorded time, the time before and after (see [Configuration → License checks](configuration.md#license-checks)) |
 | Exports | `analysis.export`, `data.exported`, `audit.exported` | Which analysis, run or filter |
-| The audit trail itself and the system | `audit.*`, `system.started`, `system.stopped`, `job.*` | See [Audit logging](../audit-logging.md#what-is-recorded) |
+| The audit trail itself and the system | `audit.*`, `system.started`, `system.stopped`, `job.*` | See [Audit logging](../audit-logging.md#what-is-recorded). From v0.0.14 also `audit.retention-blocked` (**Audit retention blocked**): events older than the retention period had to stay, because an output has not delivered them or a long run of events carries later times (a clock that was ahead) |
 
 Every event records who did it (with their DN and sign-in method), the client address, an outcome
 (**Success**, **Denied** or **Failed**) and a severity. Requests that fail validation and saves that
@@ -564,7 +704,16 @@ The page searches all retained history, newest first, by time range, category, a
 severity, person, target, source address and free text. It shows 50 events per page. An entry's
 **History** button opens the log filtered to that entry, including events from before a rename. A
 search reads at most `ENS_AUDIT_QUERY_MAX_SCAN` events (2,000,000 by default) and says when it
-stopped there. From the page you can also:
+stopped there. From v0.0.14:
+
+- a search also stops after 20 seconds, and says so;
+- the page counts matches only up to ten pages past the one shown (for example "551+ events · page 1 of 12+");
+- two searches or exports run at once per API instance; a third waits up to 5 seconds, then is
+  refused (*busy*, 429);
+- the search, person, target and source address boxes follow the address when it changes by
+  navigation (Back, a link), instead of keeping the old text.
+
+From the page you can also:
 
 - **Export** the current filter (up to 100,000 events) as CSV or NDJSON;
 - **Verify integrity** of the hash chain. After retention has deleted old events, the oldest
@@ -575,9 +724,20 @@ stopped there. From the page you can also:
   able to rewrite both the events and the record is caught only by the copies your SIEM holds.
   The portal keeps no separate record of its newest event, so events removed from the end of
   the store are not reported either (see
-  [what Verify integrity checks](../audit-logging.md#what-verify-integrity-checks));
+  [what Verify integrity checks](../audit-logging.md#what-verify-integrity-checks)). From v0.0.14
+  one check runs at a time (a second is refused while it runs), and events added while it runs no
+  longer make it report a broken chain;
 - see each output's **Delivery** status;
-- create and revoke **API tokens** for a SIEM to pull events.
+- create and revoke **API tokens** for a SIEM to pull events. From v0.0.14 a token expires: **Expires
+  after (days)** when it is created, 90 by default (or `API_TOKEN_MAX_DAYS` if lower), at most
+  `API_TOKEN_MAX_DAYS`; tokens made before
+  v0.0.14 expire 90 days after the upgrade. The list shows each token's expiry and an **Expired**
+  badge. Only an administrator by the directory (`ADMIN_USERS` / `ADMIN_GROUPS`, not a single
+  sign-on provider's groups) can create one, and each pull checks, at most once a minute, that the
+  token's creator still is one: once they are not (or their account is gone, disabled or locked),
+  pulls get 401; while the directory can't be read, 503. When retention removed events a client had
+  not read yet, the pull's answer says so (`X-Audit-Pruned-Through`); see the
+  [API reference](api-reference.md#audit-log).
 
 The page works whatever the license says. How long events are kept is an operator setting,
 `ENS_AUDIT_RETENTION_DAYS` (default: keep everything); see the

@@ -121,7 +121,9 @@ unloaded. So `/api/check/out` is the one unauthenticated check-in endpoint. The 
 address; a logout with a usable `sessionId` never is.
 
 Each event also carries the workstation's computer name, so someone signed in on two PCs is read
-correctly: a lock on one is not hidden by an event on the other.
+correctly: a lock on one is not hidden by an event on the other. From 0.0.13 it also carries an id
+and the time it happened: the agent sends an event again when it got no answer or the server could
+not take it for the moment, and the server stores it once, at the time it happened.
 
 ## Components
 

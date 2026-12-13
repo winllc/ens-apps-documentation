@@ -15,7 +15,11 @@ configurations. The YAML keys are listed in
 It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing in the rule language, nor do 0.9.1 (tag
 `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit
-`5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release). Two fixes change how
+`5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`,
+the latest release). 0.10.0 changes how failing rules are logged (a few times a minute per rule;
+see [Error policies](#error-policies)), reads each `unique()` claim once per compute rather than
+twice, and has the Studio's preview read the version's packages itself
+([User guide](user-guide.md#the-computed-attribute-studio)). Two fixes change how
 rules behave: from 0.9.2 an `only_if_empty` attribute whose source value is gone gets its
 rule's value at once, not at the next full sync ([Value modes](#value-modes)), and from 0.9.4 a
 store error while `unique()` looks for a free value fails the rule instead of counting the
@@ -514,7 +518,11 @@ it, and the full sync that follows releases the entities. Quarantined entities s
 
 Every rule error counts in the `syncd_rule_errors_total` metric (alert `SyncdRuleErrors`)
 and is logged at debug level with the view, attribute and error. A failing flow is
-logged as a warning; flows have no error policy.
+logged as a warning; flows have no error policy. From 0.10.0 the warnings of a failing rule
+(a flow, a publication expression, a DN value, an initial password) are logged for its first 10
+failures a minute; the next warning after those carries `not_logged`, how many were not, and
+the rest go to debug level (`RUST_LOG=info,syncd_engine=debug` shows every one). The count holds
+every failure. Up to 0.9.4 a rule failing on every entity logged a warning for each.
 
 **Publication expressions** have no error policy either. Since 0.5.5 an error in one keeps what
 is in the target: a publication `filter` that fails on an entity leaves its entry as it is

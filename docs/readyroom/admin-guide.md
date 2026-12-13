@@ -87,6 +87,7 @@ each linked to their details page, with where the role comes from: `application.
 | Request a status that needs approval; follow one's own requests (**Approvals**) | ✓ | ✓ | ✓ |
 | Approve or reject requests, and record a status on someone's calendar | people they decide for: their direct reports in the directory, and the people they are a delegate of | as USER | everyone except themselves |
 | Set someone's **working days** and start date | people they decide for | as USER | everyone except themselves |
+| Set someone's **time zone** beyond what they may choose themselves (from 0.0.13) | people they decide for | as USER | everyone except themselves |
 | **Correct check-in records** (void, note, add) | – | – | everyone except themselves |
 | Set a person's **delegates**; the **Delegates** review page | – | – | ✓ |
 | Download one's own data (**My data**) | ✓ | ✓ | ✓ |
@@ -211,7 +212,10 @@ person a day, and each run tries again. The job's count of alerts sent (in its l
 which show in the bell as soon as they are recorded. A job of its own sends their emails every 30 seconds, so an email
 follows its alert within about half a minute. An alert whose email the mail server did not take is
 emailed again by that job, for up to a day, while nobody has answered it. A mail server that does
-not answer delays the emails, never the alerts.
+not answer delays the emails, never the alerts. From 0.0.13 an email the mail server refuses for its
+own reason (usually the recipient's address) is tried again after 1, 2, 4 ... minutes, at most two
+hours apart, and given up on after 8 refusals (`Giving up on the e-mail of alert <id> ...` in the
+log); the alert stays in the bell and on Home, and newer alerts' emails go first.
 
 **One person's problem does not stop the others** (from 0.0.11). A delegate or a group's alternate
 manager stored as something that is not a DN is left out of the alert (`Not alerting <dn> about
@@ -329,6 +333,18 @@ letter for each day worked and a dot for each day off: `MTWTF..` is Monday to Fr
 Monday to Wednesday.
 
 Nobody's schedule changes on upgrade: everyone keeps Monday to Friday until someone sets otherwise.
+
+### Time zone
+
+A person's time zone decides when their day starts and when their absence alert goes out. From
+0.0.13 people choose on their own profile only among the listed region zones, within
+`application.events.max-self-set-zone-shift` (1 hour by default) of their site's zone: a far zone
+picked on their word alone would hold their alert back by hours. For someone who really works in a
+farther zone, the people who set their working days set it: on the person's details page, under the
+**Working days** card, pick it in **Time zone** and choose **Save time zone**; *Their site's time
+zone* sets it back. Administrators can set anyone's, except their own. The change is audited as
+`person.updated` (`details.via` `details`), with the old and new zone. Zones people chose before the
+upgrade are kept, also when they save their profile without changing it.
 
 ## Correcting check-in records
 

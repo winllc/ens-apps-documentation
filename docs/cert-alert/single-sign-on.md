@@ -21,6 +21,12 @@ It is never matched as an e-mail address or a name: an `email` claim is not used
 looks like an address must be the entry's real uid. Somebody the directory does not hold is
 refused. The provider says who somebody is; the directory says whether CertAlert serves them.
 
+From 0.0.9 the entry is also read from the directory itself as the sign-in is made: an entry that
+has been deleted (but is still cached, until the next prune), or is disabled or locked, is refused,
+recorded as a failed `auth.login` saying which, and so is a sign-in while the directory cannot be
+read, unless `CERT_ALERT_SIGN_IN_WHEN_UNREACHABLE=allow`. The session it starts then lasts as any
+other does. See [Configuration → Standing in the directory](configuration.md#standing-in-the-directory-at-sign-in-cert-alertsecuritysign-in).
+
 **Which claim to match on.** Prefer one the person cannot change: an immutable identifier the
 provider takes from the directory, such as an on-premises `samAccountName`, `uid` or DN synchronised
 into the provider, or an `employeeID`. `preferred_username` and similar claims are often editable by
@@ -60,11 +66,19 @@ the person or a tenant administrator.
       HttpOnly, Secure, SameSite=None, sent only to the assertion consumer). **SAML therefore needs
       HTTPS.**
 
+From 0.0.8 every request to the identity provider (SAML metadata from a URL; OIDC discovery,
+token, user info and key set) has 5 seconds to connect and 10 seconds for each read, so a provider
+that stops answering fails a sign-in rather than holding it.
+
 Sign-ins and refusals are recorded in the audit trail as `auth.login` with method `oidc` or `saml`,
-and the reason for a refusal. The account menu shows **signed in via OIDC** or **signed in via SAML**.
+and the reason for a refusal. From 0.0.9 repeated failures for one name, address and reason within
+a minute are one more event with `details.count`, the first, and the first `alert`, written at
+once. The account menu shows **signed in via OIDC** or **signed in via SAML**.
 
 With the [notice and consent banner](security.md#notice-and-consent-banner) on, a single sign-on is
-held at the banner like any other sign-in.
+held at the banner like any other sign-in. The service provider's SAML metadata
+(`/saml2/service-provider-metadata/**`) is not: from 0.0.9 an identity provider fetching it by URL
+gets the XML, not a redirect to the banner.
 
 ### Signing out
 
@@ -308,9 +322,11 @@ verifying the audit chain, saved views (an auditor keeps views of their own), si
 agreeing to the consent banner. From 0.0.3 the inventory export is one of them too (a
 `POST` for its CSRF token, audited as `inventory.exported`): an auditor may export the rows they can
 already read. From 0.0.7 the email template preview is one of them as well: it renders a draft
-and saves and sends nothing. The two post-quantum exports are not (see
-[Security → Permissions matrix](security.md#permissions-matrix)). The pages hide what an auditor
-cannot use, and the account menu reads **Auditor**.
+and saves and sends nothing. The two post-quantum exports were not in 0.0.7; from 0.0.8 they are,
+with the PDF report (see [Security → Permissions matrix](security.md#permissions-matrix)), and from
+0.0.9 so is the audit log's export, which became a `POST`. The pages hide what an auditor cannot
+use (from 0.0.8 a server's contact editing, probe and post-quantum test; from 0.0.9 a person's
+address edits), and the account menu reads **Auditor**.
 
 ### Roles from directory groups
 
@@ -385,3 +401,17 @@ From 0.0.4:
   restart.
 - `X-Forwarded-For` is followed only through the proxies in `ENS_X509_TRUSTED_PROXIES`; the
   addresses given to the provider still come from `public-url` alone.
+
+From 0.0.8:
+
+- Every request to the identity provider has time limits (5 seconds to connect, 10 for each read).
+- Auditors may download the post-quantum exports.
+
+From 0.0.9:
+
+- A single sign-on is refused for an entry the directory has deleted, disabled or locked, and,
+  by default, while the directory cannot be read (`CERT_ALERT_SIGN_IN_WHEN_UNREACHABLE=allow`
+  signs people in from the cache instead). The service account must read the lock attributes
+  listed for [API tokens](api-reference.md#api-tokens).
+- With the consent banner on, the service provider's SAML metadata is served to the identity
+  provider without the banner.

@@ -391,7 +391,15 @@ See [Configuration](configuration.md) for the settings, and
 ## The store
 
 The store is a RocksDB database in `engine.data_dir` (`/var/lib/syncd/engine` on a packaged
-install), with LZ4 compression and a shared block cache of `engine.cache_mb`.
+install), with LZ4 compression and a shared block cache of `engine.cache_mb`. From 0.10.0 the
+block cache is RocksDB's hyper clock cache, which a full sync's many threads read without taking a
+lock, and the filter and index blocks of the store's files are pinned in it for as long as their
+files exist (about 24 MiB per million entities; if they outgrow `cache_mb`, the cache grows past
+it by the difference). A transaction resolves its column families once rather than for every
+key. From 0.10.0 an entity's history records a multi-valued attribute that keeps more than 16 of
+its values (a large group's members) by the values that went and came, listed in the entry's
+`partial` list, which 0.9.4 and older cannot read (see
+[Store format](install.md#store-format)); every other entry is byte for byte as before.
 
 | Column family | Key | Value |
 |---|---|---|
@@ -509,7 +517,9 @@ sequenceDiagram
   store (in parallel) and continues from its checkpoints. From 0.9.4 the hot index is sharded by
   source rather than held under one lock, a commit applies its changes to it before the HA
   follower sees them, and a join index is sized at start from the entities that have its
-  attribute.
+  attribute. From 0.10.0 the join index's keys are made in place, without an intermediate
+  string (a restart at 3 million people took 9.77 to 9.92 s rather than 10.17 to 10.48 s in the
+  audit's measurement), and a change moves only the keys that changed.
 
 ## The run loop and long operations
 
@@ -520,7 +530,7 @@ operations** that keep it busy:
 |---|---|
 | Full sync | `syncd full-sync`, the console's run of that kind, and every configuration reload. It recomputes every entity a page at a time (8 192 entities), then reconciles |
 | Reconciliation | Every `engine.reconcile_interval_secs` (by default `engine.scrape_interval_secs`, one hour), and on demand. It plans every entity of every publication against what was exported |
-| A full read's deletes | When a scrape or delta full read finds records gone, applied a page at a time |
+| A full read's deletes | When a scrape or delta full read finds records gone, applied a page at a time. From 0.10.0 the read's checkpoint is committed only with the last page: up to 0.9.4 a stop (or an HA lease loss) in the middle left the remaining deletes in memory only while the checkpoint was committed, so a streaming source never read them again and those records stayed until the next full read |
 | Configuration reload | `ApplyConfig` (publishing from the console, or `syncd apply-config`) |
 | Push (from 0.9.2) | `syncd push`, and **Push** or **Push all** in the console. It reconciles the publication, so the changes it owes go through their usual gates, then writes every entry it exported that is still in scope as its whole entry, and its computed groups in full: what the target lacks is added, what differs is overwritten. A write that fails is marked in the store and written whole again by the next reconciliation, `syncd retry` or a restart |
 | Correlation rebuild (from 0.9.3) | `syncd correlation rebuild --view <view>` (`RebuildView`). The engine restarts; before the views load it forgets the view's entities, links, manual joins and unjoins, waiting records, quarantine and quality findings, `unique()` claims and identity ledger, and the registry's answers for its sources; then a full sync with the sources stopped correlates every record again, a page at a time. Each publication of the view holds its deletes until they are approved or a reconciliation finds none |
@@ -545,7 +555,12 @@ reconciles). From 0.9.4 the run loop yields after each page of its long sweeps a
 could before use up the runtime's cooperative budget and starve it; and a source that finishes its
 own full read during one of the sources' turns in a full sync's last, paged phase no longer
 replaces the queue the sync is working through (the two are merged; before, records not yet
-correlated, and those to be read again, were left until the next full sync or restart). Status always answers. A stop request is checked between pages, so the engine
+correlated, and those to be read again, were left until the next full sync or restart). From
+0.10.0 a source's turn during a full sync is committed before the next page begins, so two
+transactions no longer write the same entities; and the run loop records when it last went round
+(at least every second while it waits for work), which the metric
+`syncd_loop_last_turn_timestamp_seconds` and the alert `SyncdLoopStalled` watch, with the source
+queue's depth beside it (`syncd_source_queue_events`). Status always answers. A stop request is checked between pages, so the engine
 stops within a page of work. A full sync that is interrupted records how far it got and resumes
 at the next start.
 
@@ -632,6 +647,19 @@ From 0.5.0:
   whose error contains a text) removes dead letters in bulk without retrying them. It keeps those
   a failed push still owes in full and those waiting for their initial password, which nothing
   else would write once discarded.
+- From 0.10.0 an LDAP write the directory refused as loaded (busy, unavailable, or an
+  administrative limit reached) is sent once more after a short pause; only a second refusal is
+  a dead letter. The publication's writes in flight at once then follow an **export window**:
+  it starts at 8, grows by one after each window's worth of writes the directory took without
+  saying it was loaded, while their average time stays within one and a half times the
+  directory's usual, is halved when it says it is loaded, and never exceeds `max_inflight`.
+- **A large group written in full** (from 0.10.0): a replace of more than 1,000 values (a group's
+  members written whole, by a drift revert, `syncd push` or a startup check) is sent as the
+  difference from what the entry holds, read from the directory: the adds, then the deletes,
+  each in chunks, comparing DNs as DNs. Up to 0.9.4 it was a replace of the first 1,000
+  members followed by adds of the rest, so the group held 1,000 members until the last add,
+  and kept only those if a later chunk failed. A leaver leaves its groups without the engine
+  reading every member of each.
 - A `dsml` target (from 0.6.0) that writes a file per interval sends nothing to the queue: a
   file that cannot be written (the directory gone, a full disk, the SFTP server down) leaves its
   exports in the store, is tried again within a minute, and the target shows as down meanwhile.
@@ -988,10 +1016,16 @@ to 0.7.1 restores the database too. **0.8.1 takes it to 60** (`0059_identity_ent
 correlation proposals and their records, CSVs of decisions, dismissals, escalation routes,
 tickets, episodes and scan positions, and the installation's key for ticket references).
 0.9.1, 0.9.2, 0.9.3 and 0.9.4 keep it at 62, so a rollback among them keeps the database.
+**0.10.0 takes it from 62 to 66**: `0063_self_service_confirmation` (when and by whom an account
+was confirmed for self-service), `0064_scim_page_keys` (an unlogged table of SCIM page keys,
+shared by every console replica), `0065_account_person` (the person an account belongs to, for
+four eyes) and `0066_leave_events` (an index for the leavers report, built `CONCURRENTLY`); a
+rollback to 0.9.4 restores the database.
 
 | Table | Holds | Migration |
 |---|---|---|
-| `users` | Accounts: username, display name, password hash (PHC string, or none for single sign-on accounts), forced change, disabled, failed sign-ins, lock time, OIDC subject, break-glass flag; from 0.5.0 the last sign-in (when, how, from where) and the sign-in attempts refused since; from 0.5.5 until when a one-time password an administrator issued is good (`one_time_until`). Its `role` column is dropped in 0.5.0 | `0001_init`, `0004_oidc`, `0005_local_sign_in`, `0019_sign_in_policy`, `0021_role_assignments`, `0029_motd_last_sign_in`, `0033_one_time_password_expiry` |
+| `users` | Accounts: username, display name, password hash (PHC string, or none for single sign-on accounts), forced change, disabled, failed sign-ins, lock time, OIDC subject, break-glass flag; from 0.5.0 the last sign-in (when, how, from where) and the sign-in attempts refused since; from 0.5.5 until when a one-time password an administrator issued is good (`one_time_until`; from 0.10.0 also the generated first `admin` password's); from 0.10.0 when and by whom the account was confirmed for self-service (`self_service_confirmed_at`, `_by`) and the person it belongs to (`person`, `person_linked_at`, `person_linked_by`). Its `role` column is dropped in 0.5.0 | `0001_init`, `0004_oidc`, `0005_local_sign_in`, `0019_sign_in_policy`, `0021_role_assignments`, `0029_motd_last_sign_in`, `0033_one_time_password_expiry`, `0063_self_service_confirmation`, `0065_account_person` |
+| `scim_page_key` | From 0.10.0: the last row of each SCIM page served, by listing and the next page's `startIndex`, so that the next page reads on through an index whichever console replica serves it (before, each replica kept its own and the others paged with `OFFSET`). Unlogged, kept ten minutes | `0064_scim_page_keys` |
 | `role_assignments` | From 0.5.0: each account's roles, each on everything, one environment or one engine (by name). The upgrade gives every account its former role on everything | `0021_role_assignments` |
 | `sessions` | The SHA-256 of each session token, its account, last activity and end; from 0.5.0 its sign-in method, when the notice was accepted, and the sign-in before the one that started it (the dashboard's "previous sign-in") | `0001_init`, `0019_sign_in_policy`, `0029_motd_last_sign_in` |
 | `password_history`, `sign_in_consents` | From 0.5.0: earlier password hashes, for the sign-in policy's history rule; the notice-and-consent acceptances | `0019_sign_in_policy` |
@@ -1063,8 +1097,10 @@ reads them back with `ListGrantStates` (`read`) and reads inventories with `List
 console's certificate does not have by default. 0.9.2 adds the run kind `push` to `StartRun`;
 0.9.3 adds `RebuildView` (`configure`) and the fields `all` and `error_contains` of
 `DiscardDeadLetterRequest`; 0.9.4 adds `after` to `ListQualityRequest` and `next` to
-`QualityPage`, so a listing of failing entities reads a bounded number of entities per call. An
-older client works as before. From 0.9.4 the engine's gRPC servers send HTTP/2 keepalives and
+`QualityPage`, so a listing of failing entities reads a bounded number of entities per call;
+0.10.0 adds `EngineStatus` fields 34 to 36 (`loop_turn_micros`, `source_queue`,
+`source_queue_capacity`) and `AttributeChange.partial` (5). An older client works as before.
+From 0.10.0 the console delivers grants to its engines in parallel, in a bounded pass. From 0.9.4 the engine's gRPC servers send HTTP/2 keepalives and
 limit TLS handshakes in progress to 256, and `GetEntity`, `GetLineage` and the key-rotation
 listings run on the blocking pool, as `GetEntityHistory` does. The console remembers for 10
 seconds a connection to an engine that took a second or more to fail, so requests do not each
@@ -1143,7 +1179,7 @@ only a prefix of the chain. See
 
 The `Container` workflow publishes two container images and a Helm chart when a release is
 tagged (`v*`), once its kind tests have passed. The newest published images and chart are
-0.9.4's; from 0.7.1 every release published both (see
+0.10.0's; from 0.7.1 every release published both (see
 [Installation](install.md#getting-the-release)). From 0.9.3 the engine image carries the system's
 Kerberos library, for SQL Server's Windows authentication. Before 0.7.1: 0.6.1's were not
 published (the tag's Container workflow failed
@@ -1164,7 +1200,8 @@ and install the chart from `deploy/helm/syncd`.
 
 Both images are built from one Dockerfile (`deploy/container/Dockerfile`) on
 `gcr.io/distroless/cc-debian12:nonroot`, pinned by digest: no shell, no package manager, running
-as uid and gid 65532. The console's image also carries `git` and `ssh` for Git sync. A tag's
+as uid and gid 65532. The console's image also carries `git` and `ssh` for Git sync, and from
+0.10.0 runs the console under `tini`, which reaps what Git sync's `git` leaves behind. A tag's
 images, and from 0.5.0 its `-fips` images too, are built for `linux/amd64` and `linux/arm64`
 (unless the repository's `ARM64_RUNNERS` is set to `false`). All of them, and the chart, are
 signed with cosign; see [Security](security.md#supply-chain).

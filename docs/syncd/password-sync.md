@@ -29,7 +29,9 @@ agents** page and a permission of its own, `manage_passwords`, which publishing 
 `passwords` block now needs too; the engine calls `ResetPassword`, `UnlockAccount` and
 `GetPasswordPolicy`; pages that show the strictest of the engine's and the directories'
 policies; and a build of the Windows filter with MSVC and WiX in CI, an unsigned preview that
-is not in the release. Each is marked where it is described.
+is not in the release. Each is marked where it is described. **0.10.0** (tag `v0.10.0`,
+commit `987581d`, the latest release) makes the fresh-sign-in proof of **My password** need an
+administrator's confirmation of each console account first (below).
 
 !!! warning "Not yet for production capture from Active Directory"
     The OpenLDAP overlay and the 389 Directory Server plugin were built and run end to end. The
@@ -432,6 +434,17 @@ they sign in to (as the engine's service account) and delivers it from there lik
   upgrade to 0.7.0: sign in again from the page. Check that your identity provider sends
   `auth_time` when asked for `max_age=0` (OpenID Connect requires it then) or `AuthnInstant`
   on a `ForceAuthn` sign-in before relying on this.
+
+  **From 0.10.0 an administrator confirms each account first.** The console username comes
+  from the identity provider's claim, which some providers let people choose, and it is the
+  login whose password the reset sets. A reset or an unlock on **My password**
+  (`/api/v1/my/password/reset`, `/api/v1/my/account/unlock`) is refused (403, "an
+  administrator has not confirmed that ... is your directory login") until an administrator
+  has confirmed, on **Users**, that the account's username is the person's directory login
+  (the account's **Self-service** box, or `self_service_confirmed` on
+  `PATCH /api/v1/users/{id}`). Accounts from 0.9.4 and earlier start unconfirmed, and **My
+  password** says so (`confirmed` in `GET /api/v1/my/password`). The manager's link below
+  needs no confirmation.
 - **A link from a manager.** For sites without such a sign-in: the person's manager (on
   **My team**) or a holder of the console permission `reset_passwords` (admins and
   governance administrators) sends a link. It is mailed to the address in a projected

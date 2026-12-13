@@ -14,7 +14,11 @@ system's done states are the table's own unless set (see
 adds [escalation tickets](#escalation-tickets-from-090): syncd opening tickets
 in the service desk for the records it cannot join. 0.9.1 (tag `v0.9.1`, commit `7919791`),
 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag
-`v0.9.4`, commit `d124a62`, the latest release) change nothing here.
+`v0.9.4`, commit `d124a62`) change nothing here. 0.10.0 (tag `v0.10.0`, commit `987581d`, the
+latest release) changes one answer, for a token whose creator is a governance administrator on a
+scope: an `on_behalf_of` login outside that scope is answered as a login nobody has, also when
+the beneficiary is named by id (before, the answer showed whether the login existed). Through a
+token whose creator governs everything, nothing changes.
 
 A service-desk tool can take access requests in its own forms and hand them to syncd, which
 runs the approvals, the policy checks and the provisioning, and tells the tool when it is
@@ -52,7 +56,9 @@ reading a request back does not.
     without one is refused (400). The request's `source` is recorded from who calls (`api`);
     `source: "dsp"` is refused (400), as only the Directory Services Portal's
     `governance:delegate` token may send it. The person who submits a request on someone's
-    behalf is never asked to approve it.
+    behalf is never asked to approve it. From 0.10.0, when the token's creator is a governance
+    administrator on a scope, an `on_behalf_of` login outside the scope is answered as a login
+    nobody has.
 3. **Follow it.** Either poll `GET /api/v1/governance/requests/{id}` (its `state`; each
    item's `approvals` so far and `policy_hits`; a request token reads only the requests it
    made) or subscribe a [webhook](webhooks.md) to the governance events. From 0.8.0 the

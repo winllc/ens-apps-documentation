@@ -52,9 +52,9 @@ already cached; run **Sync directory** after upgrading to record them.
 |---|---|
 | **Non-compliant** | Quantum-vulnerable and past the policy's deadline for it, or weaker than the policy accepts at all (for NIST, below 112 bits of classical strength, such as RSA 1024) |
 | **Quantum-vulnerable** | RSA, ECDSA, EdDSA, DSA or DH: allowed for now, with a *migrate by* date, the next deadline the policy sets for it |
-| **Unknown** | An algorithm CertAlert does not recognise: check it by hand |
-| **Hybrid / transitional** | A composite ML-DSA key (RFC 10073), a post-quantum key its issuer still signs classically, or a post-quantum parameter set the policy does not accept (CNSA 2.0 accepts only ML-DSA-87 and ML-KEM-1024) |
-| **Quantum-safe** | ML-DSA, SLH-DSA or ML-KEM, signed post-quantum, in a parameter set the policy accepts |
+| **Unknown** | An algorithm CertAlert does not recognise (from 0.0.9: the key's, or the signature on a post-quantum key): check it by hand |
+| **Hybrid / transitional** | A composite ML-DSA key (RFC 10073), a post-quantum key its issuer still signs classically, or a post-quantum parameter set the policy does not accept, from 0.0.9 in the key or in the signature, a composite signature's post-quantum half included (CNSA 2.0 accepts only ML-DSA-87 and ML-KEM-1024) |
+| **Quantum-safe** | ML-DSA, SLH-DSA or ML-KEM, signed post-quantum, key and signature both in a parameter set the policy accepts (the signature's set from 0.0.9) |
 
 The **key** decides more than the signature does: the key is what an attacker with a quantum
 computer recovers, so a classical key under a post-quantum signature is still quantum-vulnerable.
@@ -73,6 +73,17 @@ above it is only as strong as its issuer's signature. In order:
    to these; under CNSA 2.0 they become non-compliant after 2033-12-31, when CNSA 2.0 is to be used
    exclusively.
 5. Anything else is **Quantum-safe**.
+
+From 0.0.9 the signature on a post-quantum key is held to the policy as the key is: a signature
+algorithm CertAlert does not recognise makes it **Unknown**, never quantum-safe, and a signature in
+a parameter set the policy does not accept (for a composite signature, its post-quantum half) makes
+it **Hybrid / transitional**. Before 0.0.9 the signature was checked only when it was purely
+post-quantum and the key was not a key-establishment key, so under CNSA 2.0 an ML-KEM-1024 key
+signed with ML-DSA-65, or an ML-DSA-87 key under a composite signature whose post-quantum half is
+ML-DSA-44, or under a signature CertAlert does not recognise, counted as quantum-safe. The upgrade
+classifies every certificate again in the background. Also from 0.0.9, a classification run that meets a policy
+change made while it runs starts again under the new policy rather than finishing under the old
+one.
 
 A milestone applies to a certificate by the key's use: under the high-impact framework, a signing
 certificate is due by the post-quantum signatures date and an encryption certificate by the key
@@ -170,7 +181,8 @@ before those drafts become RFCs; a newer standards file is the way to follow the
 - **The warning** about a framework with values that are not all verified (CNSA 2.0), and a line
   saying how many certificates are not yet classified under the policy in force.
 - **Overall readiness**: the number of certificates, the share quantum-safe, the share that needs
-  migrating, and the number non-compliant now.
+  migrating, and the number non-compliant now. From 0.0.8 the report behind the page is worked out
+  at most once a minute (`cert-alert.pqc.report-for`); a new policy or TLS test shows at once.
 - **By readiness**: certificates by class, people and servers apart.
 - **Due by milestone**: what each of the policy's milestones catches, and how many of those
   certificates will still be valid after its date, so have to be replaced early rather than at
@@ -180,10 +192,12 @@ before those drafts become RFCs; a newer standards file is the way to follow the
 - **Worst first**: the ten servers, people, projects, organizations (`dutyOrganization`) and
   sub-organizations (`dutySubOrganization`) with the most to do, worst first, with an **Export**
   menu for all of them.
-- **TLS endpoint tests**: the latest test of each server.
+- **TLS endpoint tests**: the latest test of each server. From 0.0.9 the counts of outcomes cover
+  every tested server; before, they stopped at 1,000.
 - **Certificates**: a drill-down table of every certificate, with its class and reason. Its
   **Filters** (Class, Key, Due by, Held by) show as chips, and every *Show* link elsewhere on the
-  page fills them in. **Export inventory** exports what the table shows.
+  page fills them in. **Export inventory** exports what the table shows, as CSV or Excel, and from
+  0.0.8 as a **PDF report** of the whole page.
 - **Policy**: see [above](#choosing-the-framework-and-moving-its-dates).
 
 Only the policy can be changed here, and only by an administrator.
@@ -205,9 +219,11 @@ Only the policy can be changed here, and only by an administrator.
 
 ## Exports
 
-Two files, each as CSV or Excel, from the Post-quantum page or the API. Each is a `POST`, audited
-as `inventory.exported` (with `report` saying which) before a byte is sent, carrying the CSRF token
-from the page. They are written like the [certificate export](exports-and-reports.md#export-csv-and-export-excel):
+Two files, each as CSV or Excel, and from 0.0.8 the whole report as a PDF, from the Post-quantum
+page or the API. Each is a `POST`, audited as `inventory.exported` (with `report` saying which)
+before a byte is sent, carrying the CSRF token from the page. From 0.0.9 they count against
+`cert-alert.exports.max-concurrent` (2 downloads at once per replica, with the certificate export):
+one more is answered `429` with `Retry-After: 30`. They are written like the [certificate export](exports-and-reports.md#export-csv-and-export-excel):
 always an attachment, `X-Content-Type-Options: nosniff`, formula-injection guard, UTF-8 CSV with a
 byte-order mark, and an **About** sheet in the workbook that also names the framework (with its
 status) and the standards file's revision.
@@ -224,16 +240,38 @@ status) and the standards file's revision.
   when cut).
 - **Entity summary** (`POST /api/v1/pqc/export/entities`, the **Export** menu on **Worst first**):
   every server, person, project, organization and sub-organization with certificates, its counts by
-  class, its earliest *migrate by* date and its worst class.
+  class, its earliest *migrate by* date and its worst class. From 0.0.9 it stops at
+  `cert-alert.exports.max-rows`, saying so in `X-CertAlert-Truncated`.
+- **Report** (from 0.0.8; `POST /api/v1/pqc/export/report`, **Export inventory › PDF report** above
+  the drill-down table): the report to hand on, on landscape US Letter. It opens with what it is
+  (when it was exported, in UTC, by whom, the framework, the standards revision, the filters and
+  how many certificates it lists), then the page's headline counts (certificates, quantum-safe,
+  need migrating, non-compliant now), by class (people, servers, all) and what is due by each
+  milestone; then the entities, worst first, in the entity summary's columns (from 0.0.9 the worst
+  50 of each kind); then the certificates in eight of the inventory's columns (holder, subject DN,
+  public key and size, signature algorithm, class, *migrate by* date, milestone, not after), in the
+  inventory export's order. The counts and entities cover every certificate; the drill-down's
+  filters apply to the certificate table, which is capped as the inventory is, at
+  `cert-alert.exports.max-rows` (200,000), saying so on its first page and with
+  `X-CertAlert-Truncated: true` when it was cut. Table headers are shaded and repeat on every page,
+  a row is never split across pages unless it is taller than one, and every page says *Page n of
+  m*; with the classification banner on, the marking is in every page's header and footer. The
+  reason for each verdict, the OIDs and the other columns are in the CSV and Excel inventory.
 
-There is no PDF: the export module writes CSV and Excel only. File names are
-`certalert-pqc-inventory-<UTC time>.csv` and `certalert-pqc-entities-<UTC time>.xlsx`.
+    The PDF is written by CertAlert itself, with no PDF library: PDF 1.4 in the standard Helvetica
+    fonts, so no font is embedded, streamed page by page. **Its text is WinAnsi
+    (Windows-1252)**: Latin-1 plus curly quotes, dashes, the euro sign and a few more, so any other
+    character (Greek, Cyrillic, CJK, emoji) in a name or a DN is printed as `?`; the CSV and Excel
+    files carry every character. It is not a tagged PDF.
+
+File names are `certalert-pqc-inventory-<UTC time>.csv`, `certalert-pqc-entities-<UTC time>.xlsx`
+and, from 0.0.8, `certalert-pqc-report-<UTC time>.pdf`.
 
 !!! note "Auditors and the post-quantum exports"
-    In 0.0.7 an auditor's session is refused (`403`, `access.denied`) on the two post-quantum
-    exports: the rule that keeps auditors read-only exempts the certificate export's `POST` but not
-    these. The menus are still shown to them. An auditor can read the same rows on the page, or
-    an API token with `certificates:read` can download the files.
+    In 0.0.7 an auditor's session was refused (`403`, `access.denied`) on the two post-quantum
+    exports: the rule that kept auditors read-only exempted the certificate export's `POST` but not
+    these. From 0.0.8 auditors may download them, and the PDF report. From 0.0.9 a read-only
+    license allows them too.
 
 ## Testing a TLS endpoint
 
@@ -285,10 +323,23 @@ short makes it partial; a note changes nothing.
   the refused networks are loopback (`127.0.0.0/8`, `::1/128`), link-local, where cloud metadata
   services listen (`169.254.0.0/16`, `fe80::/10`), unspecified (`0.0.0.0/8`, `::/128`), multicast
   (`224.0.0.0/4`, `ff00::/8`) and broadcast (`255.255.255.255/32`). A refused address is a result
-  of **Error** that names the range.
+  of **Error** that names the range. From 0.0.9 link-local, the cloud metadata addresses,
+  unspecified, multicast and broadcast are refused whatever the list says, and so is an IPv6
+  address carrying one of them or loopback (see
+  [Security → Outbound connections](security.md#outbound-connections)); a setting that removed one
+  of them to test it no longer does.
 - **The probe's rules apply**: `cert-alert.probe.enabled` and its connect and read timeouts.
 - **One test per server per 30 seconds** (`cert-alert.pqc.endpoint-test.cooldown`): a second one
-  sooner is refused with `409` and when it can be tried again.
+  sooner is refused with `409` and when it can be tried again. From 0.0.8 a server is not tested
+  either while a test of it is running, on any replica.
+- **Bounded in time and number (from 0.0.8).** A test runs in the request that asked for it, so
+  each connection is bounded by the probe's connect and read timeouts together, however slowly the
+  endpoint drips its answer, and the whole test by `endpoint-test.time-limit` (60 seconds); the
+  questions not yet asked by then are reported as not asked. At most `endpoint-test.concurrent` (4)
+  tests run at once on a replica; another is answered `503`.
+- **Checks kept whole (from 0.0.9).** Each check's explanation is bounded, and the column holds up
+  to 100,000 characters (`V48`). Before, a test that quoted a long issuer name was cut to fit and
+  read back as no checks at all.
 - **The last 50 results per server are kept** (`cert-alert.pqc.endpoint-test.history`); older ones
   are removed as new ones arrive. They are shown, latest first, on the server's page and the
   Post-quantum page.
@@ -316,9 +367,12 @@ short makes it partial; a note changes nothing.
 | `standards-file` | `CERT_ALERT_PQC_STANDARDS_FILE` | empty (the bundled file) | A [standards file of your own](#a-standards-file-of-your-own) |
 | `backfill-on-startup` | | `true` | Classify what is already cached once started. The hourly refresh does the same, so `false` only delays it |
 | `page-size` | | `500` | Certificates classified per transaction |
-| `endpoint-test.refused-networks` | | loopback, link-local, unspecified, multicast, broadcast | Never connected to, whatever a directory entry says |
+| `report-for` | | `60s` | From 0.0.8: how long the report is kept once worked out; a new policy or endpoint test shows at once. `0s` works it out on every view |
+| `endpoint-test.refused-networks` | | loopback, link-local, unspecified, multicast, broadcast | Never connected to, whatever a directory entry says. From 0.0.9 link-local, metadata, unspecified, multicast and broadcast are refused whatever this says |
 | `endpoint-test.cooldown` | | `30s` | Between two tests of one server |
 | `endpoint-test.history` | | `50` | Results kept per server |
+| `endpoint-test.time-limit` | | `60s` | From 0.0.8: the longest one test asks questions for |
+| `endpoint-test.concurrent` | | `4` | From 0.0.8: tests at once on one replica |
 
 The Helm chart has no named values for these: set them in `extraEnv`.
 
@@ -328,14 +382,15 @@ The Helm chart has no named values for these: set them in `extraEnv`.
 |---|---|---|---|
 | `GET` | `/api/v1/pqc/summary` | `certificates:read` | The whole report: counts by class (`UNCLASSIFIED` for any not yet classified), by key, by signature, milestones, trend, the ten worst of each kind, endpoint tests, the policy |
 | `GET` | `/api/v1/pqc/policy` | `certificates:read` | The policy in force, every value with its source, checked date and status (`Verified`, `Draft`, `Unverified`) |
-| `GET` | `/api/v1/pqc/entities?type=` | `certificates:read` | Every entity's counts by class, worst first; `type` is `server`, `person`, `project`, `organization` or `sub-organization`, all of them when absent |
+| `GET` | `/api/v1/pqc/entities?type=&page=&size=` | `certificates:read` | Entities' counts by class, worst first; `type` is `server`, `person`, `project`, `organization` or `sub-organization`, all of them when absent. From 0.0.9 a page of each kind (100 by default, `size` up to `cert-alert.api.max-page-size`), still one array, with a `Link: <...>; rel="next"` header while any kind has more; before, every entity at once |
 | `GET` | `/api/v1/pqc/servers/{id}` | `certificates:read` | One server's certificates and tests |
 | `GET` | `/api/v1/pqc/people/{id}` | `people:read` | One person's certificates |
 | `GET` | `/api/v1/pqc/endpoint-tests?limit=` | `certificates:read` | The newest TLS tests across every server (`limit` 1 to 500, default 50). Needs `endpoint-checks` |
 | `GET` | `/api/v1/servers/{id}/pqc-tests` | `certificates:read` | One server's TLS tests, newest first. Needs `endpoint-checks` |
-| `POST` | `/api/v1/servers/{id}/pqc-test?port=` | `admin` | Run a test now; in a session, whoever may run the probe. `409` where probing is off, the entry names no address, or the server was tested within the cooldown. Needs `endpoint-checks` |
+| `POST` | `/api/v1/servers/{id}/pqc-test?port=` | `admin` | Run a test now; in a session, whoever may run the probe. `409` where probing is off, the entry names no address, or the server was tested within the cooldown or (from 0.0.8) is being tested now; from 0.0.8 `503` while `endpoint-test.concurrent` tests are running. Needs `endpoint-checks` |
 | `POST` | `/api/v1/pqc/export/certificates?format=csv\|xlsx` | `certificates:read` | The inventory, with the certificate filters |
 | `POST` | `/api/v1/pqc/export/entities?format=csv\|xlsx` | `certificates:read` | The entity summary |
+| `POST` | `/api/v1/pqc/export/report` | `certificates:read` | From 0.0.8: the report as a PDF (`application/pdf`), with the certificate filters for its certificate table |
 | `GET` | `/api/v1/admin/pqc/policy` | `admin` | The policy, for changing it (auditors may read it in a session) |
 | `PUT` | `/api/v1/admin/pqc/policy` | `admin` | Choose: `{"framework": "nist-ir-8547", "overrides": {"deprecated": "2029-12-31"}}`. A date equal to the published one is not an override. Returns the policy and the background reclassification run (`reclassification`) to poll at `/api/v1/jobs/{id}` |
 | `DELETE` | `/api/v1/admin/pqc/policy` | `admin` | Back to the configured framework and its published dates; returns the same |
@@ -379,4 +434,5 @@ The [demo](install.md#trying-it-out-the-demo) has something in every class:
 - No expiry-style alerts for post-quantum deadlines: the dates are years away and the round-up is
   about weeks. The page and the exports are the report.
 - No scheduled TLS tests.
-- No PDF export.
+- No tagged (accessible) PDF: the PDF report (from 0.0.8) is not tagged, and prints only WinAnsi
+  characters. Before 0.0.8 there was no PDF at all.

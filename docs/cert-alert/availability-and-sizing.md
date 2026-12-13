@@ -17,18 +17,18 @@ Backups themselves are in the [Operator guide](operator-guide.md#backups).
 | Driver | How the code handles it | Settings |
 |---|---|---|
 | Directory entries and certificates | Sweeps read the directory in pages (`page-size`, 500), stream the entries and write them in batches (`batch-size`, 200), so memory does not grow with the directory. Time does: a sweep's duration grows with the number of entries | `cert-alert.ldap.page-size`, `.batch-size`, `.search-timeout` (10m) |
-| Revocation checks | Up to `workers` (8) OCSP requests at once. CRLs are fetched up to `max-crl-bytes` (16 MB) each and kept for `crl-cache-ttl` (6h), so memory grows with the number of issuing CAs whose CRLs are cached. From 0.0.4 a distribution point that fails is asked again no sooner than two minutes later, not once per certificate | `cert-alert.revocation.*` |
+| Revocation checks | Up to `workers` (8) OCSP requests at once. CRLs are fetched up to `max-crl-bytes` (16 MB) each and kept for `crl-cache-ttl` (6h), so memory grows with the number of issuing CAs whose CRLs are cached. From 0.0.4 a distribution point that fails is asked again no sooner than two minutes later, not once per certificate. From 0.0.8 the lists held are capped at `crl-cache-max-bytes` (64 MB as downloaded) and nothing is held between runs; from 0.0.9 also at `crl-cache-max-heap` (15% of the heap by default, a parsed list weighed at 15 times its download), with at most two lists downloaded and parsed at once. From 0.0.8 a run stops after `max-run-time` (20h) | `cert-alert.revocation.*` |
 | The expiry round-up | Reads at most `digest.scan-limit` (10,000) certificates per run, and sends at most `email.max-per-run` (500) emails, one per address. From 0.0.4 the soonest expiries go first when the cap binds, and the run reports how many messages it held back | `cert-alert.notifications.digest.scan-limit`, `.email.max-per-run` |
 | Scheduled jobs | From 0.0.4 the jobs, the outboxes, the audit flush and the session sweep share eight scheduler threads per replica; before, one thread ran them all, so a long sweep delayed mail, webhooks and the hourly refresh | `CERT_ALERT_SCHEDULER_THREADS` (8) |
 | Database rows | One `cached_certificate` row per certificate (parsed fields, not the certificate itself), plus people, servers, identifiers and contacts. The audit trail grows with every sign-in, change and job until retention removes it | `ENS_AUDIT_RETENTION_DAYS` |
-| Database connections | One pool per replica, for its web requests, jobs and changelog polls. Several jobs can run at once on the scheduler threads, each using connections from it. From 0.0.4 a slow OCSP responder, CRL host or directory no longer holds a connection while a certificate sign-in or an API token waits on it | `CERT_ALERT_DB_POOL_SIZE` (10) |
-| Interactive users | Tables are paged on the server; a page is a few database queries | |
+| Database connections | One pool per replica, for its web requests, jobs and changelog polls. Several jobs can run at once on the scheduler threads, each using connections from it. From 0.0.4 a slow OCSP responder, CRL host or directory no longer holds a connection while a certificate sign-in or an API token waits on it (from 0.0.9 a certificate sign-in holds none while it waits on the directory either). From 0.0.8 a request waits at most 10 seconds for a connection. Each export holds one while it writes, and from 0.0.9 a replica writes at most two at once | `CERT_ALERT_DB_POOL_SIZE` (10), `CERT_ALERT_DB_CONNECTION_TIMEOUT_MS` (10000), `cert-alert.exports.max-concurrent` (2) |
+| Interactive users | Tables are paged on the server; a page is a few database queries. From 0.0.9 a table's total is counted at most once a minute, and the People and Servers search can use trigram indexes on PostgreSQL (`CERT_ALERT_SEARCH_TRIGRAM_INDEXES`, off by default: it doubles the time of a sweep's update of every row) | `cert-alert.api.table-total-kept-for` |
 
 ### Starting figures
 
 | Component | Shipped default | Conservative start for about 100,000 certificates (unbenchmarked) |
 |---|---|---|
-| CertAlert memory | Helm: request `768Mi`, limit `1536Mi`. The heap is 75% of the limit (`-XX:MaxRAMPercentage=75.0`) | Limit `3Gi`, request `1.5Gi`. More if many large CRLs are cached |
+| CertAlert memory | Helm: request `768Mi`, limit `1536Mi`. The heap is 65% of the limit with G1 from 0.0.9 (75% before). Release package: limit `2g` from 0.0.9 (`CERT_ALERT_MEMORY`; none before) | Limit `3Gi`, request `1.5Gi`. More if many large CRLs are cached |
 | CertAlert CPU | Helm: request `250m`, no limit | Request `1`, no limit: sweeps and revocation runs are bursts |
 | PostgreSQL | Helm embedded (evaluation only): request `100m` / `256Mi`, limit `1Gi`, `8Gi` volume | 2 vCPU, 4 GiB memory, 20 GiB disk with room for the audit trail to grow |
 | Database pool | `CERT_ALERT_DB_POOL_SIZE=10` | 10; raise it only if requests wait for connections while jobs run |
@@ -42,8 +42,11 @@ How to check and adjust:
   `Not running <job>: it is already running` and stands down.
   For large directories, consider the changelog connector, which applies only what changed.
 - **Heap.** The JVM exits on running out of memory (`-XX:+ExitOnOutOfMemoryError`), and the
-  container restarts. If that happens during a sweep or the revocation run, raise the memory
-  limit.
+  container restarts. From 0.0.9 it first writes a heap dump to `/tmp` (with Helm, `kubectl cp` it
+  out of the pod before it is replaced; `tmpSizeLimit` leaves room for it). If that happens during
+  a sweep or the revocation run, raise the memory limit. G1 is named in `JAVA_OPTS` because below
+  about 1.8 GB the JVM picks SerialGC by itself: under the same load on a 1 GB heap, SerialGC's
+  longest pause was 449 ms and G1's 69 ms.
 - **Database.** Watch its disk use and the audit table's growth; set `ENS_AUDIT_RETENTION_DAYS`
   once a SIEM keeps the events.
 - **With Prometheus** (on the management port): `jvm_memory_used_bytes{area="heap"}` for the
@@ -72,14 +75,23 @@ picture, see [Sizing, availability and recovery](../availability-and-sizing.md).
 - **The license**, this installation's id and the revisions seen (`ens_license_*`). A license
   uploaded on one replica is in force on the others within five seconds.
 
+**Readiness** is the audit log alone from 0.0.9, not the database: every replica shares it, so a
+slow database or a busy pool would take every pod out of the Service at once. A job whose lock
+lapses (the database failed over, say) stops at its next page rather than running beside another
+replica's (from 0.0.8), and from 0.0.9 locks are renewed at a quarter of their length and a job
+stops once its lock has run out by its own clock.
+
 **Per replica**, by design:
 
 | State | Effect with two replicas |
 |---|---|
 | Repeated sign-in failures for one name (the `alert` after five) | Up to five per replica before the alert |
 | Collapsed `access.denied` and certificate sign-in failures | Up to one event a minute per replica. From 0.0.4 for `access.denied` and wrong pull-API tokens: the first at once and one collapsed event a minute, per replica |
-| Consent acknowledgments per client address (10 a minute, from 0.0.4) | Counted per replica |
+| Consent acknowledgments per client address (10 a minute, from 0.0.4; `ENS_CONSENT_BANNER_PER_ADDRESS` from 0.0.8) | Counted per replica |
 | API token rate limit, and the short memory of a directory that cannot be read (10 seconds) | Per replica |
+| Exports at once (`cert-alert.exports.max-concurrent`, 2, from 0.0.9), endpoint probes and post-quantum TLS tests at once (4 each, from 0.0.9 and 0.0.8) | Per replica |
+| A sign-in's directory standing (`CERT_ALERT_SIGN_IN_STANDING_CACHE_FOR`, 5 minutes, from 0.0.9) | Each replica keeps its own answers |
+| The audit file (`ENS_AUDIT_FILE`) | Each pod writes its own; from 0.0.9 the chart refuses the persistent audit volume above one replica |
 | Scheduler threads | Eight per replica; each job still runs on one replica at a time |
 | License mode changes (`license.mode-changed`) | Recorded once by each replica that notices |
 | `ens_certalert_job_last_success_seconds` | Set where the job ran; the PrometheusRule takes the `max` |
@@ -203,3 +215,8 @@ A rollback therefore always restores the database backup taken before the upgrad
 
 Configuration, contacts and audit events recorded since the upgrade are lost from CertAlert;
 forwarded audit events stay in your SIEM. Run **Sync directory** after the rollback.
+
+!!! note "Rolling back from 0.0.9 or 0.0.8 to 0.0.7"
+    The backup taken before the upgrade has no allowed base DNs, and 0.0.7 has no such list, so
+    0.0.7 notifies about every entry again. Going forward again, the list starts empty (or from
+    `cert-alert.notifications.allowed-base-dns`).

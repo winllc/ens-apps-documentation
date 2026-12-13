@@ -17,10 +17,10 @@ Backups themselves are in the [Operator guide](operator-guide.md#data-and-backup
 |---|---|---|
 | Metric scans and analyses | The only work that reads many entries at once. Each source reads up to `METRICS_MAX_ENTRIES` entries (100,000 by default), streamed from LDAP in pages of 500, and analyses keep up to `ANALYSIS_MAX_ISSUES` findings. Several run at once: `JOBS_METRICS_THREADS` (4) plus `JOBS_ANALYSIS_THREADS` (2). Heap is what limits this | `METRICS_MAX_ENTRIES`, `ANALYSIS_MAX_ISSUES`, `JOBS_*` |
 | Finished tasks kept in memory | Results of finished tasks stay in memory for `JOBS_RETAIN_MINUTES` (24 hours), up to 500 tasks. With the shared database, progress and results are shared through it | `JOBS_RETAIN_MINUTES`, `PORTAL_JOBS_MAX_JOBS` |
-| LDAP connections | Every request and every running scan takes a connection from the service account's pool for its duration. Each API instance has its own pool (with several directories, one per directory) | `LDAP_POOL_SIZE` (10) |
+| LDAP connections | Every request and every running scan takes a connection from the service account's pool for its duration. Each API instance has its own pool (with several directories, one per directory). From v0.0.14 the pool never grows past its size: a request waits up to `LDAP_TIMEOUT_MS` for a connection, and long reads (exports, analyses, dashboards) use at most all but two | `LDAP_POOL_SIZE` (10) |
 | Interactive users | Browsing and editing are single LDAP searches and writes; sessions are small, in memory or in the shared database | `LDAP_POOL_SIZE`, CPU |
 | Audit store | Grows with every sign-in, change and refused request, and is kept until `ENS_AUDIT_RETENTION_DAYS` removes it. In the data volume, or in the shared database | `ENS_AUDIT_RETENTION_DAYS`, data volume or database size |
-| Directory size | Matters only through the scans above. Browsing pages through search results; it does not load whole directories | `METRICS_MAX_ENTRIES` |
+| Directory size | Matters through the scans above and, from v0.0.14, the list view: where the directory doesn't sort a search itself, the portal reads the sort attribute of up to `LIST_SORT_MAX_ENTRIES` matches (10,000) for a first page, and keeps the sorted DNs a minute (at most 100,000 in all). A directory that sorts with the virtual list view returns only the page | `METRICS_MAX_ENTRIES`, `LIST_SORT_MAX_ENTRIES`, `LIST_SERVER_SORT` |
 
 ### Starting figures
 
@@ -39,8 +39,14 @@ How to adjust:
   runs. If it nears the maximum, or the API is killed for running out of memory, raise the memory
   limit, or lower `METRICS_MAX_ENTRIES` or the job threads. Raising `METRICS_MAX_ENTRIES` above
   100,000 needs more heap; how much depends on how many attributes your forms and charts read.
-- **LDAP pool.** If `ens_dsp_ldap_pool_available` sits at 0 while requests are slow, raise
-  `LDAP_POOL_SIZE`, keeping within what your directory server allows the service account.
+- **LDAP pool.** If `ens_dsp_ldap_pool_available` sits at 0 while requests are slow, or (v0.0.14)
+  `ens_dsp_ldap_pool_checkouts_waited_total` rises steadily, raise `LDAP_POOL_SIZE`, keeping within
+  what your directory server allows the service account.
+- **List view** (v0.0.14). The first page of a large directory that the portal sorts itself costs a
+  read of up to `LIST_SORT_MAX_ENTRIES` values; in the release's own benchmark against OpenLDAP, with
+  32 users at once, that page served about a quarter of the earlier throughput with the default. Watch
+  `ens_dsp_entry_list_pages_total{sorted="portal"}` and the page times, and lower
+  `LIST_SORT_MAX_ENTRIES` if needed (see [Configuration](configuration.md#list-view)).
 - **Audit disk** (without the shared database; with it, watch the database's size instead). An
   event is a few hundred bytes for a sign-in; an entry change holds the changed
   values and an entry delete holds every attribute the entry had, so those are larger. Measure
@@ -121,15 +127,43 @@ creates and upgrades its tables itself; the role needs `CREATE` on its schema.
 - **The license**, the installation id and the revisions seen (`ens_license_*`): an upload on the
   license screen reaches every instance. From v0.0.9 also the latest time the installation has seen
   (a column Flyway V12 adds), so a clock set back on one host doesn't bring an expired license back.
-- **Group access** requests and, from v0.0.11, the end dates of memberships
+- **Group access** requests (from v0.0.14 one row each in `dsp_access_request`, Flyway V15; before,
+  one shared document) and, from v0.0.11, the end dates of memberships
   (`dsp_group_membership_expiry`, Flyway V13, created at the first start; an existing
-  `group-membership-expiries.json` is imported once).
+  `group-membership-expiries.json` is imported once). From v0.0.14 one open request per requester
+  and group, and the limit of open requests per requester, hold whichever instances are asked at
+  once.
+- **The per-user limit of running tasks** (`JOBS_MAX_ACTIVE_PER_USER`), from v0.0.14 counted across
+  instances.
 
 **One instance at a time:** the Splunk and syslog forwarders run on one elected instance (another
 takes over within seconds when it stops); audit retention, the license-mode check and, from
 v0.0.11, the two group access jobs (closing expired requests, removing members after their end
-date) run under a cluster lock, and each request or membership is closed by one instance only. See
+date) run under a cluster lock, and each request or membership is closed by one instance only. So do
+the daily entry expiry notices (v0.0.13) and the job that follows governed requests (v0.0.14). See
 [Operator guide → Scheduled jobs](operator-guide.md#scheduled-jobs).
+
+**Reads of shared state** (v0.0.14). API tokens, webhooks, access requests, audit pull tokens and the
+configuration are read from a copy in each instance's memory, which one request at a time checks
+against the database at most every `DSP_CONFIG_REFRESH` (`2s`). So a token revoked, or a webhook
+changed, on another instance takes effect there within that time, no longer at once.
+
+**Database timeouts** (v0.0.14). Every database connection is opened with a statement timeout,
+`DSP_DATABASE_STATEMENT_TIMEOUT` (`30s`; Helm `database.statementTimeout`): a transaction left idle
+is ended after twice that, and the driver gives up on a database that stops answering 15 seconds
+after it. Connections also carry TCP keepalives (idle 30 s, then 3 probes 10 s apart, and
+unacknowledged data abandoned after 60 s), so the server notices an instance that vanished and
+frees its locks, such as the one held by the instance running the audit forwarders, within about a
+minute. Settings in `DSP_DATABASE_URL` win (`socketTimeout`, `options=-c statement_timeout=...`);
+`0` turns the limits off. A connection held for more than 60 seconds is logged as a possible leak.
+For a database on another host use `sslmode=verify-full` (with `sslrootcert`); the API warns at
+startup otherwise.
+
+**Rolling upgrades** (v0.0.14). An instance still on the older release that changes the
+configuration, API tokens, webhooks, access requests or audit pull tokens keeps the settings only
+the newer release knows, and refuses (409 `configuration_newer`) to change a configuration the newer
+release stored in a format it doesn't know. This holds from v0.0.14 on: releases before it drop
+what they don't know.
 
 **Per instance:** a background task runs on the instance that started it, and fails if that
 instance stops (it is not moved to another one; run it again). Each instance has its own LDAP pool and `DSP_DATABASE_POOL_SIZE` (10) database
@@ -139,7 +173,12 @@ connections.
 the single instance with its data and license volumes still mounted. The first start imports
 `portal-config.json`, the audit files (the chain carries on from the same head), the audit API
 tokens and forwarder cursors, the saved analysis results and the license state, and logs an
-`Imported ...` line for each. Then add instances. Don't go back to running without the database
+`Imported ...` line for each. From v0.0.14 the audit files are copied after the instance answers
+its liveness check, 10,000 events per transaction (about 33 seconds for two million events against
+a local PostgreSQL in the release's test), while it reports not ready, with the progress in the
+health details, and stores no event; instances that start meanwhile refuse audited actions (503)
+and report not ready until the copy is done. An instance stopped half way carries on where the copy
+stopped at its next start. Then add instances. Don't go back to running without the database
 afterwards: the files would miss everything since, and the license volume's old license would
 return.
 
@@ -148,7 +187,12 @@ set `api.replicaCount` above 1 and `persistence.data.enabled: false`. With more 
 the chart renders a PodDisruptionBudget (`api.podDisruptionBudget.minAvailable`, 1) and, with the
 database and no ReadWriteOnce volume mounted, a `RollingUpdate` strategy (`maxUnavailable: 0`), so
 upgrades and node drains don't interrupt the portal. It refuses `api.replicaCount` above 1 without
-`database.url`, or with a ReadWriteOnce data or audit-file volume.
+`database.url`, or with a ReadWriteOnce data or audit-file volume. From v0.0.14 a stopping pod
+goes on serving for `preStopDelaySeconds` (5) while the Service's endpoints and the ingress
+controller stop sending it requests, then the API finishes the requests in progress (up to 30 s)
+and nginx stops gracefully (`terminationGracePeriodSeconds`: 45 for the API, 40 for web). With an
+audit file on a volume the pods share, `audit.file.path` must contain `{host}` (each pod writes
+`audit-<pod>.jsonl`).
 
 **Docker and native packages.** Both run one API instance. Their settings (`.env`, `portal.env`)
 take the same `DSP_DATABASE_*` variables, which move the state into the database; the packages
@@ -158,7 +202,8 @@ contain no PostgreSQL.
 
 Docker restarts the containers (`restart: unless-stopped`), systemd restarts the native API after
 5 seconds (`Restart=on-failure`), and Kubernetes restarts a pod whose liveness probe fails and
-reschedules it if its node fails. With one replica, rescheduling to another node needs storage
+reschedules it if its node fails. From v0.0.14 the API also stops, to be restarted this way, when it
+runs out of heap (`-XX:+ExitOnOutOfMemoryError`). With one replica, rescheduling to another node needs storage
 that can attach the ReadWriteOnce volumes there, and an outage lasts about as long as the API
 takes to start (the Helm startup probe allows up to 3 minutes). With the shared database, its
 availability is yours to provide: run PostgreSQL with your own high-availability setup.
@@ -260,6 +305,18 @@ package and Helm, do it yourself.
     `helm rollback` restores the previous chart's manifests and values. It does **not** roll back
     the data: restore the data volume, or with the shared database PostgreSQL, from the backup you
     took before the upgrade. With the shared database, scale the API to 0 before restoring it.
+
+**Going back from v0.0.14 to v0.0.13.** With the shared database, v0.0.14 moved the group access
+requests into the table `dsp_access_request` and deleted the shared document v0.0.13 reads: after
+the rollback v0.0.13 lists no requests until v0.0.14 starts again, which also imports the requests
+made meanwhile. The Flyway V14 and V16 changes are additive and stay. Without the database, the
+requests stay in `group-access-requests.json` as before. Restore the pre-upgrade backup as described
+below if you stay on v0.0.13.
+
+**Going back from v0.0.13 or v0.0.12 to an earlier release.** Earlier releases know nothing of
+entry expiry or governed mode (v0.0.13) or of the owner attribute of organizational units
+(v0.0.12), and ignore those settings: sponsors get no notices, and unit owners can no longer create
+or delete groups.
 
 **Going back from v0.0.11 to an earlier release.** Earlier releases know nothing of the v0.0.11
 group access settings or of membership end dates: nobody is removed at an end date, requests don't

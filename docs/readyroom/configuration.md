@@ -15,11 +15,14 @@ property.
 | Form | Example | Notes |
 |---|---|---|
 | Environment variables | `APPLICATION_USERBASEDN=ou=Users,dc=example,dc=com` | Spring's relaxed binding: upper-case the name, replace `.` with `_`, drop `-`. List items use an index: `APPLICATION_SUPERUSERDNS_0_`, `APPLICATION_GROUPS_0_GROUPSBASEDN`. |
-| JVM options | `JAVA_OPTS="-Dapplication.timezone=America/Chicago"` | The image passes `$JAVA_OPTS` to `java`. Keep the default `-XX:MaxRAMPercentage=75.0` when you set it. |
+| JVM options | `JAVA_OPTS="-Dapplication.timezone=America/Chicago"` | The image passes `$JAVA_OPTS` to `java`. Keep the default, `-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError` from 0.0.13 (`-XX:MaxRAMPercentage=75.0` before), when you set it: below 2 CPUs or 1792 MiB of memory the JVM would otherwise pick its single-threaded collector, and the last option makes the container restart after an `OutOfMemoryError` instead of running on. |
 
 !!! warning "Override every secret"
     The packaged `application.yml` contains development passwords for the database and the LDAP
-    bind. Override them in production. No mail server or mail password is packaged. See
+    bind. Override them in production. From 0.0.13 ReadyRoom refuses to start on them, or on a
+    `CHANGE_ME` left from the release package's `env.template`, unless the `local`, `demo` or `test`
+    profile is active or `APPLICATION_ALLOWDEVELOPMENTCREDENTIALS=true` is set (see
+    [Database](#database)). No mail server or mail password is packaged. See
     [Security](security.md).
 
 !!! info "Settings are checked at startup"
@@ -45,7 +48,7 @@ is the value the code uses when the property is not set anywhere. A dash means t
 | `server.ssl.trust-store-type` | `SERVER_SSL_TRUSTSTORETYPE` | `PKCS12` | |
 | `server.servlet.session.cookie.same-site` | – | `lax` | The session cookie is not sent with another site's posts or scripted requests, but is sent when someone follows a link from elsewhere, such as an absence notification email. |
 | `server.servlet.session.cookie.http-only` | – | `true` | |
-| `server.servlet.session.cookie.secure` | `ENS_COOKIE_SECURE` | the value of `SSL_ENABLED` | Mark the session cookie `Secure`. Set `ENS_COOKIE_SECURE=true` when a reverse proxy terminates TLS for browsers and ReadyRoom itself serves HTTP. `SESSION_COOKIE_SECURE`, the older name, still works. |
+| `server.servlet.session.cookie.secure` | `ENS_COOKIE_SECURE` | unset | Unset, the session cookie is marked `Secure` on every request ReadyRoom sees as HTTPS: whenever it serves TLS itself, and behind a reverse proxy that terminates TLS once it reads the proxy's `X-Forwarded-Proto` (`SERVER_FORWARD_HEADERS_STRATEGY=framework`). `true` marks it `Secure` on every request, for a proxy whose headers are not read; `false` never does. Up to 0.0.12 the default was the value of `SSL_ENABLED`, so behind a TLS-terminating proxy the cookie was not `Secure` unless `ENS_COOKIE_SECURE=true` was set. `SESSION_COOKIE_SECURE`, the older name, still works. |
 | `server.forward-headers-strategy` | `SERVER_FORWARD_HEADERS_STRATEGY` | – | `framework` behind a reverse proxy that terminates TLS: ReadyRoom then reads `X-Forwarded-Proto`, `-Host` and `-For`, so it knows requests are HTTPS (Strict-Transport-Security, redirects) and records the client's address. Only when every request comes through that proxy. |
 
 With TLS on, ReadyRoom refuses to start if no keystore is set, or if no truststore is set while
@@ -62,8 +65,10 @@ With TLS on, ReadyRoom refuses to start if no keystore is set, or if no truststo
 | `application.database.statement-timeout-seconds` (`DB_STATEMENT_TIMEOUT`) | `570` | From 0.0.11. PostgreSQL's `statement_timeout` on each of the application's connections, in seconds (Helm: `database.statementTimeout`): the database itself cancels a statement that runs longer. Keep it below `DB_SOCKET_TIMEOUT`. `0` turns it off. See [Statement and lock timeouts](#statement-and-lock-timeouts). |
 | `application.database.lock-timeout-seconds` (`DB_LOCK_TIMEOUT`) | `120` | From 0.0.11. PostgreSQL's `lock_timeout` on each connection, in seconds (Helm: `database.lockTimeout`): a statement that waits longer for a row, a table or a person's lock fails. `0` turns it off. |
 | `spring.datasource.hikari.maximum-pool-size` (`DB_POOL_SIZE`) | `20` | The most database connections one replica opens, shared by the request threads and the scheduled jobs (Helm: `database.poolSize`). Up to 0.0.10 it was Spring Boot's default, 10. Keep the number of replicas times `DB_POOL_SIZE` under PostgreSQL's `max_connections` (100 by default). |
+| `spring.datasource.hikari.connection-timeout` (`DB_POOL_TIMEOUT_MS`) | `5000` | From 0.0.13. Milliseconds a request waits for a free connection before it fails (Helm: `database.poolTimeoutMs`). Up to 0.0.12 it was HikariCP's default, 30 seconds, the Windows client's own time-out, so the client gave up first. A Windows client event that cannot get a connection in time, or meets a lock or statement timeout, a deadlock or a serialisation failure, is answered `503` (`database_busy`) with a `Retry-After` of 5 to 9 seconds, and the client sends it again: nothing was stored. Keep it well under the client's 30-second time-out. |
 | `spring.datasource.username` | `DB_USERNAME`, packaged `appuser` | |
-| `spring.datasource.password` | `DB_PASSWORD`, packaged `secret123` | Override it. |
+| `spring.datasource.password` | `DB_PASSWORD`, packaged `secret123` | Override it: from 0.0.13 ReadyRoom refuses to start on it (below). |
+| `application.allow-development-credentials` (`APPLICATION_ALLOWDEVELOPMENTCREDENTIALS`) | `false` | From 0.0.13. ReadyRoom stops at startup when the database password (`DB_PASSWORD`) or the directory password (`LDAP_PASSWORD`) is the development value the packaged `application.yml` falls back to, or holds `CHANGE_ME` (left from the release package's `env.template`), with *ReadyRoom will not start with the development or placeholder value of ...*. It starts on them only with the `local`, `demo` or `test` profile active, or with this set to `true`, for development. The values themselves are never logged. |
 | `spring.datasource.driver-class-name` | `org.postgresql.Driver` | |
 | `spring.jpa.hibernate.ddl-auto` | `validate` | Hibernate only checks, at startup, that the tables and columns it maps are there. Flyway creates and changes the schema (see [Installation](install.md#prepare-postgresql)). |
 | `spring.flyway.baseline-on-migrate`, `spring.flyway.baseline-version` | `true`, `0` | A database an earlier ReadyRoom created, with tables but no `flyway_schema_history`, is recorded at version 0, and `V1` then adds what is missing. Leave them as they are. |
@@ -82,7 +87,8 @@ opens it, and the startup log says
 
 - A statement cut off by either limit fails: a page or API call answers `500`, and a scheduled job
   fails that run (audited as `job.failed`) and tries again on its next run instead of holding its
-  lock.
+  lock. From 0.0.13 a Windows client event cut off this way is answered `503` (`database_busy`)
+  with `Retry-After` instead, and the client sends it again.
 - Flyway's migrations are not limited: its connections set both to `0`, and the pool's connections
   are replaced once it has migrated.
 - A `spring.datasource.hikari.connection-init-sql` of your own replaces these settings; the log then
@@ -97,7 +103,7 @@ opens it, and the startup log says
 |---|---|---|---|
 | `spring.ldap.urls` | `ldap://${LDAP_HOST:openldap}:${LDAP_PORT:389}` | – | Directory URL(s), `SPRING_LDAP_URLS`, comma-separated for failover. The release package's `.env` and the Helm chart default to `ldaps://...:636`. Password sign-in over `ldap://` without StartTLS logs a warning at startup. |
 | `spring.ldap.username` | `cn=admin,dc=winllc,dc=com` | – | Bind DN for searches. |
-| `spring.ldap.password` | `adminpassword` | – | Bind password. |
+| `spring.ldap.password` | `adminpassword` | – | Bind password (`LDAP_PASSWORD`). From 0.0.13 ReadyRoom refuses to start on the packaged value; see `application.allow-development-credentials` under [Database](#database). |
 | `spring.ldap.base-environment."[com.sun.jndi.ldap.connect.timeout]"` | `5000` | – | Connect timeout in ms. Without it, an unresponsive directory holds requests indefinitely. |
 | `spring.ldap.base-environment."[com.sun.jndi.ldap.read.timeout]"` | `30000` | – | Read timeout in ms. |
 | `spring.ldap.referral` | – | `ignore` | What a referral from the directory does (`SPRING_LDAP_REFERRAL`): `ignore`, `follow` (chase it; the other servers must then be reachable with the same credentials) or `throw`. The startup log says `LDAP referrals: <value>`. |
@@ -110,8 +116,8 @@ opens it, and the startup log says
 | `application.ldap.search-max-download` | – | `5000` | The most people a download of a name search holds (`APPLICATION_LDAP_SEARCHMAXDOWNLOAD`); a search matching more is refused with `400` (`too_many_matches`). |
 | `application.ldap.user-cache-size` | – | `150000` | The most directory users kept in memory for sign-in, reports and alerts (`APPLICATION_LDAP_USERCACHESIZE`), about 1 KB of heap each. Keep it at or above the number of people who check in. Below that, check-ins and large group reports read the directory for nearly every person. Before 0.0.6 it was fixed at 5,000. |
 | `application.ldap.group-membership-cache-seconds` | `300` | `300` | How long a user's group memberships are cached. Permission checks read them on every request, so a directory change can take this long to show. `0` disables the cache. |
-| `application.ldap.pool-max-size` | `0` | `0` | The most pooled directory connections (`APPLICATION_LDAP_POOLMAXSIZE`). `0` sizes the pool for the request threads: `server.tomcat.threads.max` plus `spring.task.scheduling.pool.size` (216 with the defaults), never fewer than 20. Every sign-in reads the directory, so a pool smaller than the request threads makes a burst of check-ins wait for a connection, and a wait longer than the connect timeout fails the read. Connections are opened only when needed and closed after 5 idle minutes. Lower it if the directory limits connections per client; raise it together with `server.tomcat.threads.max`. The startup log says `LDAP connection pooling enabled for ..., at most <n> connections`. |
-| `application.ldap.sign-in-retries` | `2` | `2` | How many more times a sign-in reads the directory when it does not answer (a time-out, or no free pooled connection), 200 ms and then 400 ms later, before the request is answered `503` with `Retry-After: 5` (`APPLICATION_LDAP_SIGNINRETRIES`). A directory that cannot be asked is never taken for "no such user": that is still a `401`, at once. |
+| `application.ldap.pool-max-size` | `0` | `0` | The most pooled directory connections (`APPLICATION_LDAP_POOLMAXSIZE`). `0` sizes the pool for the request threads: `server.tomcat.threads.max` plus `spring.task.scheduling.pool.size`, plus, from 0.0.13, the 4 threads that refresh the directory caches (220 with the defaults; 216 in 0.0.11 and 0.0.12), never fewer than 20. Every sign-in reads the directory, so a pool smaller than the request threads makes a burst of check-ins wait for a connection, and a wait longer than the connect timeout fails the read. Connections are opened only when needed and closed after 5 idle minutes. Lower it if the directory limits connections per client; raise it together with `server.tomcat.threads.max`. The startup log says `LDAP connection pooling enabled for ..., at most <n> connections`. |
+| `application.ldap.sign-in-retries` | `2` | `2` | How many more times a sign-in reads the directory when it does not answer (a time-out, or no free pooled connection), 200 ms and then 400 ms later, before the request is answered `503` with `Retry-After` (`APPLICATION_LDAP_SIGNINRETRIES`). From 0.0.13 that `Retry-After` is drawn from 5 to 9 seconds, so Windows clients turned away together come back apart; it was always 5. A directory that cannot be asked is never taken for "no such user": that is still a `401`, at once. |
 
 The JDK connection pool is configured by system properties that ReadyRoom sets at startup, unless
 you pass them with `-D`:
@@ -119,7 +125,7 @@ you pass them with `-D`:
 | System property | Default set by ReadyRoom |
 |---|---|
 | `com.sun.jndi.ldap.connect.pool.protocol` | `plain ssl` (pools `ldaps://` connections too) |
-| `com.sun.jndi.ldap.connect.pool.maxsize` | `application.ldap.pool-max-size`, or with that at `0` the request threads plus the job threads (216 with the defaults; it was a fixed `20`) |
+| `com.sun.jndi.ldap.connect.pool.maxsize` | `application.ldap.pool-max-size`, or with that at `0` the request threads plus the job threads and, from 0.0.13, the cache refresh threads (220 with the defaults; it was a fixed `20`) |
 | `com.sun.jndi.ldap.connect.pool.timeout` | `300000` (5 minutes idle) |
 
 A connection is waited for as long as `com.sun.jndi.ldap.connect.timeout` (5 s packaged). If the
@@ -237,6 +243,8 @@ What each job does is described in [Operations](operator-guide.md#scheduled-jobs
 | `application.events.max-view-days` | `APPLICATION_EVENTS_MAXVIEWDAYS` | `400` | `events.maxViewDays` | From 0.0.11. The most days one calendar read may cover, 1 to 3660: a person's calendar, a group's and the team's calendar, the organization calendar. The default is a year view with the weeks around it; the pages ask for about six weeks. A longer range is refused with `400` (`range_too_long`), and one that ends before it starts with `400` (`invalid_range`), before anything is read |
 | `application.events.late-arrival-latest-time` | `APPLICATION_EVENTS_LATEARRIVALLATESTTIME` | `12:00` | – | The latest time, `HH:mm`, a person may give for a late arrival they set for themselves, and for the **Login Time** on their profile. Either becomes the time their absence alert waits for. Later is refused (`late_arrival_too_late`); a manager, delegate or administrator recording a late arrival for someone is not limited |
 | `application.events.late-arrival-max-days` | `APPLICATION_EVENTS_LATEARRIVALMAXDAYS` | `31` | – | The most days one late arrival a person sets for themselves may cover; more is refused (`late_arrival_too_long`). Not a limit on a manager, delegate or administrator |
+| `application.events.max-self-set-zone-shift` | `APPLICATION_EVENTS_MAXSELFSETZONESHIFT` | `1h` | – | From 0.0.13. How far, in its current UTC offset, a time zone a person picks on their own profile may be from their site's zone; `0` allows only zones at the site's offset. The zone decides when their day starts and when their absence alert goes out, so a farther one is refused, with the reason on the profile page, and set instead by their manager, a delegate or an administrator on the person's details page. Only the listed region zones are accepted; a zone already stored is kept when the profile is saved unchanged. See [Administration → Time zone](admin-guide.md#time-zone) |
+| `application.events.max-client-event-delay` | `APPLICATION_EVENTS_MAXCLIENTEVENTDELAY` | `5m` | – | From 0.0.13. How much earlier than its arrival a Windows client's event may say it happened (`occurredAt`) and still be recorded at that time; `0` always records the arrival. Outside it, and for a time ahead of the server's clock, the arrival is recorded. It is the workstation's clock, so this is also how far a person could move their own event back: keep it near the client's retry budget. See [Windows client → Sending an event again](windows-client.md#sending-an-event-again) |
 | `application.events.alert-answer-days` | `APPLICATION_EVENTS_ALERTANSWERDAYS` | `14` | – | How many days after an absence alert its manager or delegate may still answer it, or change the answer; after that only an administrator may (the alert page says why). At least 1. From 0.0.11 the bell and Home's **Awaiting your response** list only alerts this recent, the newest 50. An alert whose day an approved request covers takes the request's answer and cannot be answered on its own at any age. See [Administration → Absence notifications](admin-guide.md#absence-notifications) |
 | `application.privacy.coworker-visibility` | `APPLICATION_PRIVACY_COWORKERVISIBILITY` | `full` | `privacy.coworkerVisibility` | What people see of coworkers whose details they may not see: `full` (in, away or out, and the day's status), `status` (`IN` or `OUT` only) or `none` (no status; the org chart shows headcounts without how many are present, except to the `ADMIN` and `MANAGER` roles). Any other value stops startup. See [Security → Authorization](security.md#authorization) |
 | `application.retention.events-days` | `APPLICATION_RETENTION_EVENTSDAYS` | `0` (keep forever) | `retention.eventsDays` | Days to keep check-in records, calendar statuses, status requests and absence alerts. `0`, or at least `31`: the home page, My Reports and the average login time read the last 30 days. Older check-ins and statuses are summarised by month, then deleted. Audit events are not affected. See [Operations → Retention](operator-guide.md#retention) |
@@ -302,7 +310,11 @@ a time) sends the emails of the last day's alerts that have not gone out and tha
 answered, and marks each once the mail server has taken it. When the mail server cannot be reached,
 times out or refuses the sign-in, that run stops at the first such email and the next run tries
 again; one run sends for at most two minutes. A mail server that does not answer therefore never
-delays finding who is absent. The other emails (status requests, decisions, record corrections) are
+delays finding who is absent. From 0.0.13 an email the mail server refuses for its own reason (its
+address, for example) is tried again after 1, 2, 4 ... minutes, at most two hours apart, and given
+up on after 8 refusals, with one `WARN`; the alert itself stays in the bell and on Home. Emails
+refused fewer times go first, so newer alerts are not held up behind them. Up to 0.0.12 such an
+email was tried every 30 seconds for a day. The other emails (status requests, decisions, record corrections) are
 sent after their change is saved, on a background thread.
 
 ## User interface
@@ -364,8 +376,10 @@ needs an `https://` `APPLICATION_BASE_URL`, and the release package's `env.templ
 | `logging.level.root` | `info` | |
 | `logging.level.com.winllc.innoutwork` | `info` | At `info`: records written by jobs, report generation, org-chart rebuilds and job summaries. Set it to `debug` for per-query detail, timings and authorization decisions. |
 | `management.endpoints.web.exposure.include` | `health` | Actuator endpoints exposed under `/actuator` on the application's port. `health` needs no authentication and shows the status only; details for `ADMIN`. Any other endpoint you add needs an `ADMIN` sign-in; see [Security](security.md#unauthenticated-endpoints). |
-| `management.server.port` (`MANAGEMENT_SERVER_PORT`) | – | Spring Boot's own setting. A separate, plain-HTTP port for the actuator: there `/actuator/health` (with `liveness` and `readiness`) and `/actuator/prometheus` are open without sign-in, and the application's port then has no actuator. Unset: no Prometheus endpoint at all. Never publish this port through an ingress, route or the host. Helm: `metrics.enabled` (default `true`), `metrics.port` (9090) |
-| `management.health.mail.enabled` (`MANAGEMENT_HEALTH_MAIL_ENABLED`) | Spring Boot's default, `true` | Whether the aggregate `/actuator/health` includes the mail server. Readiness never does. Helm: `smtp.healthCheck` |
+| `management.server.port` (`MANAGEMENT_SERVER_PORT`) | – | Spring Boot's own setting. A separate, plain-HTTP port for the actuator: there `/actuator/health` (with `liveness`, `readiness` and, from 0.0.13, `deep`) and `/actuator/prometheus` are open without sign-in, and the application's port then has no actuator. Unset: no Prometheus endpoint at all. Never publish this port through an ingress, route or the host. Helm: `metrics.enabled` (default `true`), `metrics.port` (9090) |
+| `management.health.mail.enabled` (`MANAGEMENT_HEALTH_MAIL_ENABLED`) | Spring Boot's default, `true` | Whether the aggregate `/actuator/health` includes the mail server. Readiness and the `deep` group never do. Helm: `smtp.healthCheck` |
+| `management.endpoint.health.group.readiness.include` | `readinessState` | From 0.0.13 readiness is ReadyRoom's own state only, like liveness; up to 0.0.12 it also included `db, ldap, auditStore`. See [Operations → Health and monitoring](operator-guide.md#health-and-monitoring) |
+| `management.endpoint.health.group.deep.include` (`MANAGEMENT_ENDPOINT_HEALTH_GROUP_DEEP_INCLUDE`) | `db, ldap, auditStore` | From 0.0.13. The `deep` group, `/actuator/health/deep`, for monitoring and alerting. A health check you turn off must also be taken out of it, or startup stops with *Health contributor 'ldap' defined in 'management.endpoint.health.group.deep.include' does not exist*: with `MANAGEMENT_HEALTH_LDAP_ENABLED=false`, set this to `db,auditStore` |
 | `logging.structured.format.console` (`LOGGING_STRUCTURED_FORMAT_CONSOLE`) | – | `ecs` writes each log line as one JSON object (Elastic Common Schema). Helm: `logFormat: json`, the default. The audit lines on stdout are raw `ens-audit/1` JSON either way |
 | `application.diagnostics.request-metrics` | `false` | When `true`, every request logs `GET /app/home -> 200: <n> SQL statement(s), <n> LDAP operation(s), <n>ms`. Use it for measuring, not for normal running. |
 
@@ -486,3 +500,5 @@ page. In summary:
 | `CertificateThumbprint` | blank | Use this client certificate. |
 | `CertificateSubjectContains` | blank | Otherwise, use the first certificate whose subject contains this text. |
 | `SkipCertificateCheck` | `false` | Turns off server TLS validation. For labs only. |
+| `Retries` | `5` | After no answer, a `502`, a `503` or a `504`: how many more times to send the event (`3`, after a `503` only, up to 0.0.12). |
+| `MaxRetryWaitSeconds` | `30` | The longest wait before each of those tries. |

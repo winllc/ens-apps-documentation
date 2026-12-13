@@ -12,8 +12,8 @@ Installing, upgrading and backing up are in the [Install guide](install.md) and 
 
 This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`,
 commit `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit
-`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the
-latest release); what each
+`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and
+0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release); what each
 changes for administrators is at the end of this
 introduction. The biggest change for
 administrators since 0.4.1: roles are held as **assignments** that can be limited to an environment or an engine,
@@ -162,6 +162,32 @@ engine. For administrators:
 - Roles, token scopes, settings and audit actions do not change, and the database stays at
   schema 62.
 
+0.10.0 brings the fixes of a full-stack audit and of a review of the governance scopes. For
+administrators:
+
+- **Single sign-on accounts.** An OpenID Connect account is named only by a claim the provider
+  vouches for (`email` only when verified, no fallback to `sub`), and a sign-in whose name no
+  longer matches the account's is refused until an administrator removes the account
+  ([Accounts that sign in through single sign-on](#accounts-that-sign-in-through-single-sign-on)).
+- **Two new columns on Users:** **Self-service**, which confirms that an account's username is
+  the person's directory login (self-service reset and unlock on **My password** need it, and
+  existing accounts start unconfirmed), and **Person**, which links an account to the person it
+  belongs to, so that four-eyes rules compare people, not accounts
+  ([The Users page](#the-users-page-users), [Configuration approval](#configuration-approval-four-eyes)).
+- **The generated `admin` password is one-time**: refused if not changed within 7 days, and no
+  longer printed in the console's log ([The first administrator](#the-first-administrator)).
+- **Sign-in is bounded**: at most four password checks at once, one that waits more than 2
+  seconds answered 503 (busy) before the lockout counts it.
+- **A governance administrator on a scope** cannot name a workgroup the owner of anything (only
+  an administrator on everything can), and the audit records a system's settings change as
+  `governance.system.updated` (it was `governance.system.created`) and a manual inventory run as
+  `governance.inventory.requested` ([Governance](governance.md)).
+- **New settings, all optional**: `CONSOLE_MAX_CONNECTIONS`, `CONSOLE_CLIENT_TIMEOUT_SECONDS`,
+  `CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS`, `CONSOLE_DB_MAX_CONNECTIONS`, `CONSOLE_METRICS_LISTEN`,
+  `CONSOLE_ACCESS_LOG` and `CONSOLE_OIDC_EMAIL_FALLBACK`
+  ([Settings that are not in the console](#settings-that-are-not-in-the-console)).
+- Roles and token scopes do not change; the database goes from schema 62 to 66.
+
 ## Becoming an administrator
 
 The console keeps its own accounts in its PostgreSQL database. A **console administrator** is an
@@ -182,13 +208,17 @@ When the console first starts on an empty database it creates `admin` (display n
 
 | Mode | Initial password |
 |---|---|
-| Production, nothing supplied | A random 24-character password, printed once to the console's log and written to `$CONSOLE_DATA_DIR/initial-admin-password` (mode 0600). `syncdctl install` prints it at the end of the install |
+| Production, nothing supplied | A random 24-character password, written to `$CONSOLE_DATA_DIR/initial-admin-password` (mode 0600). Up to 0.9.4 it was also printed once to the console's log; from 0.10.0 the start-up banner names only the file. `syncdctl install` prints it at the end of the install, from the file |
 | Production, supplied by the installer | `CONSOLE_ADMIN_PASSWORD` or `CONSOLE_ADMIN_PASSWORD_FILE`. An empty password, `admin`, or one that fails the password rules stops the console from starting |
 | Development mode (`SYNC_DEV_MODE=true`) | `admin` / `admin`, with a permanent warning banner on every page |
 
 The first sign-in must set a new password; the initial password file is then deleted (recorded
 in the audit trail as `bootstrap.password_file_removed`). Unlike a one-time password an
-administrator issues, the initial password does not expire after 7 days. Creating the account is recorded as
+administrator issues, the initial password did not expire after 7 days up to 0.9.4. **From
+0.10.0 a generated initial password is one-time too**: not changed within 7 days, it is refused
+like any other one-time password, and `syncd-console admin reset-password` issues a new one. A
+password the installer supplied keeps no such end (on Kubernetes the chart supplies the one it
+generates, so it has none either). Creating the account is recorded as
 `user.bootstrap`, with whether the password was generated, supplied or the development default.
 
 ### The navigation
@@ -476,6 +506,8 @@ Under them is the table of accounts:
 | **Roles** | Each of the account's assignments as a badge (`admin`, `operator on prod`, `designer on engine hr-1`), and **change**, which opens the account's roles dialog |
 | **State** | **active** or **disabled**, plus **locked** (too many failed sign-ins, with an **unlock** link), **one-time password** (must change it at the next sign-in) and **SSO** (signs in through an identity provider or a certificate) |
 | **Break-glass** | A checkbox, for accounts with a local password (see [Local sign-in and break-glass accounts](#local-sign-in-and-break-glass-accounts)) |
+| **Self-service** | New in 0.10.0. A checkbox: an administrator confirms that the username is the person's own directory login, which a reset or an unlock on **My password** needs (see [My password and reset links](#my-password-and-reset-links)). Accounts from 0.9.4 and earlier start unconfirmed. `self_service_confirmed` on `PATCH /api/v1/users/{id}`; unticking it withdraws the confirmation |
+| **Person** | New in 0.10.0. The directory login of the person the account belongs to, or **own** when it is a person of its own; **change** sets it (an empty value removes the link). Accounts linked to the same login, or an account linked to another account's username, are one person to every four-eyes and "not your own" rule (see [Configuration approval](#configuration-approval-four-eyes)). `person` on `PATCH /api/v1/users/{id}`, at most 256 characters |
 | **Created** | When the account was made |
 | **Last sign-in** | When the account last signed in, by any method, and how (with a password, through single sign-on, with a certificate); **never** if it has not. Recorded from 0.5.0; at that upgrade an account's newest open session stood for its last sign-in |
 | Actions | A key button that resets the password (local accounts only), and **Disable** / **Enable** (not on your own row). From 0.5.1 a reset and a disable ask first; enabling does not |
@@ -634,10 +666,16 @@ account, marked **SSO**. Such an account:
   0.5.0 the first match won, so someone in two mapped groups may hold more than before. Review maps
   that relied on their order. Changing the roles on the **Users** page lasts only until the account
   next signs in;
-- stays out if it is disabled here, whatever the provider says.
+- stays out if it is disabled here, whatever the provider says;
+- from 0.10.0 keeps the name of its first sign-in: a later sign-in whose username differs (other
+  than in letter case) is refused, naming both, until an administrator removes the account, so
+  that the next sign-in creates it under the new name. The console has no page, API call or
+  command that removes an account at 0.10.0; disabling one keeps it out but keeps the name.
 
 An identity whose username matches an existing local account is refused rather than signed in to
-it. Setting up the providers and the role maps is described in [Single sign-on](single-sign-on.md).
+it; from 0.10.0 also when the names differ only in letter case. Single sign-on accounts also
+need the **Self-service** confirmation before their person resets a directory password on **My
+password**, and may need a **Person** link when someone holds several accounts. Setting up the providers and the role maps is described in [Single sign-on](single-sign-on.md).
 
 ## Local sign-in and break-glass accounts
 
@@ -698,6 +736,17 @@ While approval is required:
 
 The same rule applies to [modules of custom functions](user-guide.md#custom-functions-enginesidfunctions):
 a module uploaded with an API token is the token creator's, who cannot approve it.
+
+**One person, several accounts.** From 0.10.0 four eyes compares people, not accounts. An
+account is a person of its own, named by its username, until an administrator links it to a
+person on **Users** (the **Person** column, or `person` in `PATCH /api/v1/users/{id}`); the link
+is that person's directory login. Accounts linked to the same login, or an account linked to
+another account's username, are one person: none of them approves what another saved. This
+applies to configuration versions, modules of custom functions, role versions, correlation
+proposals and request overrides, and the governance pages ("my access", "not your own" rules)
+use the linked login to find the account's person. Link every extra account of a person, such as
+a separate administrative account or a second account for another sign-in method; nothing
+changes until you do. Links are audited (`user.update`).
 
 !!! warning
     The rule lives in the console. It holds only if configurations reach the engine through the
@@ -1244,7 +1293,9 @@ directories (`ResetPassword`), or clears the lockout there and in those director
   authenticated you ...`), and so is one that reuses its session without asking again. Check
   your providers send it before people rely on the page. A certificate sign-in counts from its
   own start. Sessions from before the upgrade to 0.7.0 do not count: people sign in again. The
-  account's user name is the login reset.
+  account's user name is the login reset. **From 0.10.0 an administrator confirms each account
+  first** (the **Self-service** column on **Users**): until then the page says so and a reset or
+  an unlock is refused (403). Accounts from 0.9.4 and earlier start unconfirmed.
 - **A reset link**: a manager sends one to a direct report on **My team**, and a holder of
   `reset_passwords` (admins and governance administrators) to anyone, through the API
   (`POST /api/v1/governance/identities/{gid}/password-reset-link`), once the
@@ -1352,7 +1403,7 @@ The Splunk and syslog TLS connections trust the public roots. A SIEM can also pu
 | `auth.login`, `auth.logout`, `auth.oidc.login`, `auth.saml.login`, `auth.x509.login` | Sign-ins (with the reason for a failure or refusal) and sign-outs. Since 0.5.0 a sign-in carries the account's `roles` (a list of assignments) instead of `role`: update SIEM parsers |
 | `auth.consent`, `auth.session.ended`, `user.password_expired` | The consent notice acknowledged (the sign-in it leads to carries the same consent id), a session ended because the account had too many, a sign-in with an expired password sent to the change-password page |
 | `user.bootstrap`, `bootstrap.password_file_removed` | The first `admin` account, and the initial password file being deleted |
-| `user.create`, `user.update`, `user.password_reset`, `user.password_change`, `user.password_change_skipped` | Account changes (roles, disabled and break-glass before and after, and an unlock). A reset from the command line has the actor `system`, and says whether the account signs in through single sign-on |
+| `user.create`, `user.update`, `user.password_reset`, `user.password_change`, `user.password_change_skipped` | Account changes (roles, disabled and break-glass before and after, and an unlock; from 0.10.0 also the self-service confirmation and the person link, before and after). A reset from the command line has the actor `system`, and says whether the account signs in through single sign-on |
 | `settings.local_sign_in`, `settings.config_approval`, `settings.banners`, `settings.message_of_the_day` | Console settings, before and after |
 | `access.denied` | From 0.5.1: a request the access rules refused a signed-in account (`403`), with the method, path and reason; at most once a minute per session |
 | `license.upload`, `license.replace`, `license.remove`, `license.state`, `license.usage-export` | The license installed, replaced or removed, its state changing (actor `system`), and usage exports. See [Licensing](licensing.md) |
@@ -1384,7 +1435,7 @@ The Splunk and syslog TLS connections trust the public roots. A SIEM can also pu
 | `support.bundle-exported` | The console's support bundle downloaded |
 | `audit.format-upgraded`, `audit.verified`, `audit.pruned`, `audit.delivery-failed`, `audit.delivery-recovered` | The trail itself: the switch to `ens-audit/1`, a broken chain found by **Verify chain**, retention, outputs failing and recovering |
 | `password.reset`, `account.unlocked`, `password.reset_link.created` | New in 0.7.0: resets and unlocks from **My password** and reset links, and the links sent, with how the person proved who they are |
-| `governance.*` | New in 0.7.0: everything governance decides and does (assignments, requests and approvals, reviews, policies, roles, lifecycle, deliveries to the engines such as `governance.delivery.redelivered`, reports exported); from 0.8.0 also identity sources' people marked, relinked and marked gone, exclusions and skips of roles, escalations and hand-overs of approvals; the full list is in [Governance](governance.md#audit) |
+| `governance.*` | New in 0.7.0: everything governance decides and does (assignments, requests and approvals, reviews, policies, roles, lifecycle, deliveries to the engines such as `governance.delivery.redelivered`, reports exported); from 0.8.0 also identity sources' people marked, relinked and marked gone, exclusions and skips of roles, escalations and hand-overs of approvals; from 0.10.0 a system's settings change is `governance.system.updated` (it was `governance.system.created`: update SIEM rules and saved filters), and a manual inventory run records `governance.inventory.requested` with who asked; the full list is in [Governance](governance.md#audit) |
 
 Some changes and their records are written in one transaction, so if the audit trail cannot be
 written the change is refused ("the audit log cannot be written, so this was not done"): account
@@ -1604,6 +1655,9 @@ by a line naming the setting: "a comment at the end of the line becomes part of 
 | `ENS_CONSENT_BANNER_*`, `ENS_SESSION_*`, `ENS_LOCKOUT_*`, `ENS_PASSWORD_*`, `ENS_HSTS_*` | The [sign-in policy](#sign-in-policy) |
 | `CONSOLE_LICENSE_FILE` | A license file to use instead of one installed on the **License** page (air-gapped hosts, Kubernetes Secrets); see [Licensing](licensing.md) |
 | `CONSOLE_TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` names the client |
+| `CONSOLE_MAX_CONNECTIONS`, `CONSOLE_CLIENT_TIMEOUT_SECONDS` | New in 0.10.0: the connections the console serves at once (512), and how long a client may take to send a request's headers or the next part of its body (30 seconds) |
+| `CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS`, `CONSOLE_DB_MAX_CONNECTIONS` | New in 0.10.0: the longest one database statement of a request may run (60 seconds; 0 for no limit; a request past it is answered 503), and the database connections the console opens at most (16) |
+| `CONSOLE_METRICS_LISTEN`, `CONSOLE_ACCESS_LOG` | New in 0.10.0: an address for the console's own metrics (off unless set), and one log line per request |
 | `CONSOLE_ADMIN_PASSWORD`, `CONSOLE_ADMIN_PASSWORD_FILE` | The first `admin` password, on an empty database only |
 | `CONSOLE_TLS_CERT`, `CONSOLE_TLS_KEY` | A certificate (PEM, with its chain) and key for the console to serve HTTPS itself, without a TLS reverse proxy. Both or neither. The files are read again within a minute when they change, so a renewal needs no restart |
 | `CONSOLE_MASTER_KEY`, `CONSOLE_MASTER_KEY_KMS`, `CONSOLE_NEW_MASTER_KEY` | The master key that seals the engines' client keys, webhook URLs and secrets, secret environment values, the secret values sent to each engine and the configuration signing key (otherwise `$CONSOLE_DATA_DIR/master.key`), a KMS key that wraps it, and whether to start without the right one; see [The master key](#the-master-key) |

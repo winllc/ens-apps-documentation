@@ -159,7 +159,9 @@ Any other `action` gets `400` (`invalid_action`).
 {
   "sessionId": "8f6c0f3e-5d1b-4b8e-9d7a-3c1e2f4a5b6c",
   "windowsUserId": "jdoe",
-  "machine": "PC-0142"
+  "machine": "PC-0142",
+  "eventId": "3b0f6a52-1c4e-4d55-9a7e-0f2b6c8d9e10",
+  "occurredAt": "2026-03-04T13:02:11.512Z"
 }
 ```
 
@@ -167,7 +169,9 @@ Any other `action` gets `400` (`invalid_action`).
 |---|---|
 | `sessionId` | **`out` only.** The `sessionId` from the answer to the check-in being closed: the logon's `in`, or an `unlock` recorded as the day's check-in. An `out` without a sign-in is recorded under the DN of that check-in, provided no logout has used the id yet and the check-in is younger than `application.logoff.session-max-age-hours` (168, 7 days). `in`, `lock` and `unlock` ignore it. |
 | `windowsUserId` | Stored with the record for information. With Kerberos sign-in it is replaced by the account name from the verified ticket. |
-| `machine` | Optional, from 0.0.11: the workstation's computer name. Stored with the record, trimmed and cut to 255 characters; an event is never refused for it. It keeps one workstation's locks apart from another's for someone signed in on two (see [Operations → Automatic check-out](operator-guide.md#automatic-check-out)). No response or page shows it; it is in the person's data export. Other fields in the body are ignored. |
+| `machine` | Optional, from 0.0.11: the workstation's computer name. Stored with the record, trimmed and cut to 255 characters; an event is never refused for it. It keeps one workstation's locks apart from another's for someone signed in on two (see [Operations → Automatic check-out](operator-guide.md#automatic-check-out)). No response or page shows it; it is in the person's data export. |
+| `eventId` | Optional, from 0.0.13: the client's id for the event (letters, digits and hyphens, at most 64; a GUID), the same on every copy it sends. A copy whose `eventId` names a record already stored for the same sender (the same DN; for an `out` without a sign-in, a check-out stored with the same `sessionId`) is answered `200` with that record and not stored again. An id that names someone else's record is dropped, and the event stored as new. Anything else is read as no id. |
+| `occurredAt` | Optional, from 0.0.13: when the event happened on the workstation, ISO 8601 with an offset (`2026-03-04T13:02:11.512Z`). Recorded as the event's time when it is no later than the event's arrival and at most `application.events.max-client-event-delay` (5 minutes) before it; otherwise, or when it cannot be read, the arrival is recorded. Other fields in the body are ignored. |
 
 **How the DN is chosen:** `in`, `lock`, `unlock` and a signed-in `out` are recorded under the
 authenticated principal's DN (certificate subject, or the directory user matched to the Kerberos
@@ -195,7 +199,9 @@ yet that day (its `action` is then `CHECK_IN`):
 
 The Windows client saves `sessionId` from such a response and sends it back on `out`; an answer
 without one leaves its saved `sessionId` as it is. No other
-response or page shows it.
+response or page shows it. A copy of an event already stored (the same `eventId`, from 0.0.13) is
+answered with the stored record, as if it had been stored now, and an `out` sent again after its
+first copy used up the `sessionId` is answered the same way instead of `401`.
 
 **Errors** are JSON, `{"error": "...", "message": "..."}`, except the `403`:
 
@@ -207,8 +213,9 @@ response or page shows it.
 | `403` | – | A signed-in `out` whose `sessionId` is still usable and belongs to another user (access denied). |
 | `429` | `rate_limited` | More than `application.logoff.refused-per-minute` (30) logouts without a sign-in were refused from this client address within a minute. `Retry-After: 60`. A logout with a usable `sessionId` is never refused this way. |
 | `400` | `bad_request` | From 0.0.11: a body that is not readable JSON. |
-| `500` | `internal_error` | From 0.0.11: the event could not be stored (a database error, a lock timeout). Nothing was recorded. Up to 0.0.10 this answered `200` with an HTML error page, which a client took for an accepted event. |
-| `503` | `directory_unavailable` | The directory did not answer while the server checked who signed in. `Retry-After: 5`; send the event again. |
+| `500` | `internal_error` | From 0.0.11: the event could not be stored (a database error). Nothing was recorded. Up to 0.0.10 this answered `200` with an HTML error page, which a client took for an accepted event. |
+| `503` | `database_busy` | From 0.0.13: the database could not take the event for the moment: no free connection within `DB_POOL_TIMEOUT_MS`, a lock or statement timeout, a deadlock or a serialisation failure (up to 0.0.12 a `500`). Nothing was stored. `Retry-After` of 5 to 9 seconds; send the event again. |
+| `503` | `directory_unavailable` | The directory did not answer while the server checked who signed in. `Retry-After` of 5 to 9 seconds from 0.0.13 (always 5 before); send the event again. |
 
 === "curl with a client certificate"
 
@@ -246,10 +253,13 @@ it, unlike the Windows client's four `POST`s.
 | Parameter | Default | |
 |---|---|---|
 | `page` | `0` | Zero-based page |
-| `size` | `10` | |
-| `sortField`, `sortDir` | none | For example `timestamp`, `desc` |
+| `size` | `10` | 1 to 500 |
+| `sortField`, `sortDir` | none: newest first | `id`, `dn`, `timestamp` or `action`, with `asc` or `desc`; another field is `400` (`invalid_sort`). From 0.0.13 the records are always in a full order, newest first unless a column is asked for, with the `id` after the column, so the pages share no record and miss none. Up to 0.0.12, without `sortField` they came in whatever order the database read them, which could repeat or skip records between pages |
+| `after` | none | From 0.0.13: a record id. The records after it in the newest-first order, by keyset instead of offset, as quick at the end of a long day as at its start. Only with the default order or `timestamp`, `desc`; with another order, or an id that is not one of the viewed day's records, `400` (`invalid_cursor`) |
 
-Response: `{"data": [...records], "last_page": n, "total": n, "page": n}`.
+Response: `{"data": [...records], "last_page": n, "total": n, "page": n}`. From 0.0.13, in the
+newest-first order, `next` is the id to pass as `after` for the following page (`null` on the last);
+with `after`, `page` is `null`.
 
 ## UI endpoints
 
@@ -305,6 +315,7 @@ there: earlier releases returned an empty list, *Not in the directory* (`400`), 
 | `GET /api/users/search?search=&page=1&size=10&sort=id&dir=asc` | Signed in | Directory users whose `cn` contains `search` (everyone when empty), with today's status: the first `application.ldap.search-max-results` (500) of them; when more match, the `X-Results-Limited` header is set to that number. For people whose details the caller may not see, only directory fields and what `application.privacy.coworker-visibility` allows (see [Security](security.md#authorization)). |
 | `GET /api/users/usersearch?search=` | Signed in | Directory users whose `cn` contains `search`, for the delegate and group-manager pickers. From 0.0.11: `search` needs at least 3 characters (`400` `search_too_short`), the search stays within `application.user-ldap-filter`, at most `application.ldap.search-max-results` (500) people are returned, and each is `{"dn","cn"}` only. Up to 0.0.10 it returned every match with every attribute. |
 | `GET /api/users/group/{groupDn}` | A member or manager of the group, or `ADMIN` | `{"data": [...statuses]}` for the group's members, limited by the coworker visibility setting for people whose details the caller may not see. |
+| `GET /api/users/group?dn=&page=1&size=10` | The same | From 0.0.13, as the group page's member table asks for it: one page of the same rows, filtered and sorted on the server, `{"data": [...], "last_page": n, "last_row": n}`. `page` from 1, `size` 1 to 500; `sort[0][field]` and `sort[0][dir]` (`cn`, `dn`, `status`, `checkedInAt`, `lastStatusChangeAt`, `checkedOutAt`, `notes`), and `filter[0][field]`, `filter[0][type]` (`like` or `=`) and `filter[0][value]` on `cn`, `dn`, `status` or `notes`. Anything else is `400`. Without `page`, the whole list as above |
 | `GET /api/users/reports` | Signed in | `{"data": [...]}`: the caller's direct reports, with status. |
 | `GET /api/users/checkinoutrecords/{dn}?page=1&size=10&sort=timestamp&dir=desc` | Whoever may see the user's details | The user's records, paged. `page` from 1, `size` 1 to 500, `sort` `timestamp` or `action`, `dir` `asc` or `desc`; anything else is `400` (`invalid_page`, `invalid_sort`). |
 | `GET /api/users/managers/{dn}` | Whoever may see the user's details | The user's delegates (alternate managers), as a list of objects with a `dn`. |
@@ -405,7 +416,7 @@ A request's `state` is `REQUESTED`, `APPROVED`, `REJECTED` or `CANCELLED`.
 | `GET /api/notifications/my` | Signed in | The caller's absence alerts that await an answer, read or not (`readAt` is null while unread). From 0.0.11 the newest 50 of those raised within `application.events.alert-answer-days` (14) and a day, not every unanswered alert ever sent. |
 | `POST /api/notifications/markAllAsRead` | Signed in | Marks the caller's unread alerts read (`readAt`), audited as `absence.alerts-dismissed`. It answers nothing: they stay in `/my` until someone responds. |
 | `GET /api/orgnodes/hierarchy` | Signed in | The org chart tree for the viewed day, each person counted as the caller may see them (see [Security → Authorization](security.md#authorization)): per node, the status mix (`statusMix`, `fullTreeStatusMix`), `accountedCount` and `fullTreeAccountedCount`, and the headcounts by employee type; `fullTreePresentPercentage` is accounted over total (headcounts only with coworker visibility `none`, except for `ADMIN` and `MANAGER`). Member DNs are not included; use `/api/orgnodes/users/{orgName}`. |
-| `GET /api/orgnodes/users/{orgName}` | Signed in | Directory users whose duty sub-organization attribute equals `orgName`, with status, limited by the coworker visibility setting for people whose details the caller may not see. |
+| `GET /api/orgnodes/users/{orgName}` | Signed in | Directory users whose duty sub-organization attribute equals `orgName`, with status, limited by the coworker visibility setting for people whose details the caller may not see. From 0.0.13, with `page` (and `size`, `sort[...]`, `filter[...]` as for `/api/users/group`), one page of them, filtered and sorted on the server, as the org chart's member tables ask for it. |
 | `POST /api/system/updateSystemTime` | A/M | Body `{"date": "YYYY-MM-DD"}`, the day as the browser shows it, or `{"dateTime": "<ISO zoned date-time>"}`; `date` is used when given. Sets the day viewed for the rest of the session: the same date for everyone, each person's from their own day start in their own time zone. |
 
 ### Check-in record corrections
@@ -473,13 +484,14 @@ A manager, delegate or administrator can record any of them for someone else, at
 | `/app/user/search` | Signed in | User search |
 | `/app/user/details?dn=` (also `/app/user/details/{dn}`) | Signed in | A person's details. Times, notes, the audit log and the calendar only for the person themselves, `ADMIN` and the people responsible for them (see [Security](security.md#authorization)); anyone else sees presence and directory fields. |
 | `POST /app/user/details/schedule` | The person's directory manager, a delegate or `ADMIN`; never the person | Set a person's working days and start date (`dn`, `days` (one per day worked: `MONDAY` ... `SUNDAY`, at least one), `startDate` (`yyyy-MM-dd`, at most a year ahead, or empty)). Audited as `person.schedule-changed`. Bad input redirects back to the details page with the reason; anyone else gets `403` |
+| `POST /app/user/details/time-zone` (from 0.0.13) | The person's directory manager, a delegate or `ADMIN`; never the person | Set a person's time zone (`dn`, `timeZone`: one of the listed region zones, or empty for their site's). For a zone farther from their site's than they may choose on their profile. Audited as `person.updated`. A zone not on the list redirects back to the details page with the reason; anyone else gets `403` |
 | `POST /app/user/details` | ADMIN | Change a role (`dn`, `role`). `ADMIN` only to keep it for someone whose stored role it is (`400` `admin_not_grantable` otherwise); taking it from the last administrator is refused with a message on the page |
 | `/app/user/reports` | Signed in | My Reports |
 | `/app/orgchart` | Signed in | Org chart |
 | `/app/orgchart/details/{orgName}` | Signed in | Members of one organization. Not linked from the current UI. |
 | `/app/metrics` | A/M | Metrics |
-| `/app/profile` (GET, POST) | Signed in | My Profile (`notes`, `loginTime`) |
-| `/app/approvals` | Signed in (`calendar` feature) | Approvals: requests waiting for the caller, the request form, the caller's requests. `POST /app/approvals/request`, `/app/approvals/{id}/approve`, `/reject`, `/cancel` do the same as the API |
+| `/app/profile` (GET, POST) | Signed in | My Profile (`notes`, `loginTime`, `timeZone`). From 0.0.13 a changed `timeZone` must be one of the listed region zones within `application.events.max-self-set-zone-shift` (1 hour) of the person's site's zone; empty sets the site's. Otherwise nothing is saved and the profile page shows why |
+| `/app/approvals` | Signed in (`calendar` feature) | Approvals: requests waiting for the caller, the request form, the caller's requests. From 0.0.13 the waiting requests come 50 a page, oldest first (`?page=`, from 1; a page past the end shows the last). `POST /app/approvals/request`, `/app/approvals/{id}/approve`, `/reject`, `/cancel` do the same as the API |
 | `/app/privacy`, `GET /app/privacy/export` | Signed in, any license state | My data, and the caller's own data as JSON (`readyroom-personal-data/1`) |
 | `/app/admin/delegates` | ADMIN | Delegates review. `POST /app/admin/delegates/keep` and `/clear` keep or remove a person's delegates |
 | `/app/admin/privacy?dn=` | ADMIN, any license state | Retention status, the administrators, and a person's data inventory. `GET /app/admin/privacy/export?dn=` downloads it; `POST /app/admin/privacy/erase` erases it (one-time token and typed name) |
@@ -490,6 +502,6 @@ A manager, delegate or administrator can record any of them for someone else, at
 | `POST /app/settings/orgparserules/delete/{id}` | ADMIN | Delete a parse rule |
 | `POST /app/settings/cache/groups/evict` | ADMIN | Evict a cached group (`dn`), on every replica |
 | `POST /app/settings/cache/groups/evictall` | ADMIN | Evict every cached group, on every replica |
-| `/actuator/health` (and its groups `/liveness` and `/readiness`) | Open | Spring Boot Actuator health, status only; details for `ADMIN`. Any other Actuator endpoint you expose on the application's port needs `ADMIN`. With `MANAGEMENT_SERVER_PORT` set, the actuator is on that port instead |
+| `/actuator/health` (and its groups `/liveness`, `/readiness` and, from 0.0.13, `/deep`) | Open | Spring Boot Actuator health, status only; details for `ADMIN`. Any other Actuator endpoint you expose on the application's port needs `ADMIN`. With `MANAGEMENT_SERVER_PORT` set, the actuator is on that port instead |
 | `/actuator/prometheus` | Open, management port only | Prometheus metrics; exposed only when `MANAGEMENT_SERVER_PORT` is set |
 | `GET`, `POST /consent` | Open | The notice-and-consent banner and its **I agree**, when `ENS_CONSENT_BANNER_ENABLED` is on |

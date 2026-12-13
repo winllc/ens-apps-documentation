@@ -47,6 +47,22 @@ Member changes are value-level adds and deletes, never a replace of the list (se
 `GET .../members` returns every member of a group the directory answers in ranges (Active Directory,
 over 1,500 members).
 
+From v0.0.14 `GET .../entries` sorts and pages the whole search, no longer only its first 1,000
+matches: a directory that offers server-side sort and the virtual list view sorts it, and `total`
+counts every match; otherwise the portal sorts the first `LIST_SORT_MAX_ENTRIES` matches (10,000)
+itself, and `truncated` is `true` when more matched (`total` is then how many were sorted). `sort`
+is an attribute the list shows or the form holds, or `dn`; any other sorts by the title attribute.
+See [Configuration → Sorting and paging the list view](configuration.md#list-view).
+
+**Versions** (v0.0.14). `GET .../entry` answers with an `ETag`, the entry's version (also its
+`version` field). A `PATCH .../entry` with `If-Match: "<version>"` is refused with `412` and
+`"code": "entry_changed"` when the entry has changed since; without `If-Match` it is made as before.
+Either way, where the directory supports the LDAP assertion control (RFC 4528: its root DSE lists
+`1.3.6.1.1.12` under `supportedControl`), a change that lands on values changed between the
+portal's read and its write is refused with `409` and `"code": "CHANGED"` rather than overwriting
+them. The header and the `version` field are additive; integrations that update entries should
+handle 409 and 412 by reading the entry again.
+
 From v0.0.9 two answers of `POST .../entries` and `PATCH .../entry` are new (they are the same on
 the portal API's `POST` and `PUT`):
 
@@ -95,7 +111,9 @@ unknown fields need no change.
   (`dsp_rate_limit`, Flyway V4), so it holds across replicas; should the database fail, a replica
   counts in its own memory meanwhile (a warning at most once a minute).
 - **Audited**: `api.token-created`, `api.token-revoked`; a token's changes name it
-  (`details.apiClientId`, `authMethod: api-token`).
+  (`details.apiClientId`, `authMethod: api-token`). From v0.0.14 a token is not created while the
+  audit trail can't be written, and one whose `api.token-created` event fails is revoked (by
+  `system`) before the error is returned.
 - **Storage**: `DATA_DIR/api-tokens.json`, or the shared database.
 
 | Variable | Default | Helm | Description |
@@ -124,10 +142,12 @@ to HTTPS receivers. See [Webhooks](webhooks.md).
 |---|---|
 | Format | JSON request and response bodies |
 | Authentication | Session cookie `DSP_SESSION`, obtained from `POST /api/auth/login`, `POST /api/auth/x509` or [single sign-on](single-sign-on.md) |
-| CSRF | Every POST, PUT and DELETE must send `X-DSP-Request: 1` (otherwise 403). Not needed on `/api/v1`, which takes only API tokens |
+| CSRF | Every POST, PUT and DELETE must send `X-DSP-Request: 1` (otherwise 403). Not needed on `/api/v1`, which takes only API tokens. From v0.0.14 the web client sends it on every request, GETs included, and certificate auto sign-in through `GET /api/auth/me` needs it (or `Sec-Fetch-Site: same-origin`) |
 | Admin | `/api/admin/**` requires an administrator (otherwise 403 *Administrator access required*) |
-| Errors | `{"error": "message"}`, with field details (`details`) for validation errors (400 *Invalid request*) and, for some errors, a machine-readable `code` (`session_expired`, the license codes below, `ranged_values`, `partially_saved`, `license_refused`) |
-| Status codes | 200, 201 (created), 202 (background job), 204 (deleted), 400, 401 (*Authentication required*, or `"code": "session_expired"`), 403, 404, 405, 409 (conflict, e.g. form in use), 429 (throttled / too many tasks), 500, 503 (the audit store can't be written) |
+| Errors | `{"error": "message"}`, with field details (`details`) for validation errors (400 *Invalid request*) and, for some errors, a machine-readable `code` (`session_expired`, the license codes below, `ranged_values`, `partially_saved`, `license_refused`; from v0.0.14 also `entry_changed`, `CHANGED`, `configuration_newer`, `rate_limited`, `license_clock_not_ahead`) |
+| Status codes | 200, 201 (created), 202 (background job), 204 (deleted), 400, 401 (*Authentication required*, or `"code": "session_expired"`), 403, 404, 405, 409 (conflict, e.g. form in use), 412 (v0.0.14: the entry changed since it was read), 413 (v0.0.14: a license upload over 64 KB), 415, 429 (throttled / too many tasks), 500, 503 (the audit store can't be written) |
+| Framework errors (v0.0.14) | A request with an unsupported content type, a wrong method or a parameter of the wrong type (`?page=abc`) gets the matching 4xx status (for example 415, 405, or 400 naming the parameter) instead of 500 |
+| Configuration in a newer format (v0.0.14) | With the shared database, during a rolling upgrade, a change of the configuration on an instance still on the older release answers 409 with `"code": "configuration_newer"` once a newer release has stored it in a format the older one doesn't know |
 | License errors | 403 with `"code"` `license_required` (unlicensed), `license_read_only` (a write while read-only) or `feature_not_licensed` (with `"feature": "<id>"`) |
 | Background polling | Requests that should not count as user activity send `X-DSP-Background: 1`; they don't extend the session's idle time |
 | Background work | `202 {"pending": true, "job": {...}}`; follow it with `/api/jobs/{id}` and `/api/jobs/{id}/result` |
@@ -156,10 +176,10 @@ curl -b jar https://portal.example.com/api/definitions
 | Method | Path | Body / params | Description |
 |---|---|---|---|
 | POST | `/api/auth/consent` | — | Acknowledge the notice-and-consent banner for this browser session. Returns `{"consentRequired": false}`. Reachable without signing in |
-| POST | `/api/auth/login` | `{"username", "password"}`; v0.0.6: optional `"directory"` (an id from `/api/info`; none: the first directory; an unknown or disabled one: 400) | Password sign-in. Returns `{"user": SessionUser}`. 401 for bad credentials, 429 when throttled, 403 when password sign-in is disabled, 403 `consent_required` when the consent banner has not been acknowledged |
-| POST | `/api/auth/x509` | — | Sign in with the presented client certificate. 403 `consent_required` as above |
+| POST | `/api/auth/login` | `{"username", "password"}`; v0.0.6: optional `"directory"` (an id from `/api/info`; none: the first directory; an unknown or disabled one: 400) | Password sign-in. Returns `{"user": SessionUser}`. 401 for bad credentials, 429 when throttled, 403 when password sign-in is disabled, 403 `consent_required` when the consent banner has not been acknowledged. From v0.0.14 also 429 with `"code": "rate_limited"` and `Retry-After` over `LOGIN_RATE_LIMIT_PER_MINUTE` (from the web tier, over `WEB_SIGN_IN_LIMIT_PER_MINUTE`). Every sign-in starts a new session |
+| POST | `/api/auth/x509` | — | Sign in with the presented client certificate. 403 `consent_required` as above; from v0.0.14 429 `rate_limited` as above |
 | POST | `/api/auth/logout` | — | Sign out and invalidate the session. Returns `{"ok": true, "consentRequired": ...}`: whether the banner must be acknowledged again before the next sign-in. From v0.0.4, when signing out at the identity provider applies (`SSO_OIDC_PROVIDER_LOGOUT`, `SSO_SAML_SINGLE_LOGOUT`), also `redirect`: the address the web client goes to next. See [Single sign-on → Signing out](single-sign-on.md#signing-out) |
-| GET | `/api/auth/me` | — | `{"user": SessionUser or null, "consentRequired": ...}`. With X.509 auto-login enabled, it may sign the user in (only once the banner, if enabled, has been acknowledged), or return `certificateError` |
+| GET | `/api/auth/me` | — | `{"user": SessionUser or null, "consentRequired": ...}`. With X.509 auto-login enabled, it may sign the user in (only once the banner, if enabled, has been acknowledged), or return `certificateError`. From v0.0.14 it signs in only a request that carries `X-DSP-Request` or `Sec-Fetch-Site: same-origin` |
 
 | GET | `/api/auth/sso/authorize/oidc` | — | Start an OpenID Connect sign-on (a browser redirect); the provider returns to `/api/auth/sso/callback/oidc` |
 | GET | `/api/auth/sso/saml/authenticate/saml` | — | Start a SAML sign-on; the provider posts to `/api/auth/sso/saml/acs/saml` |
@@ -176,14 +196,14 @@ v0.0.6 also `directory`: the id of the LDAP directory the user signed in to. See
 |---|---|---|---|
 | GET | `/api/definitions` | — | Definitions the user can access, with effective access |
 | GET | `/api/definitions/{id}` | — | `{"definition", "form"}`; 403 without access |
-| GET | `/api/directories/{id}/entries` | `q` (≤ 256 characters), `page` (1–10000), `pageSize` (1–200), `sort` (attribute), `order` (`asc`/`desc`) | List and search entries |
-| GET | `/api/directories/{id}/entry` | `dn` | One entry |
+| GET | `/api/directories/{id}/entries` | `q` (≤ 256 characters), `page` (1–10000), `pageSize` (1–200), `sort` (attribute), `order` (`asc`/`desc`) | List and search entries. From v0.0.14 the whole search is sorted and paged, as for the integration API above (`total`, `truncated`) |
+| GET | `/api/directories/{id}/entry` | `dn` | One entry. From v0.0.14 with its `version`, also as the `ETag` |
 | POST | `/api/directories/{id}/entries` | `{"parentDn", "values": {attr: value or [values]}}` | Create; returns 201. From v0.0.9: 400 when the entry would not match the definition's filter |
-| PUT | `/api/directories/{id}/entry` | `dn`; `{"values": {...}}` | Update (and rename when the naming value changes). From v0.0.9 the rename is made last: if the directory refuses it after the other changes were made, the answer has `"code": "partially_saved"` and names the entry's current DN. 400 when the entry would no longer match the definition's filter |
+| PUT | `/api/directories/{id}/entry` | `dn`; `{"values": {...}}`; v0.0.14: optional `"expected"` and `If-Match` | Update (and rename when the naming value changes). From v0.0.9 the rename is made last: if the directory refuses it after the other changes were made, the answer has `"code": "partially_saved"` and names the entry's current DN. 400 when the entry would no longer match the definition's filter. From v0.0.14: `expected` gives, for attributes in `values`, the values they held when the form was opened; a field changed since by someone else is refused with 412 `entry_changed`, naming it in `details`, while the others save as before. `If-Match` with the entry's version refuses the save (412 `entry_changed`) if anything changed. 409 `CHANGED` when the directory reports a change between the read and the write |
 | DELETE | `/api/directories/{id}/entry` | `dn` | Delete; returns 204 |
-| GET | `/api/directories/{id}/options/{fieldId}` | `q` (typed text) or repeated `value` (labels for stored values, ≤ 200) | Drop-down options. From v0.0.9, a user without read access to the definition gets them only when the definition finds an entry of their own (403 otherwise): searching and listing only for fields they may edit in self service, and for other fields only the labels of values their own entry holds |
+| GET | `/api/directories/{id}/options/{fieldId}` | `q` (typed text) or repeated `value` (labels for stored values, ≤ 200) | Drop-down options. From v0.0.9, a user without read access to the definition gets them only when the definition finds an entry of their own (403 otherwise): searching and listing only for fields they may edit in self service, and for other fields only the labels of values their own entry holds. From v0.0.14 listing and searching (`q`, or no `value`) need write access to the directory with the field editable when creating or updating, or the field editable on the user's own profile with their own entry found (403 otherwise); labels by `value` stay available to readers |
 | GET | `/api/me/entries` | — | **My profile**: per self-matching definition, the user's entries and self-editable attributes |
-| PUT | `/api/me/{id}/entry` | `dn`; `{"values": {...}}` | Self-service update of the user's own entry |
+| PUT | `/api/me/{id}/entry` | `dn`; `{"values": {...}}`; v0.0.14: `expected`, `If-Match` as above | Self-service update of the user's own entry |
 | POST | `/api/directories/{id}/export` | `q`, `format` (`csv` or `ldif`) | Export the entries matching the search (up to `EXPORT_MAX_ENTRIES`). Audited as `data.exported` |
 | GET | `/api/directories/{id}/members` | `dn`, `attribute` | A group's members; from v0.0.9 all of them, also when the directory returns them in ranges |
 | POST | `/api/directories/{id}/members/export` | `dn`, `attribute`, `format` | Export a group's members |
@@ -209,7 +229,7 @@ group (its owners, and editors of the definition). See
 | POST | `/api/groups/{definitionId}/join` | `dn` | v0.0.11. Join an open group at once. 403 when the group is not open, 409 when already a member |
 | POST | `/api/groups/{definitionId}/leave` | `dn` | Leave the group (when the directory allows it) |
 | GET | `/api/groups/{definitionId}/members` | `dn`, `q`, `page` | Owners: a page of members (25); v0.0.11: each with `until` when the membership has an end date |
-| POST | `/api/groups/{definitionId}/members` | `dn`; `{"add": [], "remove": [], "until"}` | Owners: add and remove members. v0.0.11: optional `until`, the last day of the members added |
+| POST | `/api/groups/{definitionId}/members` | `dn`; `{"add": [], "remove": [], "until"}` | Owners: add and remove members. v0.0.11: optional `until`, the last day of the members added. From v0.0.14 an owner without write access to the definition adds only people: 400 (*"..." is not a person of this directory*) otherwise |
 | POST | `/api/groups/{definitionId}/members/until` | `dn`; `{"member", "until"}` | v0.0.11. Owners: set or change a member's end date; without `until`, remove it (400 where the directory sets a longest membership). 404 when `member` is not in the group |
 | POST | `/api/groups/{definitionId}/members/export` | `dn` | v0.0.11. Owners: the members as a CSV file (`name`, `login`, `mail`, `dn`, `until`), at most `EXPORT_MAX_ENTRIES`. Needs `directory-editor`; works while the license is read-only. Audited as `data.exported` |
 | GET | `/api/groups/{definitionId}/people` | `dn`, `q` | Owners: find people to add |
@@ -223,6 +243,27 @@ group (its owners, and editors of the definition). See
 | POST | `/api/groups/requests/{id}/approve` | `{"note", "until"}` | Approve: adds the requester to the member field. v0.0.11: optional `until`, an end date no later than the day asked for (400 otherwise). 409 when the request was decided, withdrawn or expired meanwhile, or asked for access until a day that has passed |
 | POST | `/api/groups/requests/{id}/reject` | `{"note"}` | Reject |
 | POST | `/api/groups/requests/decide` | `{"ids": [], "approve": true or false, "note"}` (1 to 50 ids) | v0.0.11. Decide several requests with one note, each on its own. Always 200 with `{"results": [{id, ok, status, error, code}], "decided", "failed"}`: for a request that was not decided, `error` and the status `code` deciding it alone would have answered |
+| GET | `/api/groups/containers` | — | v0.0.12. The organizational units the user owns, where they may create groups: `[{definitionId, definitionName, dn, name}]` (none without **Owner attribute of organizational units**) |
+| GET | `/api/groups/{definitionId}/group/form` | — | v0.0.12. The form of a new group, for an owner of a unit: `{"form", "prefill"}` (the creator as owner and, where a member is required, first member) |
+| GET | `/api/groups/{definitionId}/group/options/{fieldId}` | `q`, or repeated `value` (≤ 200) | v0.0.12. A drop-down's options in that form |
+| POST | `/api/groups/{definitionId}/group` | `{"container", "values": {attr: value or [values]}}` | v0.0.12. Create a group directly in a unit the user owns; returns 201 with `{definitionId, dn, name}`. The form's validation and the definition's filter apply, and any other parent is refused |
+| DELETE | `/api/groups/{definitionId}/group` | `dn` | v0.0.12. Delete a group directly in a unit the user owns; returns 204. Its open requests are closed as rejected (*The group was deleted.*) and its end dates dropped |
+
+The five calls above need the `directory-editor` license feature (403 `feature_not_licensed`
+otherwise); creating and deleting also need a license that isn't read-only.
+
+From v0.0.14:
+
+- **Administrators' groups.** On a group whose members are portal administrators (a directory's
+  `ADMIN_GROUPS`, or an `SSO_*_ADMIN_GROUPS` entry given as a DN), approving, adding members or
+  owners, setting an end date, and deleting or creating it as an owner of its unit answer 403 to
+  anyone but an administrator or someone who may edit the definition.
+- **A group deleted outside group access.** Approving a request for it answers 409 (*The group no
+  longer exists, so this request was closed*) and closes the request.
+- **Already a member.** Approving the request of someone who is already a member leaves their
+  membership and end date as they are.
+- `GET .../members` with a page past the end answers an empty page (200), also for very large page
+  numbers (a 500 before).
 
 Fields added in v0.0.11 (all additive):
 
@@ -235,6 +276,23 @@ Fields added in v0.0.11 (all additive):
 | A request | `status` | Also `expired`, next to `pending`, `approved`, `rejected` and `cancelled` |
 | | `expiredAfterDays` | For an expired request, the days it waited |
 | | `until`, `grantedUntil` | The last day asked for, and the end date the approval gave |
+
+Fields added in v0.0.12 and v0.0.13 (all additive):
+
+| Where | Field | Meaning |
+|---|---|---|
+| `GET .../group` | `canDelete` | v0.0.12. The viewer owns the organizational unit the group is directly in, and may delete it |
+| A request | `governanceId`, `governanceState` | v0.0.13, [governed mode](configuration.md#governed-mode): the request's id in the governance console, and its state there as last read |
+| A request in `GET /api/groups/requests` | `governanceUrl` | v0.0.13: where the request is followed in the governance portal |
+
+## Sponsored entries
+
+From v0.0.13. Any signed-in user; see [Configuration → Entry expiry](configuration.md#entry-expiry).
+
+| Method | Path | Body | Description |
+|---|---|---|---|
+| GET | `/api/sponsored` | — | The entries with an end date that name the user as sponsor: `[{definitionId, definitionName, dn, name, endDate, daysLeft, latestDate}]`, soonest first. `latestDate` is the latest date the sponsor may set |
+| POST | `/api/sponsored/renew` | `{"definitionId", "dn", "date"}` | Move the entry's end date to `date` (`yyyy-mm-dd`). 403 unless the user is its sponsor; 400 for a date not after today or past the longest extension; 409 when the entry already ends on or after it. Audited as `entry.update` with `details.via` `sponsor-renewal` |
 
 Dates are whole days in UTC, written `yyyy-MM-dd`: the member belongs to the group through that
 day. An end date must be today or later, and no later than the directory's longest membership
@@ -267,7 +325,7 @@ sets a longest membership, a request, a join or members added without `until` ge
 |---|---|---|
 | GET | `/api/jobs` | The user's recent jobs |
 | GET | `/api/jobs/{id}` | One job (status, progress). From v0.0.9, with the shared database, a job whose API instance stopped becomes `failed` about 30 seconds later, with the error *The server running it stopped before it finished* |
-| GET | `/api/jobs/{id}/result` | `{"job", "result"}` |
+| GET | `/api/jobs/{id}/result` | `{"job", "result"}`. From v0.0.14 a metrics job records the directories it read (`reads`), and its result is refused (403) once its owner can no longer read one of them; an analysis result here needs the administrator role. A status read (`/api/jobs/{id}`) no longer carries the result |
 | POST | `/api/jobs/{id}/cancel` | Cancel a queued or running job |
 | POST | `/api/jobs/seen` | `{"ids": [...]}`: mark notifications as seen |
 | DELETE | `/api/jobs/{id}` | Remove a job from the list (a job of an instance that stopped is removed at once) |
@@ -305,7 +363,7 @@ sets a longest membership, a request, a join or members added without `until` ge
 |---|---|---|
 | GET | `/api/admin/definitions` | List definitions (v0.0.6: each with `directory`) |
 | POST | `/api/admin/definitions` | Create. v0.0.6: optional `directory` (none: the first directory; unknown: 400; not enabled by the license: 403) |
-| PUT | `/api/admin/definitions/{id}` | Update |
+| PUT | `/api/admin/definitions/{id}` | Update. From v0.0.12 `groups.containerOwnerAttribute` (the owner attribute of organizational units), from v0.0.13 `expiry` (`dateAttribute`, `sponsorAttribute`, `warnDays` 1–365, `maxExtensionDays` 1–3650). From v0.0.14, here and on create, 400 when a list, search or title attribute is a password attribute |
 | DELETE | `/api/admin/definitions/{id}` | Delete (also removes its grants) |
 | POST | `/api/admin/preview` | `{"baseDn", "scope": "base|one|sub", "filter", "attributes"}` (v0.0.6: and `"directory"`): **Test namespace**. From v0.0.9 password attributes are never returned, and a filter that tests one is refused (400) |
 | GET | `/api/admin/browse` | `base` (v0.0.6: and `directory`): child entries for the DN browser |
@@ -315,7 +373,7 @@ sets a longest membership, a request, a join or members added without `until` ge
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/admin/grants` | `definitionId` (optional): list grants |
+| GET | `/api/admin/grants` | `definitionId` (optional): list grants. From v0.0.14 the definition may also be named by its slug, here and when creating a grant; grants are stored under its id |
 | POST | `/api/admin/grants` | `{"definitionId", "subjectType": "user|group", "subject", "subjectLabel", "access": "read|write"}` (v0.0.6: and `"directory"`, the subject's; none: the definition's): create or replace |
 | DELETE | `/api/admin/grants/{id}` | Revoke |
 | GET | `/api/admin/subjects` | `q`, `type` (`user`/`group`), v0.0.6 `directory`: search users and groups (up to 25 users) |
@@ -355,8 +413,9 @@ description}`]).
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/license` | Any signed-in user: the mode, state, message, evaluation flag and every feature with whether it is enabled. Administrators also get `details` (licensee, edition, dates, size, this installation's id) and the renewal warning |
-| POST | `/api/admin/license` | Install a license: the file as the request body (`text/plain`), or the multipart field `file`. Says why a file is refused: 400 with `"code": "license_refused"` and `"state"` (for example `WRONG_PRODUCT`, `WRONG_INSTALLATION`, `SUPERSEDED`, or from v0.0.9 `NOT_IN_EFFECT`: not yet valid or already expired while the installed license is in full effect, which stays in force) |
+| GET | `/api/license` | Any signed-in user: the mode, state, message, evaluation flag and every feature with whether it is enabled. Administrators also get `details` (licensee, edition, dates, size, this installation's id) and the renewal warning. From v0.0.14 `details.clock` (`recorded`, `checkedAs`) while licenses are checked as of a later time than the server's clock |
+| POST | `/api/admin/license` | Install a license: the file as the request body (`text/plain`), or the multipart field `file`. Says why a file is refused: 400 with `"code": "license_refused"` and `"state"` (for example `WRONG_PRODUCT`, `WRONG_INSTALLATION`, `SUPERSEDED`, or from v0.0.9 `NOT_IN_EFFECT`: not yet valid or already expired while the installed license is in full effect, which stays in force). From v0.0.14 an upload over 64 KB is refused with 413 (`license_refused`) without being read |
+| POST | `/api/admin/license/clock-reset` | v0.0.14. Lower the latest time the installation recorded to the clock's time, once the clocks are right (see [Configuration → License checks](configuration.md#license-checks)). Works while the license is read-only. Returns `{reset, recorded, now, message, license}`; 409 `license_clock_not_ahead` when the recorded time is not more than a day ahead of the clock. Audited as `license.clock-reset` |
 
 ### Audit log
 
@@ -364,11 +423,25 @@ These work whatever the license says.
 
 | Method | Path | Params | Description |
 |---|---|---|---|
-| GET | `/api/admin/audit` | `q`, `category`, `action`, `outcome`, `severity`, `actor`, `target`, `ip`, `definitionId`, `from`, `to` (`YYYY-MM-DD` or ISO instant), `page`, `pageSize` (1–200, default 50) | Search all retained history, newest first. A search reads at most `ENS_AUDIT_QUERY_MAX_SCAN` events and says when it stopped |
+| GET | `/api/admin/audit` | `q`, `category`, `action`, `outcome`, `severity`, `actor`, `target`, `ip`, `definitionId`, `from`, `to` (`YYYY-MM-DD` or ISO instant), `page`, `pageSize` (1–200, default 50); v0.0.14: `exactTotal` | Search all retained history, newest first. A search reads at most `ENS_AUDIT_QUERY_MAX_SCAN` events (from v0.0.14 also at most 20 seconds) and says when it stopped. From v0.0.14, with `exactTotal=false` counting stops ten pages past the page asked for, and the answer has `totalExact: false` (`total` is then a lower bound); without it the count is exact, as before. Two searches or exports run at once per instance; a third waits up to 5 seconds, then gets 429 |
 | GET | `/api/admin/audit/actions` | — | The filter choices: categories, outcomes, severities and known actions |
 | GET | `/api/admin/audit/export` | `format` (`csv` or `ndjson`) plus the search filters | The current filter's events (up to 100,000), oldest first. Audited as `audit.exported` |
-| POST | `/api/admin/audit/verify` | — | Recompute the hash chain. Audited as `audit.verified`. From v0.0.9 the oldest retained event must follow the last event retention deleted; otherwise the answer names the missing events |
+| POST | `/api/admin/audit/verify` | — | Recompute the hash chain. Audited as `audit.verified`. From v0.0.9 the oldest retained event must follow the last event retention deleted; otherwise the answer names the missing events. From v0.0.14 one check runs at a time (409 while one runs), up to the newest event when it started |
 | GET | `/api/admin/audit/status` | — | Each output's delivery state, the retention setting and the chain's extent |
-| GET, POST | `/api/admin/audit/tokens` | `{"name"}` to create | List or create pull-API tokens. A new token's value is shown once |
+| GET, POST | `/api/admin/audit/tokens` | `{"name"}` to create; v0.0.14: `"expiresInDays"` | List or create pull-API tokens. A new token's value is shown once. From v0.0.14 a token expires after `expiresInDays` (1 to `API_TOKEN_MAX_DAYS`; 90, or that maximum if lower, when absent), and each has `expiresAt` and `status` (`active`, `expired`, `revoked`). Only an administrator by the directory can create one (not one whose rights come only from a single sign-on provider's groups); a token is not created while the audit trail can't be written |
+| GET | `/api/admin/audit/tokens/settings` | — | v0.0.14. `{"maxTokenDays"}`: the longest a new token may last |
 | DELETE | `/api/admin/audit/tokens/{id}` | — | Revoke a token |
 | GET | `/api/audit/events` | `after` (seq), `limit` (1–1000, default 500) | The pull API: `Authorization: Bearer <token>`, no session or CSRF header. NDJSON in seq order, or `{"events": [...], "next": <seq>}` with `Accept: application/json`. From v0.0.9 a wrong or revoked token (401) is recorded as a failed `auth.login` with `method` `api-token`. See [Audit logging](../audit-logging.md#the-pull-api) |
+
+The pull API from v0.0.14:
+
+- **Expired tokens and their creators.** An expired token gets 401. Each pull checks, at most once a
+  minute per token, that its creator still exists, is enabled and is an administrator by the
+  directory: if not, 401 (and an `access.denied` event); while the directory can't be read, 503:
+  keep the cursor and retry.
+- **Events pruned before they were read.** When retention removed events after `after` before the
+  client read them, the answer carries `X-Audit-Pruned-Through: <seq>`: the events after `after`
+  through that sequence number are gone. The body is as usual, and the API logs a warning naming the
+  token. Before, such events were skipped without a word.
+- **Only the pull API is open there.** Under `/api/audit/`, only `GET` (and `HEAD`)
+  `/api/audit/events` is served on a token; anything else is refused (403).

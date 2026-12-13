@@ -33,7 +33,9 @@ For every setting referenced here, see [Configuration](configuration.md).
 | **Disk** | About 3 GB for the images, plus the database. |
 | **sha256sum, gpg** | To verify the download. |
 
-The package includes PostgreSQL (`postgres:17.11-alpine`). You do not need your own.
+The package includes PostgreSQL (`postgres:17.12-alpine` from 0.0.9, pinned by digest;
+`17.11-alpine` before). You do not need your own. From 0.0.9 the CertAlert container is limited to
+2 GB of memory (`CERT_ALERT_MEMORY`): leave room for it and the database on the host.
 
 ### For Helm
 
@@ -126,8 +128,15 @@ Then, if you use them:
 - JSON logs (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`) and a metrics port
   (`MANAGEMENT_SERVER_PORT`);
 - the threads the scheduled jobs share (`CERT_ALERT_SCHEDULER_THREADS`, 8 by default; from 0.0.4)
-  and the database pool they draw on (`CERT_ALERT_DB_POOL_SIZE`);
-- the classification banner, the expiry thresholds and the audit outputs (`ENS_AUDIT_*`).
+  and the database pool they draw on (`CERT_ALERT_DB_POOL_SIZE`, and from 0.0.8
+  `CERT_ALERT_DB_CONNECTION_TIMEOUT_MS`);
+- from 0.0.8, the **allowed base DNs** notifications are sent about
+  (`CERT_ALERT_NOTIFICATIONS_ALLOWED_BASE_DNS_0`, `_1`, ...). Nothing is notified about until
+  there is one: set them here, or add them on the Notifications page after the first start;
+- from 0.0.9, the container's memory (`CERT_ALERT_MEMORY`, 2g) and the password of a private CA's
+  trust store (`CERT_ALERT_CA_TRUSTSTORE_PASSWORD`, see [Directory](#directory));
+- the classification banner, the expiry thresholds and the audit outputs (`ENS_AUDIT_*`, from
+  0.0.9 with `ENS_AUDIT_FILE_MAX_TOTAL`).
 
 Every setting is described in `.env`. Any setting from [Configuration](configuration.md) can be
 added as its environment variable: `cert-alert.ldap.page-size` is `CERT_ALERT_LDAP_PAGE_SIZE`.
@@ -325,7 +334,30 @@ release means restoring that backup.
       [Configuration → Post-quantum compliance](configuration.md#post-quantum-compliance-cert-alertpqc)).
       Run **Sync directory** once after the upgrade.
 
-    Read the upgrade notes in the package's `README.md` before upgrading.
+    Upgrading to 0.0.9 (from 0.0.7, 0.0.8's changes too), `.env` is still never rewritten:
+
+    - **Allowed base DNs (0.0.8).** Nobody is notified about anything until one is added. Add
+      `CERT_ALERT_NOTIFICATIONS_ALLOWED_BASE_DNS_0=ou=servers,dc=example,dc=gov` (and `_1`, ...)
+      to `.env` before upgrading, or add them on the Notifications page right after. See
+      [Admin guide → Allowed base DNs](admin-guide.md#allowed-base-dns).
+    - **Memory.** The container is now limited to 2 GB (`CERT_ALERT_MEMORY`), and the heap is 65%
+      of it with G1. A `JAVA_OPTS` of your own replaces the new default: copy its options from
+      `env.template`.
+    - **Trust store password.** Move `-Djavax.net.ssl.trustStorePassword=...` out of `JAVA_OPTS`
+      into `CERT_ALERT_CA_TRUSTSTORE_PASSWORD`, so it is not on the command line. One left in
+      `JAVA_OPTS` still works.
+    - **Sign-in asks the directory.** A certificate sign-in is refused while the directory cannot
+      be read; add `CERT_ALERT_SIGN_IN_WHEN_UNREACHABLE=allow` to `.env` to keep signing in from
+      the cache during an outage.
+    - **PostgreSQL 17.12.** The bundled image moves from 17.11 to 17.12, a minor release: the
+      database's files are used as they are.
+    - **Starts and stops.** `install.sh` waits up to 15 minutes for CertAlert to be healthy
+      (`CERT_ALERT_START_WAIT`), and a stop waits 45 seconds for it to shut down.
+    - **Audit file.** With `ENS_AUDIT_FILE` set, its rotated copies stop at 800 MB in all
+      (`ENS_AUDIT_FILE_MAX_TOTAL`).
+
+    The rest is in [Operator guide → Upgrading to 0.0.9](operator-guide.md#upgrading-to-009). Read
+    the upgrade notes in the package's `README.md` before upgrading.
 
 ### Podman: rootless and boot
 
@@ -397,18 +429,22 @@ one is missing.
 | `database.host`, `.port`, `.name`, `.username`, `.params` | The external PostgreSQL |
 | `mail.host`, `.port`, `.username` | SMTP |
 | `notifications.email.*`, `alerts.email.*` | The round-up and the operator alerts |
+| `notifications.allowedBaseDns` | From 0.0.8: base DNs to start the [allowed base DN](admin-guide.md#allowed-base-dns) list with, for example `["ou=servers,dc=example,dc=gov", "ou=people,dc=example,dc=gov"]`. **Nothing is notified about while the list is empty.** Applied only when the list is empty at startup |
 | `tls.*` | TLS in the pod, for client-certificate sign-in |
 | `caTruststore.*` | A private CA for the directory, SMTP or Splunk |
 | `x509.*` | Client certificates: `source` (`servlet` or `header`), `header`, `trustedProxies`, `proxySecret.*`, `trustedCa.*`, `revocation`, `ocspResponderUrl`, `revocationFail`, `revocationCache`, `allowedIssuers`, `userFilter` |
 | `x509.trustedProxies` | The ingress controller's or router's pod network (CIDRs, for example `10.42.0.0/16`), and nothing wider. Empty by default from 0.0.4. Behind an ingress or an edge or reencrypt Route, set it so the audit trail records the client's address rather than the controller's; with `x509.source: header` it is required. See [step 5](#5-reaching-it-ingress-openshift-and-mtls) |
 | `session.*` | `idleTimeout`, `adminIdleTimeout`, `absoluteTimeout`, `maxPerUser`. Empty keeps the defaults |
-| `consentBanner.*` | `enabled`, `title`, `text`. For `ENS_CONSENT_BANNER_FILE`, mount the file with `extraVolumes` and pass it in `extraEnv` |
+| `consentBanner.*` | `enabled`, `title`, `text`, and from 0.0.8 `perAddress` (`ENS_CONSENT_BANNER_PER_ADDRESS`; empty: 10, or 600 behind the chart's ingress or route while `x509.trustedProxies` is empty). For `ENS_CONSENT_BANNER_FILE`, mount the file with `extraVolumes` and pass it in `extraEnv` |
 | `banner.*`, `thresholds.*` | Look, expiry windows |
 | `revocation.*` | `defaultOcspUrl`, `defaultCrlUrl`, `allowedHosts` (the only hosts CRLs and OCSP answers are fetched from) |
 | `metrics.*` | `enabled` (default `true`) gives the actuator its own port, `port` (`9090`), plain HTTP, with health and Prometheus open there and the probes moved to it. `serviceMonitor.*` renders a Prometheus Operator ServiceMonitor; `allowFrom` admits your Prometheus through the NetworkPolicy |
 | `logFormat` | `json` (default): ECS JSON logs. `text`: Spring Boot's ordinary lines |
 | `schedulerThreads` | `null` (8): the threads the scheduled jobs share (`CERT_ALERT_SCHEDULER_THREADS`, from 0.0.4). Raising it may need a larger `database.poolSize` |
-| `audit.*` | Audit logging to stdout, a file, Splunk or syslog. See [Audit logging](../audit-logging.md). |
+| `database.poolSize`, `.connectionTimeoutMs`, `.leakDetectionMs` | Connections per replica (10; for a busy replica `schedulerThreads` plus ten or so, and times `replicaCount` under the database's `max_connections`), and from 0.0.8 how long a request waits for one (10000 ms) and where a connection held too long was taken (off) |
+| `javaOpts` | JVM options. From 0.0.9 `-XX:+UseG1GC -XX:MaxRAMPercentage=65.0 -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=128m -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp` (`-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError` before). Setting it replaces the default |
+| `tmpSizeLimit` | From 0.0.9: `2Gi`, the `/tmp` `emptyDir`'s limit, with room for a heap dump |
+| `audit.*` | Audit logging to stdout, a file, Splunk or syslog. See [Audit logging](../audit-logging.md). From 0.0.9 `audit.file.maxTotal` (`800MB`) caps the rotated files, and `audit.file.persistence.enabled` is refused with `replicaCount` above 1 |
 | `extraEnv`, `extraEnvFrom` | Any other setting, as its environment variable |
 
 Every setting in the release package's `env.template` has a value in the chart. The chart's
@@ -426,7 +462,7 @@ chart writes to its own Secret, or an `existingSecret` and `existingSecretKey`:
 | SMTP password | `mail.password` | `mail-password` |
 | Key store password | `tls.keystore.password` | `keystore-password` |
 | Trust store password | `tls.truststore.password` | `truststore-password` |
-| Private CA trust store password | `caTruststore.password` | `ca-truststore-password` |
+| Private CA trust store password | `caTruststore.password` (from 0.0.9 passed as `CERT_ALERT_CA_TRUSTSTORE_PASSWORD`, no longer on the `java` command line) | `ca-truststore-password` |
 | Splunk HEC token | `audit.splunk.token` | `splunk-hec-token` |
 | Webhook secret key | `webhooks.secretKey` (from 0.0.3 generated on a new install when neither is given: `webhooks.generateSecretKey`, default `true`) | `webhooks-secret-key` |
 | Header-mode proxy secret | `x509.proxySecret.value` | `proxy-secret` |
@@ -658,6 +694,39 @@ Migrations are not undone by `helm rollback`: going back means restoring the bac
       `networkPolicy.enabled`, it reaches the ports in `networkPolicy.egress.web`, as the endpoint
       probe does.
 
+!!! note "Before you upgrade to 0.0.9 (from 0.0.7, 0.0.8's changes too)"
+    - **Allowed base DNs (0.0.8).** Nobody is notified about anything until a base DN is allowed.
+      Set `notifications.allowedBaseDns` before upgrading, or add them on the Notifications page
+      right after. See [Admin guide → Allowed base DNs](admin-guide.md#allowed-base-dns).
+    - **Embedded database password.** With `database.embedded.enabled` and neither
+      `database.password` nor `database.existingSecret`, the chart generates the password only
+      on `helm install` and `helm upgrade`. Rendered without cluster access (`helm template`,
+      `--dry-run=client`, Argo CD) it now fails and asks for one.
+    - **`javaOpts`** defaults to G1 with the heap at 65% of the memory limit and a heap dump in
+      `/tmp` (`tmpSizeLimit`, `2Gi`). A `javaOpts` in your values replaces it: carry the new
+      options over. `caTruststore.password` is now passed as `CERT_ALERT_CA_TRUSTSTORE_PASSWORD`,
+      not in `JAVA_OPTS`.
+    - **Audit file.** `audit.file.maxTotal` (`800MB`) caps the rotated files; keep it below
+      `audit.file.persistence.size`. `audit.file.persistence.enabled` with `replicaCount` above 1
+      no longer renders.
+    - **Readiness** no longer includes the database: a slow database no longer takes every pod out
+      of the Service.
+    - **Sign-in asks the directory.** A certificate or single sign-on is refused while the
+      directory cannot be read; `CERT_ALERT_SIGN_IN_WHEN_UNREACHABLE=allow` in `extraEnv` keeps
+      signing people in from the cache.
+    - **New values (0.0.8):** `notifications.allowedBaseDns`, `consentBanner.perAddress`,
+      `database.connectionTimeoutMs` and `database.leakDetectionMs`. Behind an ingress or route
+      with `x509.trustedProxies` empty, the consent banner's limit is now `600` a minute per
+      address, and the NOTES say why.
+    - **The embedded database** runs `postgres:17.12-alpine` by digest (17.11 before), the image
+      the release package ships; a minor release, so its files are used as they are.
+    - **Migrations** `V42` to `V49` build some indexes `CONCURRENTLY`; on a large database the
+      first start takes longer, within the startup probe's 10 minutes. With several replicas, read
+      about `V47` in [Operator guide → Upgrades](operator-guide.md#upgrades).
+
+    The behaviour changes that need no setting are in
+    [Operator guide → Upgrading to 0.0.9](operator-guide.md#upgrading-to-009).
+
 ### 7. Uninstall
 
 ```bash
@@ -679,16 +748,22 @@ database:
 ```
 
 !!! danger "Evaluation only, no backups"
-    It is a single PostgreSQL pod (the same `postgres:17.11-alpine` the release package uses) with
-    a PVC. Nothing backs it up or makes it highly available. Use your own PostgreSQL for anything
-    you need to keep.
+    It is a single PostgreSQL pod (the same `postgres:17.12-alpine` the release package uses,
+    pinned by digest from 0.0.9; `17.11-alpine` before) with a PVC. Nothing backs it up or makes it
+    highly available. Use your own PostgreSQL for anything you need to keep.
+
+Its password is generated by `helm install` and kept across upgrades. From 0.0.9, rendered without
+cluster access (`helm template`, Argo CD), the chart cannot keep a generated one and fails: give
+`database.password` or `database.existingSecret` there.
 
 ### Air-gapped clusters
 
 1. On a connected host, get the chart: `helm pull oci://ghcr.io/winllc/charts/cert-alert --version X.Y.Z`,
    or use `cert-alert-X.Y.Z.tgz` from the release download.
-2. Mirror the image `ghcr.io/winllc/cert-alert:X.Y.Z` (and `postgres:17.11-alpine` for the
-   evaluation database) into your registry. The release package's `images/` tar holds both
+2. Mirror the image `ghcr.io/winllc/cert-alert:X.Y.Z` (and, for the evaluation database,
+   `postgres:17.12-alpine`, which from 0.0.9 the chart runs by digest:
+   `docker.io/library/postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67`)
+   into your registry, keeping the digest. The release package's `images/` tar holds both
    (`docker load -i`).
 3. Install from the file and point every image at your mirror:
 
@@ -698,8 +773,8 @@ helm install cert-alert ./cert-alert-X.Y.Z.tgz --namespace cert-alert \
 ```
 
 The chart then uses `registry.example.gov/winllc/cert-alert:X.Y.Z` (and
-`registry.example.gov/library/postgres:17.11-alpine`). Add `imagePullSecrets` if your registry
-needs them. The `helm test` pod and the license init container use the application image, so
+`registry.example.gov/library/postgres` by the same digest; to run a tag of your own there, clear
+`database.embedded.image.digest`). Add `imagePullSecrets` if your registry needs them. The `helm test` pod and the license init container use the application image, so
 nothing else needs mirroring.
 
 ## Trying it out: the demo
@@ -752,15 +827,24 @@ post-quantum TLS results, one negotiating the ML-KEM hybrids and one classical t
 demo's servers do not exist, so those results are stated, not measured, and say so. The Email
 templates page previews, but saves nothing.
 
+From 0.0.8 the demo starts its allowed base DNs with its directory's base, so its notifications
+page has something on it. From 0.0.9 its generated directory listens on the container's loopback
+address only and refuses every LDAP write (before, anybody who could reach its port could add
+themselves to the administrators' group), and `demo.admin` can no longer change log levels: the
+administrator's pages, the jobs and `/actuator/**` are read-only in the demo too.
+
 ## Setup for both methods
 
 ### Directory
 
 - Point CertAlert at the directory with the URL, the search base and the service account.
 - The directory's CA must be one the JVM trusts. For a private CA, add a trust store: in the
-  package, put it in `tls/` and add `-Djavax.net.ssl.trustStore=/etc/cert-alert/tls/ca-truststore.p12
-  -Djavax.net.ssl.trustStorePassword=... -Djavax.net.ssl.trustStoreType=PKCS12` to `JAVA_OPTS`
-  (keep the default heap options); with Helm, set `caTruststore.existingSecret`.
+  package, put it in `tls/`, add `-Djavax.net.ssl.trustStore=/etc/cert-alert/tls/ca-truststore.p12
+  -Djavax.net.ssl.trustStoreType=PKCS12` to `JAVA_OPTS` (keep the default options), and from 0.0.9
+  give its password as `CERT_ALERT_CA_TRUSTSTORE_PASSWORD` in `.env`, never in `JAVA_OPTS`, whose
+  flags anybody who can list the container's processes can read (before 0.0.9,
+  `-Djavax.net.ssl.trustStorePassword=...` in `JAVA_OPTS`, which still works). With Helm, set
+  `caTruststore.existingSecret` and `caTruststore.password`.
 - If `serverPOC` holds names rather than addresses, set `CERT_ALERT_LDAP_REQUIRE_EMAIL_POC=false`
   (`ldap.requireEmailPoc: false`).
 - If entries sync but no certificates do, the directory may have no `userCertificate;binary`
@@ -806,16 +890,22 @@ templates page previews, but saves nothing.
   permissions equal to owner permissions, so it starts under OpenShift's arbitrary-uid policy.
   The Helm chart also runs it with a read-only root filesystem.
 - The application listens on **8080** (`SERVER_PORT`), for HTTP and, with TLS on, HTTPS.
-- `JAVA_OPTS` defaults to `-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError`, so the heap
-  follows the container's memory limit. Setting `JAVA_OPTS` replaces the default, so keep those
-  two options.
+- `JAVA_OPTS` defaults, from 0.0.9, to `-XX:+UseG1GC -XX:MaxRAMPercentage=65.0
+  -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=128m -XX:+ExitOnOutOfMemoryError
+  -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp` (before, `-XX:MaxRAMPercentage=75.0
+  -XX:+ExitOnOutOfMemoryError`), so the heap follows the container's memory limit and a heap dump
+  is left in `/tmp` if it runs out. Setting `JAVA_OPTS` replaces the default, so keep those
+  options. From 0.0.9 it is split at spaces only (a `*` or `?` is passed as it is), and the trust
+  store password goes in `CERT_ALERT_CA_TRUSTSTORE_PASSWORD`.
+- From 0.0.9 the jar no longer carries the developers' `dev` profile or its sample directory.
 - The JVM is PID 1, receives `SIGTERM` directly and shuts down gracefully.
 - The license volume is `/var/lib/ens/certalert` (`ENS_LICENSE_STATE_DIR`, `ENS_LICENSE_FILE`),
   which must be persistent and writable. The license state itself is kept in the database, imported
   from there on the first start after an upgrade.
 - Probe `/actuator/health/liveness` and `/actuator/health/readiness` (or `/livez` and `/readyz`
   on the application's port), not the aggregate `/actuator/health`, which turns `DOWN` when the
-  directory is unreachable. The image's own `HEALTHCHECK` calls `/livez`. See
+  directory is unreachable. The image's own `HEALTHCHECK` calls `/livez` (from 0.0.9 over HTTPS
+  too, for `CERT_ALERT_TLS_ENABLED=true`, and allowing a start 10 minutes). See
   [Health checks](operator-guide.md#health-checks).
 - The image's license label (`org.opencontainers.image.licenses`) is `LicenseRef-ENS-Commercial`.
 - `.dockerignore` excludes `*.p12`, `*.jks`, `*.pem`, `*.key` and `*.lic`, so key material and
@@ -847,11 +937,15 @@ templates page previews, but saves nothing.
    nightly sweeps (02:00 and 04:00 UTC).
 7. **Verify**: the People and Servers pages show totals across the top, and `GET /api/v1/sync/runs` shows
    `COMPLETED` runs.
-8. **X.509 sign-in** works only after the first sync, because client certificates are matched
+8. **Allowed base DNs** (from 0.0.8): on the **Notifications** page, add the base DN of each part
+   of the directory whose certificates people should be told about, unless you started the list
+   from the configuration. Until there is one, nobody is notified about anything, and the bar says
+   so to administrators. See [Admin guide → Allowed base DNs](admin-guide.md#allowed-base-dns).
+9. **X.509 sign-in** works only after the first sync, because client certificates are matched
    against certificates already cached from the directory.
-9. **For DoD systems**: the consent banner appears before sign-in
-   (`ENS_CONSENT_BANNER_ENABLED=true`), and the log has no warning about `ENS_X509_REVOCATION`
-   being off.
-10. **Backups** are scheduled: see [Operator guide → Backups](operator-guide.md#backups).
+10. **For DoD systems**: the consent banner appears before sign-in
+    (`ENS_CONSENT_BANNER_ENABLED=true`), and the log has no warning about `ENS_X509_REVOCATION`
+    being off.
+11. **Backups** are scheduled: see [Operator guide → Backups](operator-guide.md#backups).
 
 Next: [Configuration](configuration.md) and the [Operator guide](operator-guide.md).

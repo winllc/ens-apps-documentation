@@ -152,8 +152,8 @@ The web tier already forwards `/api/`, so nothing changes in nginx.
 |---|---|---|
 | `PORTAL_PUBLIC_URL` | empty | The address users open, e.g. `https://portal.example.com`. The redirect URI, SAML entity id and assertion consumer are built from it, never from the request's `Host`. **Required for SAML** (unless `SSO_SAML_ENTITY_ID` is set), recommended for OIDC. Give the web tier `PUBLIC_HOST` (its host[:port]) too |
 | `SSO_IDP_ADMIN_SESSION_LIFETIME` | `1h` | A session whose administrator rights come only from the provider's groups ends this long after sign-in |
-| `SSO_START_LIMIT_PER_MINUTE` (v0.0.4) | `600` from v0.0.9 (`30` before) | Sign-ons one client address may start per minute, counted across replicas with the shared database (else per API replica), the address as resolved with `SERVER_FORWARD_HEADERS_STRATEGY`. Each start keeps a sign-in request for 10 minutes; further starts are sent back to `/login?sso_error=busy` with `Retry-After`, and the login page says to wait a minute. Behind a proxy in front of the web tier that is not in `WEB_TRUSTED_PROXIES`, every user has the proxy's address and all share this limit, which is why the default is high; the API logs a WARN at startup while single sign-on is on and `WEB_TRUSTED_PROXIES` is unset. A release-package `.env` or `portal.env` from v0.0.4 to v0.0.8 sets `30` and keeps it |
-| `SSO_MAX_PENDING_REQUESTS` (v0.0.4) | `10000` | Sign-in requests in flight kept in memory at most, without the shared database (with it they are rows, and expired ones are deleted every minute). When full, new starts get `sso_error=busy`. Expired requests are now removed every minute (was five) |
+| `SSO_START_LIMIT_PER_MINUTE` (v0.0.4) | `600` from v0.0.9 (`30` before) | Sign-ons one client address may start per minute, counted across replicas with the shared database (else per API replica), the address as resolved with `SERVER_FORWARD_HEADERS_STRATEGY`; from v0.0.14 an IPv6 client by its /64. Each start keeps a sign-in request for 10 minutes (5 from v0.0.14); further starts are sent back to `/login?sso_error=busy` with `Retry-After`, and the login page says to wait a minute. Behind a proxy in front of the web tier that is not in `WEB_TRUSTED_PROXIES`, every user has the proxy's address and all share this limit, which is why the default is high; the API logs a WARN at startup while single sign-on is on and `WEB_TRUSTED_PROXIES` is unset. A release-package `.env` or `portal.env` from v0.0.4 to v0.0.8 sets `30` and keeps it |
+| `SSO_MAX_PENDING_REQUESTS` (v0.0.4) | `10000` | Sign-in requests in flight kept in memory at most, without the shared database (with it they are rows, and expired ones are deleted every minute). When full, new starts get `sso_error=busy`. Expired requests are now removed every minute (was five). From v0.0.14 the limit holds in the shared database too, and no start is refused for room: when full, the oldest request of the client address (IPv6: /64) holding the most is dropped, so one client starting sign-ons in bulk displaces its own requests, not other users' |
 | `SSO_OIDC_ISSUER_URI` | empty | The issuer |
 | `SSO_OIDC_CLIENT_ID` | empty | With the issuer, turns OpenID Connect on |
 | `SSO_OIDC_CLIENT_SECRET_FILE` / `SSO_OIDC_CLIENT_SECRET` | empty | The client secret (prefer the file); empty makes a public client |
@@ -270,3 +270,18 @@ From v0.0.9:
   [Configuration → Behind another proxy](configuration.md#behind-another-proxy).
 - **SAML metadata is read again** every `SSO_SAML_METADATA_REFRESH` (`1h`; Helm
   `sso.saml.metadataRefresh`) and after a signature failure. Nothing to configure.
+
+From v0.0.14:
+
+- **A sign-in request in flight is kept 5 minutes** (was 10): a user who stays longer at the
+  provider starts again. When `SSO_MAX_PENDING_REQUESTS` are pending, the client holding the most
+  loses its oldest request instead of every new start being refused. With the shared database,
+  Flyway V14 adds the column that records each request's client; rows written by an instance not
+  yet upgraded count as one client.
+- **Every sign-in starts a new session**, so a second person signing in by single sign-on in the
+  same browser no longer keeps the first one's administrator mark until the next group refresh.
+- **Audit pull tokens** can't be created by an administrator whose rights come only from
+  `SSO_*_ADMIN_GROUPS`, since those rights can't be checked again later.
+- `SSO_*_ADMIN_GROUPS` entries given as DNs count as administrators' groups for
+  [group access](admin-guide.md#group-access): such a group is never open, and only administrators
+  and editors decide its requests.

@@ -5,7 +5,9 @@ what it changes, what has not been tested or validated, and which settings a DIS
 deployment needs. It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag
 `v0.9.0`, commit `4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing on it, nor do 0.9.1 (tag
 `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`) and 0.9.4 (tag `v0.9.4`,
-commit `d124a62`, the latest release). 0.9.3 (tag `v0.9.3`, commit `5379f8b`) adds Windows
+commit `d124a62`). 0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release) changes nothing
+in FIPS mode, and adds STIG-relevant behaviour that needs no setting (see
+[DISA STIG settings](#disa-stig-settings)). 0.9.3 (tag `v0.9.3`, commit `5379f8b`) adds Windows
 authentication (Kerberos) for SQL Server connections, whose cryptography runs in the system's
 Kerberos library, not in the FIPS module: an engine in FIPS mode refuses `auth: kerberos` (see
 [What changes in FIPS mode](#what-changes-in-fips-mode)). The engine links that library in every
@@ -201,7 +203,8 @@ sudo runuser -u syncd-console -- env -C / \
   /opt/syncd/current/bin/syncd-console --fips admin reset-password --user admin
 ```
 
-The one-time password it prints is hashed with PBKDF2, and must be changed at the first sign-in.
+The one-time password it prints is hashed with PBKDF2, and must be changed at the first sign-in
+(from 0.5.5 within 7 days, as every one-time password an administrator issues).
 That admin can then reset the other local accounts (**Users** → Reset password).
 
 ### What is not validated or tested
@@ -323,7 +326,16 @@ to the per-address sign-in limit, and the audit outputs can no longer be wedged 
 on the console's **My password** page needs a sign-in less than five minutes old that was not the
 directory password (single sign-on or SAML with the provider's proof of a fresh authentication,
 `auth_time` or `AuthnInstant`, or a client certificate), and two roles about people
-(`governance_admin`, `participant`; see [Security](security.md#authorization)). This table lists what to decide for a STIG
+(`governance_admin`, `participant`; see [Security](security.md#authorization)). 0.10.0 adds,
+with no setting needed: the generated first `admin` password is refused if not changed within 7
+days, and the start-up log names only the file that holds it; single sign-on names an account
+only by a claim the provider vouches for, and refuses a sign-in whose name changed; self-service
+reset and unlock on **My password** need an administrator's confirmation of each account;
+configuration approval and the other four-eyes rules compare people, once accounts are linked to
+their person; and the console bounds password checks (four at once), connections
+(`CONSOLE_MAX_CONNECTIONS`, 512), slow clients (`CONSOLE_CLIENT_TIMEOUT_SECONDS`, 30) and database
+statements (`CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS`, 60) (see
+[Security](security.md#authentication)). This table lists what to decide for a STIG
 deployment. The console settings are environment variables in `/etc/syncd/console.env`;
 see [Configuration](configuration.md).
 

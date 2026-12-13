@@ -20,8 +20,10 @@ requester's pages, which the plan asks for, has not been done**. 0.8.1 (tag `v0.
 [What 0.8.1 and 0.9.0 change](#what-081-and-090-change). 0.9.1 (tag `v0.9.1`, commit `7919791`)
 changes no console page: the console compiles against the new engine API and shows nothing new.
 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag
-`v0.9.4`, commit `d124a62`, the latest release) add a few controls and dialogs; see
-[What 0.9.2 to 0.9.4 change](#what-092-to-094-change).
+`v0.9.4`, commit `d124a62`) add a few controls and dialogs; see
+[What 0.9.2 to 0.9.4 change](#what-092-to-094-change). 0.10.0 (tag `v0.10.0`, commit `987581d`,
+the latest release) adds a page for errors and two columns on **Users**; see
+[What 0.10.0 changes](#what-0100-changes).
 
 ## How it is checked
 
@@ -251,6 +253,29 @@ unchanged. In the suite (`console/web/e2e/a11y.spec.ts`):
   configurations have no SQL Server connector), and 0.9.4's **More** under a check's failing
   entities on the Data quality page (the check the suite opens has one failing entity). They use the same components, but no automated or manual
   check has confirmed them.
+
+### What 0.10.0 changes
+
+0.10.0 adds no route, and the accessibility suite (`console/web/e2e/a11y.spec.ts`) and the
+self-audit and draft report in the source are unchanged. The browser suite against PostgreSQL,
+OpenLDAP, two engines and the console passed at the release, 72 tests, the accessibility
+checks of every route among them.
+
+- **The Users page** gains two columns, scanned with the page in both themes: **Self-service**,
+  a check box named "&lt;user&gt; is the person's own directory login (self-service)", and
+  **Person**, whose button shows "change" and is named "Change the person &lt;user&gt; belongs
+  to". The browser suite found the button first named otherwise than what it shows ("Link
+  &lt;user&gt; to a person"), which the release corrects, so that the visible label is part of
+  the name (WCAG 2.5.3). The field it opens ("Directory login of the person &lt;user&gt; belongs
+  to", with **Save** and **Cancel**) is not shown to the checks.
+- **A page that fails** now shows why inside the layout, with the header, the navigation and the
+  banners kept and the main landmark in place: a heading (**Not available to you**, **Not
+  found** or **This page could not be shown**), the reason in an alert, and a link back to the
+  start page or **Try again**. No check opens a failing page.
+- **My password** shows a message, in an alert, when an administrator has not confirmed the
+  account, in place of the two cards.
+- The code editor loads only on the pages that use it: its keyboard behaviour (**Escape**, then
+  **Tab**, to leave it) is unchanged where it appears.
 
 ## Known limits
 

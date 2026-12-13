@@ -14,13 +14,14 @@ src/main/java/com/winllc/certalert/
 ├── config/         properties classes, clock, DataTables repository factory, email templates
 ├── demo/           the read-only demo mode
 ├── domain/         JPA entities and enums
-├── export/         CSV and Excel exports, scheduled reports
+├── export/         CSV and Excel exports, the PDF writer (from 0.0.8), scheduled reports
 ├── inventory/      the certificate inventory API, saved views, bulk point-of-contact assignment
 ├── ldap/           attribute mapping, paged streaming directory client, changelog client
 ├── license/        the ENS license check and the license screen's wiring
 ├── mailtemplate/   the email templates: where each comes from, the browser editor's history,
 │                   and the sandbox they are rendered in (from 0.0.7)
-├── net/            address ranges matched within their own family
+├── net/            address ranges matched within their own family; from 0.0.9 the outbound
+│                   address policy every outbound connection shares
 ├── observability/  ens_* Prometheus metrics, management-port endpoints
 ├── pqc/            post-quantum readiness (from 0.0.7): the standards file, the classifier, the
 │                   policy, the report and exports, and (tls/) the post-quantum TLS test
@@ -34,12 +35,15 @@ src/main/java/com/winllc/certalert/
 ├── session/        sessions in the database (Spring Session JDBC), attribute allow-list, expiry sweep
 ├── web/            page controllers, REST API, DataTables endpoints, error handling
 └── webhook/        webhook endpoints, the delivery outbox, address guard, signing and secret encryption
+src/main/java/db/migration/   Java migrations V42, V43, V46 and V49 (from 0.0.8), which build
+                              indexes CONCURRENTLY on PostgreSQL
 src/main/resources/
-├── db/migration/   Flyway migrations V1–V32, V37 and V39–V41
+├── db/migration/   Flyway migrations V1–V32, V37, V39–V41, V44, V45, V47 and V48
 ├── pqc/            standards.yml: the post-quantum frameworks, algorithms, OIDs and TLS codepoints
 ├── static/         css, js (table wiring), img (logo, favicons)
 ├── templates/      Thymeleaf pages, email templates, layout fragments, icon sprite
-└── dev-directory.ldif   sample directory used by the developers' tests (not shipped)
+└── dev-directory.ldif   sample directory used by the developers' tests (from 0.0.9 left out
+                         of the jar and the image, with application-dev.yml)
 ```
 
 ## Component view
@@ -207,6 +211,16 @@ A changed DN is applied only if it matches the sweep's **search filter** and lie
 sweep's **search base** (resolved under `spring.ldap.base`); otherwise it is ignored (and removed
 if previously cached). The position lives in `changelog_cursor` and advances one change at a time.
 
+From 0.0.8 a poll reads a bounded window of change numbers, re-reads by number any the window
+missed, and caches an entry under the name a sweep gives it (`spring.ldap.base` as configured, then
+the directory's own spelling), so a changelog that keeps a client's `UID=Alice, OU=People` no
+longer caches the same person twice. The full sweeps it starts take the sweep locks. From 0.0.9 a
+gap's or a reset's sweep runs before the position moves; a position past the directory's
+`lastChangeNumber` is treated as a reset; and every row it deletes is recorded as `entry.removed`.
+From 0.0.9 entries are read and written by `LdapName`, so a DN holding `/` or `\` (which JNDI reads
+as a composite-name separator and an escape) is found, and a modrdn's new DN keeps multi-valued
+RDNs whole.
+
 ## Notifications vs alert channels
 
 ```mermaid
@@ -227,6 +241,15 @@ its `serverPOC` values resolved to people (including group addresses), contacts 
 administrators of projects containing it. Unclaimed addresses still receive email. From 0.0.4 the
 round-up's mail is folded by lower-cased address (one message per address and kind, each
 credential once) and sent most urgent first, up to `email.max-per-run`.
+
+From 0.0.8 every notification (the per-person alerts, the round-up, revocations) is first held to
+the **allowed base DNs** (`allowed_base_dn`): only an entry whose DN is one of them, or under one,
+compared a component at a time, has anybody told about it, and nobody is told anything while the
+list is empty. The alert channels, the log and webhooks are not filtered. From 0.0.8 alerts are
+delivered after the page that raised them commits, each channel in a transaction of its own; from
+0.0.9 on a small bounded pool of threads (the caller delivers itself when it is full), carrying
+the raiser's identity for the audit trail, so the committed page's connection is not held while a
+channel opens another.
 
 ### Adding an alert channel
 
@@ -272,15 +295,16 @@ erDiagram
 | `directory_user_email` | Addresses from `additional-email-attributes` |
 | `directory_server` | Cached IC Non-Person Entity and its roll-up |
 | `directory_server_poc` | The directory's `serverPOC` values (replaced by every sweep) |
-| `cached_certificate` | Parsed certificate detail: subject, issuer, serial, validity, key and signature algorithms, hash, SANs, SHA-256 fingerprint, key usage, risk flags, revocation status and endpoints. From 0.0.4 also when it was first found revoked (`revocation_found_at`), the severity of the last expiry alert (`last_alert_severity`) and when the clean-up last failed to remove it (`cleanup_attempted_at`). From 0.0.7 the key's and signature's OIDs (`key_algorithm_oid`, `signature_algorithm_oid`) and the post-quantum classification: `pqc_readiness`, `pqc_key`, `pqc_signature`, `pqc_reason`, `pqc_migrate_by`, `pqc_milestone`, `pqc_policy` (what it was classified under) and `pqc_classified_at`. Exactly one owner (check constraint) |
+| `cached_certificate` | Parsed certificate detail: subject, issuer, serial, validity, key and signature algorithms, hash, SANs, SHA-256 fingerprint, key usage, risk flags, revocation status and endpoints. From 0.0.4 also when it was first found revoked (`revocation_found_at`), the severity of the last expiry alert (`last_alert_severity`) and when the clean-up last failed to remove it (`cleanup_attempted_at`). From 0.0.7 the key's and signature's OIDs (`key_algorithm_oid`, `signature_algorithm_oid`) and the post-quantum classification: `pqc_readiness`, `pqc_key`, `pqc_signature`, `pqc_reason`, `pqc_migrate_by`, `pqc_milestone`, `pqc_policy` (what it was classified under) and `pqc_classified_at`. Exactly one owner (check constraint). From 0.0.9 a row is written only where something changed, so a sweep of an unchanged directory writes none and cannot put back a column another job committed meanwhile; `cached_at` is when the status last changed. Values chosen by the certificate's publisher (subject, issuer, serial, algorithm names) are clipped to their columns |
 | `server_contact` | Contacts added in CertAlert (person or address); survive sweeps |
 | `user_email_alias` | Addresses added to a person (`PERSONAL` or `GROUP`) |
-| `project`, `project_user`, `project_server`, `project_admin` | Projects |
+| `project`, `project_user`, `project_server`, `project_admin` | Projects. From 0.0.9 (`V47`) `project.name_key`, the lower-cased name under a unique constraint, and a membership is added or removed one row at a time rather than through the project's collections |
 | `notification`, `notification_setting` | Notifications (recipient held as a user id and/or address, not a foreign key) and the round-up lead-days override |
+| `allowed_base_dn` | From 0.0.8 (`V44`): the base DNs notifications are sent about, as typed and in one canonical spelling (`normalised_dn`, unique), with who added each and when |
 | `audit_event` | Audit trail, in the `ens-audit/1` format since `V18`; subject is deliberately **not** a foreign key so records outlive entries |
 | `audit_chain_head`, `audit_delivery`, `audit_api_token` | The chain's newest sequence number and hash (locked while an event is added) and, from 0.0.4, the sequence number and hash of the last event retention pruned; each audit output's delivery position; and the pull API's tokens |
 | `outbound_email` | The email outbox: messages waiting to be sent, and what became of recent ones |
-| `server_attribute_definition`, `server_attribute_option` | Editable-attribute definitions (values live only in the directory; the old `server_attribute_value` table was dropped in `V11`) |
+| `server_attribute_definition`, `server_attribute_option` | Editable-attribute definitions (values live only in the directory; the old `server_attribute_value` table was dropped in `V11`). From 0.0.9 (`V47`) `name_key` and `ldap_attribute_key`, lower-cased under unique constraints |
 | `changelog_cursor` | Changelog position and counters |
 | `sync_run` | Job run log |
 | `shedlock`, `job_run` | Job locks across replicas, and jobs started by hand |
@@ -291,13 +315,16 @@ erDiagram
 | `webhook_endpoint`, `webhook_delivery` | Webhooks (URL and signing secret, AES-GCM encrypted when a key is set) and their delivery outbox and log |
 | `saved_view`, `scheduled_report` | Saved views of the Certificates page, and scheduled e-mailed reports |
 | `pqc_policy_setting` | From 0.0.7: the post-quantum framework an administrator chose and any milestone dates moved; one row, none while the configured framework stands |
-| `pqc_endpoint_test` | From 0.0.7: post-quantum TLS test results, the last 50 per server (deleted with the server) |
+| `pqc_endpoint_test` | From 0.0.7: post-quantum TLS test results, the last 50 per server (deleted with the server). From 0.0.9 (`V48`) `checks` holds up to 100,000 characters |
 | `pqc_snapshot` | From 0.0.7: the daily count per post-quantum class, for the Post-quantum page's trend |
 | `email_template_version` | From 0.0.7: every save, revert and reset of an email template made in the browser, numbered per template (a reset holds no text); the newest is what is in force |
 
 The schema is created and evolved by Flyway (`V1__create_directory_tables` …
-`V41__email_template_version`; the list is in the
-[Operator guide](operator-guide.md#upgrades)); Hibernate only validates it. `V18` moved the
+`V49__Index_certificate_walks`; the list is in the
+[Operator guide](operator-guide.md#upgrades)); Hibernate only validates it. From 0.0.8 a migration
+that indexes a large table is a Java migration that builds the index `CONCURRENTLY` on PostgreSQL,
+outside a transaction, with Flyway's lock held for the session
+(`spring.flyway.postgresql.transactional-lock: false`). `V18` moved the
 audit trail to the `ens-audit/1` format and added `audit_chain_head`, `audit_delivery` and
 `audit_api_token`; `V19` added the email outbox, `outbound_email`; `V20` rewrote the check on
 `server_attribute_definition.type` so the embedded H2 database keeps enforcing it.
@@ -312,6 +339,18 @@ requests (`static/js/directory-table.js`). All assets (Tabler, Bootstrap, DataTa
 sprite of the icons used) are served from the jar via webjars, so the UI works on networks with no
 CDN access. No page has an inline script, which the Content-Security-Policy requires. The Metrics
 chart is inline SVG.
+
+From 0.0.8 the assets are served on a filter chain that never reads the session. From 0.0.9 pages
+link scripts, stylesheets and libraries at addresses that name their content
+(`/js/sync-<md5>.js`, `/webjars/jquery/4.0.0/jquery.min.js`), which the browser keeps for a year
+(`Cache-Control: max-age=31536000, public, immutable`); images, the favicon and plain addresses are
+still `no-cache` with an ETag, now weak (`W/"..."`). CSS and JavaScript are gzipped
+(`server.compression.enabled`). DataTables, in its minified build, loads only on the pages with a
+table. Every address a script builds goes through `CertAlert.url()`, from the `cert-alert-base`
+meta tag, so the scripts work under a servlet context path (`server.servlet.context-path`). A
+context path is not yet a supported deployment: the Helm chart's probes and ingress have not been
+checked under one. A column without a render function
+is escaped, so a directory value is always text.
 
 ## Error handling
 

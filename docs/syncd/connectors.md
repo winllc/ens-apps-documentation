@@ -14,7 +14,15 @@ connector can be written with the [connector SDK](connector-sdk.md) (since 0.7.0
 
 This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3
-(tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release).
+(tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag
+`v0.10.0`, commit `987581d`, the latest release). 0.10.0 writes a large LDAP or Active Directory
+group in full by its changes, read from the directory, instead of a chunked replace that left it
+with its first 1,000 members for a while; takes a leaver out of its groups without reading every
+member; sizes the LDAP export window to the directory and sends a write refused as busy once
+more; reads a large PostgreSQL transaction of a query object in parts; refuses two streamed
+PostgreSQL objects that share a replication slot; and has the Debezium listener check its token
+before it reads a body ([LDAP and Active Directory as targets](#ldap-and-active-directory-as-targets),
+[PostgreSQL](#postgresql), [Debezium Server sidecar](#debezium-server-sidecar)).
 0.9.4 maps MySQL and SQL Server stream results by column name (a schema change under a stream
 shifted values before), decodes `UNSIGNED` binary log keys, re-reads changed rows in batches,
 gives database calls in a stream a time limit, re-reads a syncrepl refresh in pages, caps REST and
@@ -221,6 +229,10 @@ On the source side:
   table's primary key, or set `REPLICA IDENTITY FULL` on the table.
 - Each streamed object names its own slot in `cdc.slot`. A slot keeps WAL on the server while syncd is
   stopped or stalled, so watch `pg_replication_slots`, and drop a slot you no longer use.
+  From 0.10.0 two streamed objects (of one connector or of two) that name the same slot on one
+  database (the same host, in any case, port and database name) fail validation: the second
+  stream was refused while the first held the slot, or, taking turns, each resumed where the
+  other had confirmed and skipped changes.
 
 A row whose large (TOASTed) values did not change arrives without them; syncd then reads
 the row again.
@@ -278,6 +290,11 @@ query rows of the old value are only read again at the next full read. Since 0.5
 checks each watched table when it starts and warns, naming the table and the column, when its
 replica identity leaves the column out, with the statement to run
 (`ALTER TABLE ... REPLICA IDENTITY FULL`). syncd does not change the setting itself.
+
+From 0.10.0 a source transaction that changes many watched rows is read again a part at a time:
+once 10,000 changed keys are held, the query rows they affect are read before the transaction's
+end, as MySQL's are, rather than every key being held until it ends. The position is still
+checkpointed at the commit, and a restart before it reads them again, which changes nothing.
 
 ## MySQL and MariaDB
 
@@ -738,7 +755,11 @@ the directory's log of changes instead:
 - An entry still in scope is upserted. One deleted, moved out of the base, or no longer
   matching the filter is deleted. A renamed entry keeps its anchor, so the target entry is
   renamed, not replaced. Entries below a renamed container are read again where they are
-  now, and from 0.9.2 so are the entries of a container moved into scope.
+  now, and from 0.9.2 so are the entries of a container moved into scope. From 0.10.0 the DNs
+  the log names are compared as the engine compares DNs (case, spacing, escapes such as `\2C`
+  and `\,`, the order of a multi-valued RDN's values), since the log may spell a DN otherwise
+  than a search returns it; a delete of an entry the object never read, which deletes nothing, is
+  logged.
 - The bind DN needs read access to the log's entries.
 - The checkpoint belongs to the server that logged it. After a failover, or when the
   server has trimmed the checkpoint's own change entry, the stream starts over with a full
@@ -838,7 +859,12 @@ connector through its HTTP sink.
   and a repeat is harmless. While an object's source restarts, its events get `503` and
   are retried. Events of tables no object reads are answered and ignored, with a warning.
 - **Security.** The sink sends no credentials of its own, so the `token` goes in the URL
-  path it posts to (`http://127.0.0.1:8085/<token>`). It is compared in constant time.
+  path it posts to (`http://127.0.0.1:8085/<token>`). It is compared in constant time. From
+  0.10.0 it is checked before any of the body is read; at most 4 requests are read and handled
+  at once (Debezium Server posts one at a time), the others waiting before their bodies are
+  read; a body has 120 seconds to arrive; and a request may hold up to 64 MiB, so an event with
+  a large column (a photo, a document) is taken where 0.9.4 refused it over 2 MiB and the sink
+  retried it for ever, holding up everything behind it.
 - **Values.** Debezium's JSON carries no schema: list binary columns under `binary`, and
   dates (which Debezium sends as epoch counts) need converting in rules where a target
   needs text.
@@ -1211,7 +1237,15 @@ targets too; see [SCIM targets](#scim-targets) and
   batch has left them empty; see
   [DN template](configuration.md#dn-template).
 - **Concurrency.** Up to `max_inflight` entities (32 by default) are written at once over
-  a single multiplexed connection, under an adaptive limit.
+  a single multiplexed connection, under an adaptive limit. From 0.10.0 that limit, the
+  publication's **export window**, starts at 8 writes in flight and grows by one after each
+  window's worth of writes the directory took without saying it was loaded, while their average
+  time stays within one and a half times the directory's usual; it is halved when the directory
+  answers that it is busy, unavailable or at an administrative limit, and never exceeds
+  `max_inflight`. A loaded directory then gets fewer writes at once and the queue slows, instead
+  of writes being refused into the dead-letter queue. A write the directory refused as loaded is
+  sent once more after a pause of 125 to 250 ms (spread, so that writes refused together are not
+  sent together); only a second refusal is a dead letter.
 - **Converging.** An entry that already exists is updated in place, a delete of a missing
   entry succeeds, and a value-level modify that no longer fits the live entry is retried
   as a replace.
@@ -1221,7 +1255,14 @@ targets too; see [SCIM targets](#scim-targets) and
   connection.
 - **Large changes, since 0.5.5.** A change of more than 1,000 values of an attribute goes
   in modifies of 1,000, and a leaver is taken out of a group too large to list its members
-  (Active Directory's ranged `member`) by its DN. DNs compare unescaped (`\,` and `\2C`
+  (Active Directory's ranged `member`) by its DN. **From 0.10.0 a group written in full** (a
+  replace of more than 1,000 values: a drift revert, `syncd push`, a startup check) is sent as
+  the difference from the values the entry holds, read from the directory: the adds, then the
+  deletes, each in chunks, so no value that stays is ever removed, whichever modify fails. Up
+  to 0.9.4 it was a replace of the first 1,000 members followed by adds of the rest: until the
+  last add the group held 1,000 members, and a failure part way left it cut short. Values are
+  compared as DNs when they are DNs (`CN=Bob,OU=X` holds `cn=bob,ou=x`). From 0.10.0 a leaver
+  leaves its groups without the engine reading every member of each. DNs compare unescaped (`\,` and `\2C`
   are the same; a multi-valued RDN's values in any order), so a member the server spells in
   hex is no longer taken for a manual member and removed by the group drift check.
 - **A target that is down at start.** Since 0.5.1 an LDAP or Active Directory target that

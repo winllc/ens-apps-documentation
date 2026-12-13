@@ -47,7 +47,11 @@ reading logs, backing up its data, monitoring, upgrading, and troubleshooting.
     systemctl status directory-services-portal
     journalctl -u directory-services-portal -f
     ```
-    The unit restarts the API on failure after 5 seconds (`Restart=on-failure`).
+    The unit restarts the API on failure after 5 seconds (`Restart=on-failure`). From v0.0.14 the
+    API also stops when it runs out of heap (`-XX:+ExitOnOutOfMemoryError`, exit code 3), so it is
+    restarted, and the unit caps the whole service at 90% of the host's memory (`MemoryMax=90%`).
+    Change either with a drop-in (`sudo systemctl edit directory-services-portal`), for example
+    `[Service]` `MemoryMax=2G`.
 
 === "Helm"
 
@@ -104,6 +108,16 @@ curl -s http://localhost:3001/readyz
 A pod or container is not ready while LDAP is unreachable, the audit store can't be written, or
 the data disk has under 10 MB free.
 
+From v0.0.14 the directories are checked in parallel and the check answers within 2 seconds: a
+directory that accepts connections but doesn't answer by then is reported `DOWN` ("No answer within
+2000 ms"), and is not asked again for 10 seconds after its check ends, so a hung directory never
+holds the probe past its timeout. The free-space check asks the audit directory's own file system,
+so a stale network mount elsewhere can't hang it. With the shared database, the first start that
+imports audit files (or converts audit files of the portal's original format) passes the startup
+and liveness probes as soon as the server is up and reports not ready, with its progress in the
+health details, until the work is done; see
+[Sizing, availability and recovery](availability-and-sizing.md#with-a-shared-database-several-api-instances).
+
 From v0.0.9, while a directory can't be reached, requests that need it fail at once instead of each
 waiting for the connect timeout (`LDAP_TIMEOUT_MS`): after a failed attempt to connect, calls to
 that directory fail with the same error for 5 seconds, then one request tries again. The portal's
@@ -143,7 +157,16 @@ Useful API log messages:
 | `Closed <n> group access request(s) nobody answered in time` | From v0.0.11: the request expiry job closed requests ([Scheduled jobs](#scheduled-jobs)) |
 | `Removed <n> group member(s) whose end date had passed` | From v0.0.11: the membership expiry job removed members |
 | `Could not remove <member> from <group> after its end date <date>: ...` (WARN) | From v0.0.11: the directory refused to remove a member whose end date passed (for example the last member of a group that requires one). Audited as a failed `group.membership-expired`; tried again a day later |
-| A warning naming DISA STIG at startup | Certificate sign-in is on with `ENS_X509_REVOCATION=off` |
+| `Entry expiry: <n> entries ending soon, <m> sponsors mailed` | From v0.0.13: the daily [entry expiry](configuration.md#entry-expiry) run sent notices. `Entry expiry: <n> notices failed, ...` (WARN) names failures, which are tried again the next day |
+| `Could not read .../portal-config.json (...); using the previous configuration from ...` (WARN) | From v0.0.14: the configuration file could not be read at startup, so the API started from `portal-config.json.bak`; the unreadable file is kept as `portal-config.json.unreadable`, and the last change before it is lost |
+| `Sign-in attempts from <address> reached the limit of <n> a minute (LOGIN_RATE_LIMIT_PER_MINUTE). That is a private ...` (WARN, at most hourly) | From v0.0.14: a private address reached the sign-in limit, which usually means a proxy in front of the web tier is not in `WEB_TRUSTED_PROXIES` and everyone shares its address |
+| `Audit retention is blocked at seq <n> ...` (WARN) | From v0.0.14: events older than `ENS_AUDIT_RETENTION_DAYS` must stay, because an output has not delivered them or a run of events carries later times; also audited as `audit.retention-blocked` |
+| `The audit outputs (stdout, ENS_AUDIT_FILE) are blocked: <n> events were not written to them ...` (ERROR, at most once a minute) | From v0.0.14: stdout or the audit file can't keep up; the events are stored, and Splunk, syslog and the pull API deliver them from the store |
+| `Audit API token <name> asked for the events after <seq>, but retention removed the events through <seq> before it read them` (WARN) | From v0.0.14: a SIEM pulls too slowly for `ENS_AUDIT_RETENTION_DAYS`; it missed those events |
+| `Group access: the open-group filter of "<definition>" matches <group>, whose members are portal administrators ...` (WARN at startup) | From v0.0.14: such a group is never treated as open; narrow the filter |
+| A WARN at startup about `DSP_DATABASE_URL` and `sslmode` | From v0.0.14: the database is not on this host and the URL doesn't ask for `sslmode=verify-full` |
+| `Terminating due to java.lang.OutOfMemoryError: Java heap space` | From v0.0.14: the API ran out of heap and stopped (exit code 3) to be restarted. Raise the memory, see [Monitoring](#monitoring) |
+| A warning naming DISA STIG at startup | Certificate sign-in is on with `ENS_X509_REVOCATION=off`, or with a revocation check that is soft-fail (the default while `ENS_X509_REVOCATION` and `ENS_X509_REVOCATION_FAIL` are unset); see [Revocation checking](configuration.md#revocation-checking) |
 | A warning naming FIPS at startup | `LDAP_TLS_REJECT_UNAUTHORIZED=false` or `ENS_AUDIT_SPLUNK_INSECURE=true` is set |
 
 ## Data and backups
@@ -156,12 +179,12 @@ installation id).
 
 | Path | Content | Notes |
 |---|---|---|
-| `portal-config.json` | Forms, directory definitions, grants, custom schema, schema cache, dashboards, analyses | Read at startup, written atomically on every admin change |
+| `portal-config.json` | Forms, directory definitions, grants, custom schema, schema cache, dashboards, analyses | Read at startup, written atomically on every admin change. From v0.0.14 forced to disk on every save, with the previous version kept as `portal-config.json.bak`, which the API starts from when `portal-config.json` can't be read (the unreadable file is kept as `portal-config.json.unreadable`) |
 | `audit/` | The audit store: `audit-YYYY-MM.jsonl` (hash-chained `ens-audit/1` events), `audit-state.json` (output cursors), `audit-api-tokens.json` (pull API token hashes) and, from v0.0.9 once retention has run, `audit-pruned` (how far retention has deleted) | Appended and synced to disk in the request that caused the event. Only the retention job (`ENS_AUDIT_RETENTION_DAYS`) removes events. Back up and restore the directory as a whole: **Verify integrity** checks the oldest event against `audit-pruned` |
 | `analysis-results/<id>.json` | Latest result of each saved analysis | Re-creatable by running the analysis again |
 | `api-tokens.json` | [API tokens](api-reference.md#api-tokens) (SHA-256 hashes only) | Owner-readable only |
 | `webhooks.json`, `webhook-deliveries.json` | [Webhooks](webhooks.md), **with their signing secrets**, and pending deliveries | Owner-readable only. Protect the backups that contain them. From v0.0.4 the secrets can be encrypted with `DSP_SECRETS_KEY`: back the key up apart from these files |
-| `group-access-requests.json` | [Group access](admin-guide.md#group-access) requests: open ones, and closed ones for a year (at most 5,000) | The audit trail keeps every request and decision for good |
+| `group-access-requests.json` | [Group access](admin-guide.md#group-access) requests: open ones, and closed ones for a year (at most 5,000) | The audit trail keeps every request and decision for good. From v0.0.14, when an installation moves to the shared database, the file is imported once and renamed `group-access-requests.json.imported` |
 | `group-membership-expiries.json` (v0.0.11) | The end dates of the group memberships the portal granted for a limited time | Without it the portal no longer knows those end dates: the members stay in their groups until someone removes them. Restore it together with the rest of `DATA_DIR` |
 | License directory (`/var/lib/ens/directory-portal`) | The license file, the installation id and, from v0.0.9, `latest-time-seen` (the latest time this installation has seen, so that a clock set back doesn't bring an expired license back) | Not in `DATA_DIR`. Losing it gives the installation a new id; bound licenses must then be re-bound |
 
@@ -230,8 +253,9 @@ need memory the size of a month file.
 ## Scheduled jobs
 
 The API runs this work by itself; there is nothing to schedule. With several API instances (a
-shared database), audit retention, the license check and the two group access jobs each run on one
-instance at a time, under a cluster lock.
+shared database), audit retention, the license check, entry expiry and the group access jobs each
+run on one instance at a time, under a cluster lock. From v0.0.14 these jobs have four threads
+(`SPRING_TASK_SCHEDULING_POOL_SIZE`), so one long run no longer delays the others.
 
 | Job | Runs | What it does |
 |---|---|---|
@@ -239,7 +263,9 @@ instance at a time, under a cluster lock.
 | License check | Every minute, at startup and after an upload | Records `license.mode-changed` when the mode changes |
 | Expired sessions and single sign-on requests | Every minute | Removes them |
 | Group access: request expiry (v0.0.11) | Every 15 minutes, first 2 minutes after the API starts | Closes open requests nobody answered within the definition's **Requests expire after (days)** as *expired*, and records `group.access-expired` for each. Does nothing while no definition sets it (the default) |
-| Group access: membership expiry (v0.0.11) | Every hour, first 3 minutes after the API starts | Removes members whose end date has passed (dates are whole days in UTC, so a member is removed within the hour after their last day), with the usual `entry.update`, the `group.membership_changed` webhook and a `group.membership-expired` event. A member the directory won't let go is recorded as a failed `group.membership-expired` and tried again a day later |
+| Group access: membership expiry (v0.0.11) | Every hour, first 3 minutes after the API starts | Removes members whose end date has passed (dates are whole days in UTC, so a member is removed within the hour after their last day), with the usual `entry.update`, the `group.membership_changed` webhook and a `group.membership-expired` event. A member the directory won't let go is recorded as a failed `group.membership-expired` and tried again a day later. From v0.0.14 a group or record it can't read or act on is logged and skipped, and the others are handled |
+| Entry expiry (v0.0.13) | Daily at 06:07 UTC | Mails the sponsor of every entry ending within its definition's days of warning, sends the `entry.expiring` webhook event and records `entry.expiring` ([entry expiry](configuration.md#entry-expiry)). Does nothing while no definition has entry expiry on |
+| Governed requests (v0.0.14) | Every 15 minutes | In [governed mode](configuration.md#governed-mode): reads the state of up to 200 open governed requests from the governance console, taking turns, and mirrors it; cancels requests the console no longer has, and those it never confirmed within 10 minutes |
 
 !!! warning "The group access jobs pause unless the license is in full effect"
     Both run only while the license is valid (or in its grace period) and covers group access
@@ -272,6 +298,12 @@ Besides the JVM's and Tomcat's metrics:
 | `ens_dsp_ldap_operation_seconds{operation,outcome}` | LDAP operations (`search`, `scan`, `get`, `add`, `modify`, `rename`, `delete`, `bind`, `schema`, `ping`), timed; `failure` when one failed |
 | `ens_dsp_ldap_pool_available` | Idle connections in the service account's pool |
 | `ens_dsp_entry_writes_total{operation,outcome}` | Entry `create`, `update` and `delete` through the portal (`success`, `failure`, `denied`) |
+| `ens_license_clock_behind` (v0.0.14) | 1 while licenses are checked as of a later time than the clock's (see [Configuration → License checks](configuration.md#license-checks)) |
+| `ens_audit_output_dropped_total` (v0.0.14) | Audit lines not written to stdout or `ENS_AUDIT_FILE` because those outputs were blocked (the store keeps every event) |
+| `ens_dsp_ldap_pool_max` (v0.0.14) | The pool's size (`LDAP_POOL_SIZE`) |
+| `ens_dsp_ldap_pool_connections_opened_total`, `..._closed_defunct_total`, `..._closed_expired_total` (v0.0.14) | Connections the pool opened, closed as broken, and replaced for their age |
+| `ens_dsp_ldap_pool_checkouts_waited_total`, `ens_dsp_ldap_pool_checkouts_failed_total` (v0.0.14) | Times a request waited for a pooled connection, and times none came in time |
+| `ens_dsp_entry_list_pages_total{sorted}` (v0.0.14) | List view pages, sorted by the `directory` (server-side sort and virtual list view) or by the `portal` |
 
 Suggested alerts:
 
@@ -279,15 +311,23 @@ Suggested alerts:
 - `ens_license_mode{mode="full"}` is 0, or `ens_license_days_remaining` under 30;
 - `ens_audit_forward_failures_total` increasing;
 - `ens_auth_attempts_total{outcome="failure"}` rising sharply;
-- `ens_dsp_ldap_pool_available` at 0 for minutes at a time (raise `LDAP_POOL_SIZE`, see
-  [Sizing](availability-and-sizing.md#sizing));
+- `ens_dsp_ldap_pool_available` at 0 for minutes at a time, or (v0.0.14)
+  `ens_dsp_ldap_pool_checkouts_waited_total` rising steadily or `..._checkouts_failed_total`
+  increasing (raise `LDAP_POOL_SIZE`, see [Sizing](availability-and-sizing.md#sizing));
+- `ens_license_clock_behind` at 1, and `ens_audit_output_dropped_total` increasing (v0.0.14);
 - disk usage of `DATA_DIR` (the audit store grows with activity);
 - `ERROR` lines in the API log.
 
 **Memory.** The container image runs Java with `-XX:MaxRAMPercentage=75.0`. Large metric scans
 and analyses (up to `METRICS_MAX_ENTRIES` entries per source) need heap. Raise the container
 memory (`API_MEMORY_LIMIT` in the Docker package, `api.resources` in Helm) or set
-`JAVA_TOOL_OPTIONS=-Xmx...`.
+`JAVA_TOOL_OPTIONS=-Xmx...`. From v0.0.14 the API stops when it runs out of heap
+(`-XX:+ExitOnOutOfMemoryError`: in the image's `JAVA_OPTS`, in the native unit, and added by the
+Helm chart to `api.javaOpts` unless those mention `OutOfMemoryError` themselves), and Docker,
+Kubernetes or systemd start it again, rather than it going on with some threads dead. Restarts with
+exit code 3 mean it needs more memory. No heap dump is written; add
+`-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=...` with a volume as large as the heap if you
+want one (it holds directory data).
 
 ## Upgrades
 
@@ -403,6 +443,35 @@ Nothing has to change before these upgrades. What is different afterwards, and w
 | v0.0.11 | New audit actions `group.access-expired`, `group.membership-end-date` and `group.membership-expired`; new `details.via` values on `entry.update` (`group-owners`, `group-join`, `group-membership-expired`); the `group.membership_changed` webhook is also sent when a membership ends, with no user as its actor | Update SIEM searches and webhook receivers that list actions or expect an actor ([Webhooks](webhooks.md#events)) |
 | v0.0.11 | Metrics: the home page, the overviews and the dashboards keep their results in the browser until **Refresh** (**Refresh counts** on the home page) | Tell users that the numbers are as old as the time shown with them. `METRICS_CACHE_SECONDS` now matters only after a browser reload |
 
+### Upgrading to v0.0.12, v0.0.13 and v0.0.14
+
+Before upgrading to v0.0.14, read the rows marked **Check**. The others need nothing unless their
+line says so.
+
+| Release | Change | What to do |
+|---|---|---|
+| v0.0.14 | **Check:** with `GOVERNANCE_URL` set, the API refuses to start when it is an http address other than a loopback one, since the governance token is sent to it | Use https, or set `GOVERNANCE_ALLOW_HTTP=true` (Helm `integrations.governance.allowHttp`) where a service mesh or tunnel encrypts the traffic |
+| v0.0.14 | **Check:** audit pull tokens expire. Tokens made before v0.0.14 expire 90 days after the upgrade, and a pull is refused (401) once the token's creator is no longer an administrator by the directory (or their account is gone, disabled or locked) | Before then, create new tokens for your SIEMs (*Admin → Audit log*), by an administrator listed in `ADMIN_USERS` / `ADMIN_GROUPS`, and plan to renew them. A pull answering 503 (the directory can't be read) should keep its cursor and retry |
+| v0.0.14 | **Check:** sign-in attempts are limited per client address: `LOGIN_RATE_LIMIT_PER_MINUTE` (30) in the API, `WEB_SIGN_IN_LIMIT_PER_MINUTE` (60) in the web tier | Behind an ingress controller, a load balancer or a TLS proxy that is not in `WEB_TRUSTED_PROXIES`, every user shares one address and one limit: set `WEB_TRUSTED_PROXIES` ([how](configuration.md#behind-another-proxy)). The API warns, at most hourly, when a private address reaches the limit |
+| v0.0.14 | **Check:** the list view sorts and pages every match (no longer the first 1,000). Where the directory can't sort, the portal reads and sorts up to `LIST_SORT_MAX_ENTRIES` (10,000) matches, which costs more per first page | Measure page loads against your real directories; lower `LIST_SORT_MAX_ENTRIES`, or set `LIST_SERVER_SORT=false` if the directory's own sort misbehaves. See [Configuration → Sorting and paging the list view](configuration.md#list-view) |
+| v0.0.14 | With the shared database, Flyway V14 (a column of `dsp_sso_request`), V15 (the table `dsp_access_request`) and V16 (two indexes on `dsp_job`) run at the first start. V15 imports the shared document of group access requests into the table and deletes the document | Back up the database before upgrading. During a rolling upgrade, instances still on v0.0.13 list no requests and deciding one there fails (404); a request made there is imported by an upgraded instance within `DSP_CONFIG_REFRESH`. After a rollback the requests stay in the table, unseen, until v0.0.14 starts again (see [Rolling back an upgrade](availability-and-sizing.md#rolling-back-an-upgrade)) |
+| v0.0.14 | During a rolling upgrade with the shared database, an instance still on the older release refuses (409 `configuration_newer`) to change a configuration a newer release stored in a format it doesn't know | Make configuration changes once every instance is upgraded |
+| v0.0.14 | Saving over someone else's newer change is refused: 412 `entry_changed` for a field changed since the form was opened (or an `If-Match` version that no longer holds), and, where the directory supports the assertion control, 409 `CHANGED` for a change made between the portal's read and its write. For entries and groups alike | Integrations that update entries should handle 409 and 412: read the entry again and decide ([API reference](api-reference.md#integration-api-apiv1)) |
+| v0.0.14 | Group owners without write access to the definition can add only people as members, no longer groups or other entries. A group whose members are portal administrators is guarded (only administrators and editors approve, add members or owners, change end dates) | Have nested groups added by someone who may edit the directory |
+| v0.0.14 | A database statement may run 30 s (`DSP_DATABASE_STATEMENT_TIMEOUT`; Helm `database.statementTimeout`), and connections carry TCP keepalives | `0` turns the limits off. A warning at startup asks for `sslmode=verify-full` when the database is on another host |
+| v0.0.14 | The API stops when it runs out of heap, and is restarted; the native unit caps the service at 90% of the host's memory | Nothing. If you set `JAVA_OPTS` yourself (Docker image, or Helm `api.javaOpts` mentioning `OutOfMemoryError`), keep `-XX:+ExitOnOutOfMemoryError` |
+| v0.0.14 | Certificate revocation checks fetch OCSP responses and CRLs with the portal's own client: through a proxy the JVM is told about, but **not one that needs a password**; a certificate's responder or distribution point on a loopback address is refused unless listed in `ENS_X509_REVOCATION_ALLOWED_HOSTS` | Where a proxy needs a password, give the API a route without it, or use `ENS_X509_CRL_DIR` or `ENS_X509_OCSP_RESPONDER_URL` |
+| v0.0.14 | End dates (entry expiry, and date fields) in unusual forms, such as an offset written `+05:00`, are refused, and a generalized time with an offset counts as its date in UTC | Check stored end dates of contractors and guests if they were written by other tools |
+| v0.0.14 | Binary attributes (photos, certificates) are written as their bytes; values that earlier releases stored as base64 text are not repaired | Upload such values again |
+| v0.0.14 | Certificate auto sign-in (`X509_AUTO_LOGIN`) signs in only requests from the portal's own page | Scripts that relied on `GET /api/auth/me` signing in send `X-DSP-Request: 1` |
+| v0.0.14 | Self service: matching by an attribute is also refused for a user who can change that attribute on their own entry through a write grant on another definition; LDAP drop-down options are listed and searched only for those who can set the field; a definition with a password attribute among its list, search or title attributes is refused when next saved | Prefer the DN or `entryUUID` for self matches ([Directory definitions](admin-guide.md#directory-definitions)) |
+| v0.0.14 | Audit: a refused anonymous request is folded per network block; an import with failed rows is a `warning`; imported entries' events name the request; new actions `audit.retention-blocked` and `license.clock-reset`; `auth.session-expired` has the reason `replaced-by-sign-in`; `X-Audit-Pruned-Through` on pulls | Update SIEM searches that count `access.denied` per path or expect imports to be `info` |
+| v0.0.14 | Webhook retries are spread out at random (up to a fifth of each step), and the order of deliveries is not guaranteed | Receivers that need the latest state compare the events' times, or read the entry |
+| v0.0.14 | Helm: `api.preStopDelaySeconds` and `web.preStopDelaySeconds` (5) and `terminationGracePeriodSeconds` (45 and 40); the chart refuses a grace period not longer than the delay, and an audit file on a volume several API pods share without `{host}` in `audit.file.path` | With `audit.file.persistence` and more than one replica or a rolling update, set `audit.file.path` to, for example, `/var/log/ens/directory-portal/audit-{host}.jsonl` and have the forwarder read `audit-*.jsonl` |
+| v0.0.14 | A single sign-on request in flight is kept 5 minutes (was 10) | Nothing; a user who takes longer at the provider starts again |
+| v0.0.13 | [Governed mode](configuration.md#governed-mode) (`GOVERNANCE_*`) and [entry expiry](configuration.md#entry-expiry) (with `SMTP_*` and `MAIL_FROM` for its mail), both off until configured; the form format **Date**; the **Sponsored entries** page | Nothing. A new daily job (06:07 UTC) does nothing until a definition has entry expiry on. New audit action and webhook event `entry.expiring`; `details.via` `sponsor-renewal` |
+| v0.0.12 | [Owners of organizational units](admin-guide.md#group-access) create and delete groups, off until a definition names the units' owner attribute | Nothing. New `details.via` value `group-container-owner` on `entry.create` and `entry.delete` |
+
 To go back to the previous release, see
 [Rolling back an upgrade](availability-and-sizing.md#rolling-back-an-upgrade).
 
@@ -420,7 +489,15 @@ To go back to the previous release, see
 | Single sign-on lands back on the login page with "wait a minute" (`sso_error=busy`, v0.0.4) | More than `SSO_START_LIMIT_PER_MINUTE` sign-on starts from one client address in a minute (600 from v0.0.9; 30 before, and still 30 where an older `.env` or `portal.env` sets it), or `SSO_MAX_PENDING_REQUESTS` sign-in requests in flight | Wait a minute. If everybody gets it, every user has the same address: check `SERVER_FORWARD_HEADERS_STRATEGY=framework` on the API, and, behind an ingress controller, a load balancer or a TLS proxy in front of the web tier, set `WEB_TRUSTED_PROXIES` ([how](configuration.md#behind-another-proxy)); the startup log warns about both. Raise `SSO_START_LIMIT_PER_MINUTE` if an old settings file still says `30` |
 | API exits with `Refusing to start: webhook signing secrets are stored encrypted with key ..., but DSP_SECRETS_KEY is ...` (v0.0.4) | `DSP_SECRETS_KEY` is not set, or is another key than the one the stored secrets were encrypted with (for example a replica without it, or a `.env` replaced without carrying the key over) | Set `DSP_SECRETS_KEY` (or `DSP_SECRETS_KEY_FILE`) to the key they were stored with, the same on every replica. See [Webhooks → Encrypted signing secrets](webhooks.md#encrypted-signing-secrets) |
 | Signing out lands on the provider's error page about the redirect URI (v0.0.4) | `SSO_OIDC_PROVIDER_LOGOUT=true` and `https://<portal>/login?signed_out` is not registered at the provider, or the provider requires `id_token_hint` (Okta), which the portal does not send | Register the address, or set `SSO_OIDC_PROVIDER_LOGOUT=false` |
-| API exits with `Could not read .../portal-config.json` | Corrupt or hand-edited config store | Restore from backup, or fix the JSON |
+| API exits with `Could not read .../portal-config.json` | Corrupt or hand-edited config store (from v0.0.14 only when `portal-config.json.bak` can't be read either; otherwise the API starts from the backup) | Restore from backup, or fix the JSON |
+| API exits naming `GOVERNANCE_URL` (`must be an https address` or `is http, which would send the console's API token unencrypted`) | From v0.0.14: governed mode with an http console address other than loopback | Use https, or set `GOVERNANCE_ALLOW_HTTP=true` where something else encrypts the traffic |
+| HTTP 429 *Too many sign-in attempts from this address* (`"code": "rate_limited"`) | From v0.0.14: more sign-in attempts from one client address in a minute than `LOGIN_RATE_LIMIT_PER_MINUTE` (API, 30) or `WEB_SIGN_IN_LIMIT_PER_MINUTE` (web tier, 60). If everybody gets it, everybody has the same address | Wait a minute. Behind a proxy in front of the web tier, set `WEB_TRUSTED_PROXIES` ([how](configuration.md#behind-another-proxy)); raise the limits only if many users really share one address |
+| Saving answers 412 *Someone else changed ... after you opened this entry* (`entry_changed`), or 409 *The entry was changed by someone else while this change was being saved* (`CHANGED`) | From v0.0.14: another change reached the entry after it was read | Expected. Load the entry again and make the change again |
+| A configuration change answers 409 `configuration_newer` | From v0.0.14, with the shared database: this instance runs an older release than the one that stored the configuration (a rolling upgrade in progress, or a rollback) | Make the change on an upgraded instance, or finish the upgrade |
+| The SIEM's audit pulls get 401 | From v0.0.14: the token expired, or its creator is no longer an administrator by the directory (gone, disabled or locked) | Create a new token on *Admin → Audit log* as an administrator listed in `ADMIN_USERS` / `ADMIN_GROUPS`. 503 instead means the directory couldn't be read: retry |
+| The audit page or an export answers 429 *busy* | From v0.0.14: two searches or exports already run on this instance | Try again shortly |
+| `helm install` / `helm upgrade` fails with `audit.file.persistence is shared by more than one API pod ...` or `...terminationGracePeriodSeconds must be longer than ...preStopDelaySeconds` | From v0.0.14: an audit file on a shared volume without `{host}` in `audit.file.path`, or a grace period not longer than the pre-stop delay | Put `{host}` in `audit.file.path` (for example `audit-{host}.jsonl`), or raise the grace period |
+| A directory's list shows "10,000+ entries" | From v0.0.14: the directory doesn't sort, or refused to sort this search, and more matched than `LIST_SORT_MAX_ENTRIES`; the list holds the first 10,000 the directory returned, sorted among themselves | Narrow the search, or raise `LIST_SORT_MAX_ENTRIES` (costs time per first page). See [Sorting and paging the list view](configuration.md#list-view) |
 | API exits with `Invalid LDAP connection settings for <url>` | Malformed `LDAP_URL` | Use `ldap://host:port` or `ldaps://host:port` |
 | API exits with `Cannot read trusted CA file ...` / `No certificates found in ...` | `X509_TRUSTED_CA_FILE` path or content wrong | Mount a PEM bundle and check the path |
 | API exits with `Refusing to start: certificate sign-in through a proxy (X509_ENABLED=true, X509_SOURCE=header) is not secure as configured: ...` | Header mode without the proxy secret, with one under 32 characters or an unreadable secret file, or without a readable `X509_TRUSTED_CA_FILE` | Set what the message names (the packages and the chart generate the secret), or turn certificate sign-in off with `X509_ENABLED=false` |
@@ -464,7 +541,8 @@ To go back to the previous release, see
 | Webhook receivers got nothing for changes made while `WEBHOOKS_ENABLED=false` | From v0.0.9 changes made while sending is off are not queued | Expected. Have the receiver read the entries again, for example through the [integration API](api-reference.md#integration-api-apiv1) |
 | `./portal.sh restore` stops with `<file> is not a complete backup (gzip-compressed tar); nothing was changed` | The archive is truncated or not a backup. Nothing was stopped or deleted | Use another backup |
 | The license upload is refused with `"state": "NOT_IN_EFFECT"` | From v0.0.9: the uploaded license is not yet valid, or already expired, while the installed one is in full effect, which therefore stays in force | Upload it once its start date has come |
-| The license message ends *(This server's clock is behind a time this installation has already seen, so the license is checked as of `<date>`.)* | From v0.0.9: the host's clock was set back more than a day | Correct the clock |
+| The license message ends *(This server's clock is behind a time this installation has already seen, so the license is checked as of `<date>`.)* | From v0.0.9: the host's clock was set back more than a day, or it ran ahead earlier (an NTP fault, a virtual machine restored with the wrong time) and the installation recorded that later time | Correct the clock. From v0.0.14, once every clock is right, an administrator resets the recorded time on the license page (**Reset the recorded time**); see [Configuration → License checks](configuration.md#license-checks) |
+| Certificate sign-in fails with `revocation unknown` behind an HTTP proxy that needs a password | From v0.0.14 revocation fetches don't support proxies that need a password | Give the API a route to the OCSP responders and CRL servers without one, or use `ENS_X509_CRL_DIR` or `ENS_X509_OCSP_RESPONDER_URL` |
 | Demo OpenLDAP is missing entries you expected | The demo LDIF is loaded only into an empty database | `./portal.sh down`, `docker volume rm directory-services-portal_ldap-data`, then `./portal.sh up` (destroys the demo directory's data) |
 | Users lose sessions after a deploy | Without a shared database, sessions are in memory | Expected. Schedule restarts outside working hours, or give the API a shared database (`DSP_DATABASE_URL`), which keeps sessions across restarts |
 | No `/actuator/prometheus` | `MANAGEMENT_SERVER_PORT` is not set, or you are asking the main port | Set it, and scrape that port |

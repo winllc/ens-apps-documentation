@@ -22,16 +22,19 @@ page has the details:
 |---|---|---|
 | CertAlert | request `250m` CPU, `768Mi`; limit `1536Mi` | Directory sweeps and revocation runs (time, and cached CRLs in memory); one database row per certificate; the audit trail |
 | Directory Services Portal | API: request `250m`, `768Mi`; limit `1536Mi`. Web tier: request `50m`, `64Mi`; limit `256Mi` | Metric scans and analyses (up to `METRICS_MAX_ENTRIES`, 100,000 entries, per source) in the API's heap; the audit store on disk |
-| ReadyRoom | request `250m`, `768Mi`; limit `1536Mi` | Workstation events, and the `check_in_out_records` table, which ReadyRoom never prunes; the audit trail |
+| ReadyRoom | request `250m`, `768Mi`; limit `1536Mi` | Workstation events, and the `check_in_out_records` table, kept for ever unless `application.retention.events-days` is set (see [ReadyRoom's configuration](readyroom/configuration.md)); the audit trail |
 | RSA Operations Portal | Portal: request `250m`, `768Mi`; limit `1536Mi`. Connector: request `100m`, `512Mi`; limit `1Gi` | Calls to Authentication Manager, whose latency is usually AM's; the audit table |
 
-With the charts' defaults the Java heap is 75% of the memory limit (`-XX:MaxRAMPercentage=75`), so
-raising the limit raises the heap. The product pages name the metrics to watch.
+With the charts' defaults the Java heap is 75% of the memory limit (`-XX:MaxRAMPercentage=75`; in
+CertAlert from 0.0.9, 65%, leaving room for the G1 collector, metaspace and threads), so raising the
+limit raises the heap. The product pages name the metrics to watch.
 
 **syncd** is the one application with measured figures, from its own benchmarks on a 4 vCPU host:
 the engine needs about 1.2 GiB of memory per million entities (twice that during the first full
 load) and about 250 MB of disk per million, plus entity history. Its `syncd` service may use 80% of
-the host's memory (`MemoryMax=80%`). See [syncd's page](syncd/availability-and-sizing.md).
+the host's memory (`MemoryMax=80%`). On Kubernetes, from 0.10.0, the chart's engine requests the
+memory it is limited to (4Gi by default), so a node without that much free leaves it pending, and
+the console's limit is 1Gi. See [syncd's page](syncd/availability-and-sizing.md).
 
 ## High availability
 
@@ -52,8 +55,14 @@ With more than one replica each chart uses a RollingUpdate strategy (a new pod r
 one goes) and a PodDisruptionBudget (`podDisruptionBudget.minAvailable`, default 1). The license
 volume is ReadWriteOnce, so above one replica the chart needs it turned off (once the first start
 of this release has copied the license state into the database) or ReadWriteMany; it refuses
-otherwise. Run that first start with one replica. The Compose release package runs one instance
-of each application.
+otherwise. Run that first start with one replica. ReadyRoom's chart, from 0.0.13, mounts the volume
+only while an earlier release's claim is there and not yet imported (`persistence.license.enabled`
+`auto`), so a new installation starts without it. The Compose release package runs one instance
+of each application. From CertAlert 0.0.9 and ReadyRoom 0.0.13 it also limits the application
+container's memory, which the heap is sized from (before, it was sized from the whole host, next to
+the database): CertAlert to 2 GB (`CERT_ALERT_MEMORY` in `.env`), ReadyRoom to
+`READYROOM_MEM_LIMIT`, which `install.sh` sets to half the host's memory (`upgrade.sh` gives an
+earlier release's `.env` the host's whole memory, so its heap stays as it was).
 
 Also:
 
@@ -95,7 +104,7 @@ time the installation has seen (see [Licensing](licensing.md#the-clock)). Restor
 data, and a license bound to the installation keeps working. A restored backup carries an older
 latest time, which the first license check simply brings forward. Before you start a restored or
 standby host, check its clock: a clock far ahead is recorded, and has to be
-[cleared by hand](licensing.md#the-clock) afterwards. If it is lost, the application gets a new id: an unbound license
+[cleared](licensing.md#the-clock) afterwards. If it is lost, the application gets a new id: an unbound license
 works again once you upload the file, but a bound license is refused, and ENS Solutions has to
 re-bind or re-issue it.
 
@@ -129,7 +138,9 @@ run on data a newer one has written. Every rollback therefore means:
 syncd automates step 2: `syncdctl upgrade` rolls back by itself when the new release is not
 healthy, and `syncdctl rollback` goes back to the previous release later. It keeps the console's
 database unless the newer release changed its schema; going back from 0.5.0 to 0.4.1 needs the
-console database backup taken before the upgrade, which `syncdctl` takes. See
+console database backup taken before the upgrade, which `syncdctl` takes. Going back from 0.10.0 to
+0.9.4 needs the backup the upgrade took, the engine store's too: 0.10.0 can write history entries
+that 0.9.4 cannot read, and its console schema is newer. See
 [syncd's install guide](syncd/install.md#rollback).
 
 Anything recorded since the upgrade is lost from the application; forwarded audit events stay in

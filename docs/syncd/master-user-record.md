@@ -9,8 +9,8 @@ or to two.
 
 This page describes **syncd 0.9.0** (tag `v0.9.0`, commit `4a9a6ab`), **syncd 0.9.1** (tag
 `v0.9.1`, commit `7919791`), **0.9.2** (tag `v0.9.2`, commit `fb61cab`), **0.9.3** (tag
-`v0.9.3`, commit `5379f8b`) and **0.9.4** (tag `v0.9.4`, commit `d124a62`), the latest release
-(see [Releases](index.md)). Everything on it
+`v0.9.3`, commit `5379f8b`), **0.9.4** (tag `v0.9.4`, commit `d124a62`) and **0.10.0** (tag
+`v0.10.0`, commit `987581d`), the latest release (see [Releases](index.md)). Everything on it
 is new in 0.9.0: 0.8.1, the release before 0.9.0, has none of it. It follows the source
 repository's operator guide, `docs/connectors/registry-resolvers.md`, its worked example,
 `examples/master-record.yaml`, the runbook (`docs/RUNBOOK.md`), the release notes
@@ -32,10 +32,17 @@ as `conflict` joins once its entity comes to agree (see
 or resolvers changed ([Rebuilding a view's correlation](#rebuilding-a-views-correlation)), and
 the registry's SQL Server connector can sign in with Kerberos
 ([The registry's resolver](#the-registrys-resolver)). 0.9.4 changes nothing on this page that
-an operator sees. Upgrading is in
+an operator sees, and neither does 0.10.0, except that an identity's history shows a change of a
+multi-valued attribute that kept more than 16 of its values as "removed X, added Y"
+(`syncd identity history`, the **Identities** page; `partial` in the JSON), and that
+correlation proposals compare people rather than accounts once an administrator links an
+account to its person ([Four-eyes, reasons and signed approvals](#four-eyes-reasons-and-signed-approvals)). Going back from 0.10.0 to
+0.9.4 restores the store from the upgrade's backup
+([Rolling back 0.10.0 to 0.9.4](install.md#rolling-back-0100-to-094)). Upgrading is in
 [Upgrading from 0.9.1 to 0.9.2](install.md#upgrading-from-091-to-092),
-[Upgrading from 0.9.2 to 0.9.3](install.md#upgrading-from-092-to-093) and
-[Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094).
+[Upgrading from 0.9.2 to 0.9.3](install.md#upgrading-from-092-to-093),
+[Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094) and
+[Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100).
 
 !!! warning "0.9.0: a registry added to sources already loaded asks about nothing"
     In 0.9.0 a record is asked about only when its source sends it. A stream resumed from its
@@ -1761,7 +1768,8 @@ run reports adoptions and conflicts exactly as the LDAP connector decides them.
 | `SyncdRegistryHeldNotAsked` | From 0.9.1. A view has had records waiting with the reason `registry` for 15 minutes while no record waits for a resolver, no resolver is failing and no source's staged records are being looked through, for 5 minutes: the records are held, and nothing asks the registry about them. `syncd resolver ask <connector/object>` |
 
 The first eight are in 0.9.0's `syncd-alerts.yaml` (the packaging copy and the Helm chart's are
-the same file); 0.9.1's file adds the ninth, and 0.9.2 to 0.9.4 add none. Load them on upgrade. There is no alert
+the same file); 0.9.1's file adds the ninth, and 0.9.2 to 0.10.0 add none (0.10.0's five new
+rules are about the engine's run loop, disk and store; see the [Operator guide](operator-guide.md#alert-rules)). Load them on upgrade. There is no alert
 on record errors (`syncd_resolver_request_errors_total`) or slow calls, and no metric for
 mismatches. The runbook (`docs/RUNBOOK.md`) has an entry for each situation: a resolver failing,
 a reused identity key, escalations ageing, duplicates in one source, a hash key changed, an

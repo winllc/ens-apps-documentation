@@ -61,7 +61,8 @@ Leave demo mode off in production.
       of the license library's tests simulates a runtime without Ed25519; for the library's checks
       on real FIPS-mode runtimes, see [Licensing → FIPS 140-3](../licensing.md#fips-140-3).
     - **PostgreSQL.** The release package and the Helm chart's evaluation database run
-      `postgres:17.11-alpine`, which is not built on UBI. For a FIPS deployment, use a PostgreSQL
+      `postgres:17.12-alpine` (from 0.0.9, pinned by digest; `17.11-alpine` before), which is
+      not built on UBI. For a FIPS deployment, use a PostgreSQL
       server you have configured for FIPS (with Helm, an external server), reached with
       `sslmode=verify-full`.
 

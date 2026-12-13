@@ -174,7 +174,8 @@ and as a target.
 
 0.8.1 (tag `v0.8.1`, commit `f102341`) changes no pack, and neither do 0.9.1 (tag `v0.9.1`,
 commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit
-`5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release). 0.9.2's `syncd push`
+`5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`,
+the latest release). 0.9.2's `syncd push`
 is in no pack of its own: it writes to targets the license already allows. 0.9.3's Windows
 authentication (`auth: kerberos`) is a setting of a `sql_server` connector, so it is in
 **Enterprise Database** with the connector. **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`)

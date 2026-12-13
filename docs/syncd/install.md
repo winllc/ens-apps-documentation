@@ -61,11 +61,11 @@ The requirements for the [Helm chart](#install-with-helm) are listed with it.
 | **The source and target systems** | Network access from the engine's host to the databases and directories it reads and writes, and the accounts it uses. See [Connectors](connectors.md). |
 
 **Supported platforms.** The source repository's `docs/SUPPORT.md` ("Supported platforms at
-0.9.4", and "at 0.9.0" at the tag `v0.9.0`) gives, for each platform, the release file,
+0.10.0", and "at 0.9.0" at the tag `v0.9.0`) gives, for each platform, the release file,
 where it is built and what CI tests; 0.8.1 and 0.8.0 change none of it from 0.7.1, nor 0.7.1 from
 0.7.0, nor 0.7.0 from 0.6.1, 0.9.0 adds only that SQL Server 2019 and 2022 are tested as the
 registry of the [master user record](master-user-record.md) (stored procedures), and 0.9.1, 0.9.2,
-0.9.3 and 0.9.4 change none of it from 0.9.0 (0.9.3 adds the Kerberos library to the
+0.9.3, 0.9.4 and 0.10.0 change none of it from 0.9.0 (0.9.3 adds the Kerberos library to the
 prerequisites above). Tested: the bundle and the `.deb` on Ubuntu 24.04 x86_64 (install,
 and the upgrade from the previous release, under systemd), the `.rpm` on Rocky Linux 9 x86_64 and
 aarch64 and the `.el8.rpm` on Rocky Linux 8 (the package's install, upgrade and removal, in a
@@ -157,7 +157,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
     it, it is not GPG-signed (see below); its images and chart are signed with cosign. The
     source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.3.
 
-!!! note "0.9.4, the latest release"
+!!! note "0.9.4"
     **0.9.4** (tag `v0.9.4`, commit `d124a62`) brings the fixes of a production-readiness
     review of the engine, its connectors and the console: two of them protect data (a MySQL or
     SQL Server stream whose table changed shape, and a full sync that could drop records it had
@@ -167,13 +167,29 @@ the `.rpm` files and publishes the apt and dnf repositories.
     [Upgrading from 0.9.3 to 0.9.4](#upgrading-from-093-to-094)). Its notes are
     `docs/releases/0.9.4.md`. It was tagged on 11 December 2026. Like the releases before it, it
     is not GPG-signed (see below); its images and chart are signed with cosign. The source
-    repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.4. The examples on this
-    page name 0.9.4's files.
+    repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.4.
 
-!!! warning "0.5.0 to 0.9.4: unsigned, and no package repositories yet"
+!!! note "0.10.0, the latest release"
+    **0.10.0** (tag `v0.10.0`, commit `987581d`) brings the fixes of a full-stack audit of the
+    engine, the console and its web UI, and of a follow-up review of the console's governance
+    scopes: some protect data (a stop during a full read's deletes, a large group written in
+    full), some protect access (single sign-on account names, self-service password reset,
+    four-eyes rules between people, scoped governance administrators, bounds on clients that
+    never sign in), and the rest speed up large groups, full syncs, restarts and the web UI and
+    add metrics and alerts. The store's format stays 2, but a history entry can now hold a list
+    0.9.4 cannot read, so going back takes the backup the upgrade made; the console's database
+    goes from schema 62 to 66; the configuration's `version` is unchanged, and `syncd validate`
+    refuses two streamed PostgreSQL objects that share a replication slot (see
+    [Upgrading from 0.9.4 to 0.10.0](#upgrading-from-094-to-0100)). Its notes are
+    `docs/releases/0.10.0.md`. It was published on 13 December 2026. Like the releases before
+    it, it is not GPG-signed (see below); its images and chart are signed with cosign. The
+    source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.10.0. The examples
+    on this page name 0.10.0's files.
+
+!!! warning "0.5.0 to 0.10.0: unsigned, and no package repositories yet"
     0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0, 0.9.1, 0.9.2,
-    0.9.3 and 0.9.4 are tagged (14, 15, 18, 19, 20, 20 and 26 November, and 1, 3, 6, 8, 9, 10,
-    11 and 11 December 2026), and
+    0.9.3, 0.9.4 and 0.10.0 are tagged (14, 15, 18, 19, 20, 20 and 26 November, and 1, 3, 6, 8,
+    9, 10, 11, 11 and 13 December 2026), and
     their files are on the portal's **Downloads** page and on the source
     repository's GitHub releases. They were built without the release signing key: there is no
     `SHA256SUMS.asc`, the `.rpm` files are not signed, and the apt and dnf repositories were not
@@ -182,7 +198,16 @@ the `.rpm` files and publishes the apt and dnf repositories.
     [Verifying a release](#verifying-a-release)), which shows that a file is complete, not who
     built it. From 0.5.5 the release job refuses to publish without the signing key unless the
     maintainers set the repository variable `ALLOW_UNSIGNED_RELEASE`; they did, for 0.5.5, 0.6.0,
-    0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0, 0.9.1, 0.9.2, 0.9.3 and 0.9.4.
+    0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0, 0.9.1, 0.9.2, 0.9.3, 0.9.4 and 0.10.0.
+
+    - **0.10.0** (13 December, tag `v0.10.0`, commit `987581d`) brings the fixes of a full-stack
+      audit and of a review of the governance scopes; the store's format stays 2 and the
+      console's database schema goes from 62 to 66. It is published as 0.9.4 was, by its own
+      `Package` and `Container` runs, which built the binaries themselves: its GitHub release
+      holds 31 files with its notes, the same set as 0.9.4's (the bundles, packages, SBOMs,
+      `SHA256SUMS`, `TESTED-0.10.0.md` and the images' eight SPDX SBOMs), and the images
+      `0.10.0` and `0.10.0-fips` for amd64 and arm64 and chart 0.10.0 are pushed and signed. The
+      apt and dnf repositories job was skipped (no signing key).
 
     - **0.9.4** (11 December, tag `v0.9.4`, commit `d124a62`) brings the fixes of a
       production-readiness review; the store's format, the console's database schema (62) and
@@ -297,8 +322,8 @@ the `.rpm` files and publishes the apt and dnf repositories.
     - **0.5.0 and 0.5.1.** Their GitHub releases, marked pre-release, were made by hand; 0.5.1's
       holds only the images' SPDX SBOMs, not the bundles or the packages.
 
-    The 0.9.4, 0.9.3, 0.9.2, 0.9.1, 0.9.0, 0.8.1, 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4, 0.5.2 and
-    0.5.1 images and charts, and the 0.7.0 images, are on ghcr.io, signed with cosign.
+    The 0.10.0, 0.9.4, 0.9.3, 0.9.2, 0.9.1, 0.9.0, 0.8.1, 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4,
+    0.5.2 and 0.5.1 images and charts, and the 0.7.0 images, are on ghcr.io, signed with cosign.
 
 | File | For |
 |---|---|
@@ -310,7 +335,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
 | `syncd-capture_<version>_amd64.deb`, `syncd-capture_<version>_arm64.deb`, `syncd-capture-<version>-1.x86_64.rpm`, `syncd-capture-<version>-1.aarch64.rpm`, `syncd-capture-<version>-1.el8.x86_64.rpm` | The password capture agent alone, for the directory servers' hosts (see [The capture agent's package](#the-capture-agents-package)). New in 0.5.0 |
 | `syncd-<version>.cdx.json`, `syncd-console-<version>.cdx.json`, `syncd-capture-<version>.cdx.json` | The software bill of materials of the engine, of the console and of the capture agent (CycloneDX JSON) |
 | `SHA256SUMS` | The checksums of every file above |
-| `SHA256SUMS.asc` | The release signing key's GPG signature over `SHA256SUMS`. Not in 0.5.0 to 0.9.4, which are unsigned |
+| `SHA256SUMS.asc` | The release signing key's GPG signature over `SHA256SUMS`. Not in 0.5.0 to 0.10.0, which are unsigned |
 | `sbom-syncd-<version>[-fips]-<arch>.spdx.json`, `sbom-syncd-console-<version>[-fips]-<arch>.spdx.json` | The SPDX bill of materials of each container image and platform, attached to the source repository's GitHub release (not on the **Downloads** page). Not in `SHA256SUMS`: each is also a signed attestation on its image. New in 0.5.0; none for 0.6.1, whose images were not published, and none on 0.7.0's or 0.8.0's GitHub release (their images carry them as attestations only); from 0.8.1 each release has all eight |
 | `TESTED-<version>.md` | What CI ran the release against, row by row with the results. On the source repository's GitHub release only, not in `SHA256SUMS` |
 
@@ -331,7 +356,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
 
 ### Verifying a release
 
-New in 0.4.0. Check what you downloaded before you install it. For 0.5.0 to 0.9.4, which
+New in 0.4.0. Check what you downloaded before you install it. For 0.5.0 to 0.10.0, which
 are unsigned, only step 2 applies: it shows that each file is complete and matches the `SHA256SUMS`
 you downloaded with it, and the **Downloads** page shows each file's SHA-256 as well.
 
@@ -354,11 +379,11 @@ sha256sum -c SHA256SUMS --ignore-missing
 - **`.rpm` signatures.** From 0.5.0 the `.rpm` files of a signed release carry the same key's
   signature, which `dnf` checks when it installs from the repository. To check a downloaded
   file: `sudo rpm --import syncd-release.asc && rpm -K syncd-*.rpm` (`digests signatures OK`).
-  The `.rpm` files of 0.5.0 to 0.9.4 carry no signature.
+  The `.rpm` files of 0.5.0 to 0.10.0 carry no signature.
 - **A release without `SHA256SUMS.asc`** was published without the signing key (the release
-  workflow's summary says so), as 0.5.0 to 0.9.4 were. Its checksums still show that a file is
+  workflow's summary says so), as 0.5.0 to 0.10.0 were. Its checksums still show that a file is
   complete, not who built it.
-- **The bundle alone:** `sha256sum -c syncd-0.9.4-linux-x86_64.tar.gz.sha256`. Inside the bundle,
+- **The bundle alone:** `sha256sum -c syncd-0.10.0-linux-x86_64.tar.gz.sha256`. Inside the bundle,
   every file is listed in `MANIFEST.sha256`, and the installer checks the release against it
   before it copies anything, so a damaged archive is refused even without these steps.
 - **SBOMs.** The two CycloneDX files list the crates and the web console's packages each
@@ -386,9 +411,10 @@ binaries itself, as its run for `v0.8.1` did (the tag was pushed before `main`'s
 commit had finished), then pushed and signed the 0.9.1 images, their FIPS variants and the
 chart, and attached the images' SPDX SBOMs. Its run for `v0.9.2` took `main`'s builds, as its run
 for `v0.9.0` did, and its run for `v0.9.3` built the binaries itself; each pushed and signed its
-release's images, their FIPS variants and the chart, and attached the images' SPDX SBOMs. Its run
-for `v0.9.4` does the same for 0.9.4: the newest images and chart are 0.9.4's (see the note on
-0.9.4 in [Getting the release](#getting-the-release)). From 0.9.3 the engine's image also carries
+release's images, their FIPS variants and the chart, and attached the images' SPDX SBOMs. Its
+runs for `v0.9.4` and `v0.10.0` do the same for 0.9.4 and 0.10.0, building the binaries
+themselves: the newest images and chart are 0.10.0's (see the note on 0.10.0 in
+[Getting the release](#getting-the-release)). From 0.9.3 the engine's image also carries
 the system's Kerberos library, for SQL Server's
 [Windows authentication](#sql-server-with-windows-authentication-kerberos).
 
@@ -398,8 +424,8 @@ the system's Kerberos library, for SQL Server's
 | The console's image | `ghcr.io/winllc/syncd-console:<version>` (with the web UI, `git` and `ssh`), and `<version>-fips` |
 | The Helm chart | `oci://ghcr.io/winllc/charts/syncd`, version `<version>` |
 
-- **Tags.** Each release is tagged with its version, for example `0.9.4`, and its FIPS variant
-  `0.9.4-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
+- **Tags.** Each release is tagged with its version, for example `0.10.0`, and its FIPS variant
+  `0.10.0-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
 - **Platforms.** A tag holds `linux/amd64` and `linux/arm64`, unless the release was built with
   `ARM64_RUNNERS` set to `false`. `docker buildx imagetools inspect
   ghcr.io/winllc/syncd:<version>` lists a tag's platforms. From 0.5.0 the `-fips` tags are built
@@ -410,7 +436,10 @@ the system's Kerberos library, for SQL Server's
   FIPS build`), so the mode is never a silent downgrade.
 - **Base.** Distroless (`gcr.io/distroless/cc-debian12:nonroot`), pinned by digest in the
   Dockerfile: no shell and no package manager. Both images run as uid and gid 65532, and work on
-  a read-only root file system.
+  a read-only root file system. From 0.10.0 the console's image starts the console under
+  `tini`, which reaps an `ssh` or `git-remote-https` that Git sync's `git` leaves behind when it
+  is ended at its timeout, and the binaries in both images keep their symbols (only debug
+  information is stripped), so a backtrace or a profile taken in a pod names its functions.
 - **Scanned.** Every build scans the images with Trivy, and a fixable HIGH or CRITICAL finding
   fails it. Accepted findings are listed, each with its reason and an end date, in the source
   repository's `.trivyignore`.
@@ -423,7 +452,7 @@ the system's Kerberos library, for SQL Server's
 
 ```bash
 # A tag's digest (the image index: every platform)
-docker buildx imagetools inspect ghcr.io/winllc/syncd:0.9.4
+docker buildx imagetools inspect ghcr.io/winllc/syncd:0.10.0
 
 # The image's signature, and its SBOM attestations
 cosign verify ghcr.io/winllc/syncd@<digest> \
@@ -447,10 +476,10 @@ the images (see [Air-gapped clusters](#air-gapped-clusters)).
 **Images you build yourself**, from the source repository:
 
 ```bash
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.4 .
-docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.9.4 .
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.10.0 .
+docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.10.0 .
 # The FIPS variant
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.9.4-fips \
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.10.0-fips \
   --build-arg FEATURES=syncd/fips,syncd-console/fips .
 ```
 
@@ -481,13 +510,13 @@ production.
 ## Install from the bundle
 
 ```bash
-sha256sum -c syncd-0.9.4-linux-x86_64.tar.gz.sha256
-tar -xzf syncd-0.9.4-linux-x86_64.tar.gz
-sudo ./syncd-0.9.4-linux-x86_64/install.sh --local-database
+sha256sum -c syncd-0.10.0-linux-x86_64.tar.gz.sha256
+tar -xzf syncd-0.10.0-linux-x86_64.tar.gz
+sudo ./syncd-0.10.0-linux-x86_64/install.sh --local-database
 ```
 
-On aarch64, use `syncd-0.9.4-linux-aarch64.tar.gz`. For FIPS mode, use
-`syncd-0.9.4-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.9.4-linux-aarch64-fips.tar.gz`)
+On aarch64, use `syncd-0.10.0-linux-aarch64.tar.gz`. For FIPS mode, use
+`syncd-0.10.0-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.10.0-linux-aarch64-fips.tar.gz`)
 and add `--fips`.
 
 `install.sh` runs `bin/syncdctl install` with the options you give it. On a host where syncd is
@@ -576,9 +605,9 @@ left as they are.
 ## Install from a package
 
 ```bash
-sudo apt install ./syncd_0.9.4_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.9.4_arm64.deb)
-sudo dnf install ./syncd-0.9.4-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.9.4-1.aarch64.rpm)
-sudo dnf install ./syncd-0.9.4-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
+sudo apt install ./syncd_0.10.0_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.10.0_arm64.deb)
+sudo dnf install ./syncd-0.10.0-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.10.0-1.aarch64.rpm)
+sudo dnf install ./syncd-0.10.0-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
 sudo syncdctl install --local-database              # or --database-url ...
 ```
 
@@ -604,7 +633,7 @@ release published with the signing key and with GitHub Pages set up; until then 
 answers 404 (see [Getting the release](#getting-the-release)).
 
 !!! warning "Not published yet"
-    0.5.0 to 0.9.4 were released without the signing key, so no repository has been published
+    0.5.0 to 0.10.0 were released without the signing key, so no repository has been published
     and the commands below do not work yet. Install and upgrade from the files on the portal's
     **Downloads** page, as in [Install from a package](#install-from-a-package).
 
@@ -647,9 +676,9 @@ servers people change their passwords in (OpenLDAP, 389 Directory Server). It is
 engine's host, and the bundle's `install.sh` is not for a directory server:
 
 ```bash
-sudo apt install ./syncd-capture_0.9.4_amd64.deb       # from the repositories, once published: apt install syncd-capture
-sudo dnf install ./syncd-capture-0.9.4-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
-                                                       # RHEL 8: ./syncd-capture-0.9.4-1.el8.x86_64.rpm
+sudo apt install ./syncd-capture_0.10.0_amd64.deb       # from the repositories, once published: apt install syncd-capture
+sudo dnf install ./syncd-capture-0.10.0-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
+                                                       # RHEL 8: ./syncd-capture-0.10.0-1.el8.x86_64.rpm
 ```
 
 It installs the agent (`/usr/bin/syncd-capture`), a sample `/etc/syncd-capture/capture.conf`
@@ -718,7 +747,14 @@ sudo systemctl restart syncd-console
   not load is logged (`the changed TLS certificate does not load; keeping the previous one`), and
   the previous certificate stays in use.
 - **Connections.** Each TLS handshake has 10 seconds, and a client that stalls holds up no other.
-  The console offers HTTP/1.1 only.
+  The console offers HTTP/1.1 only. From 0.10.0, over HTTP or HTTPS, a request's headers must
+  arrive within 30 seconds, and each part of a body within 30 seconds of the one before
+  (`CONSOLE_CLIENT_TIMEOUT_SECONDS`); the console serves at most `CONSOLE_MAX_CONNECTIONS`
+  (512) connections at once, and accepts the next when one closes. Keep it below the unit's
+  open-file limit, `LimitNOFILE=8192` from 0.10.0. While that many clients hold connections
+  without finishing their requests, connections already open are answered, but a new one can
+  wait up to the client timeout or fail: a connection limit per address in a proxy in front
+  (nginx `limit_conn`) stops many slow clients from one place.
 - **`syncdctl`'s health check.** From 0.5.1, with `CONSOLE_TLS_CERT` set, `syncdctl` checks the
   console's health over HTTPS on this host (`https://127.0.0.1:8443/healthz` here) when an
   upgrade, a rollback, a restore or another command restarts it. It does not check the
@@ -729,6 +765,13 @@ sudo systemctl restart syncd-console
   waits to start again or says it cannot work: point monitoring at it. `/livez` answers `ok`
   while the console serves requests, whatever its tasks do; the Helm chart's probes use it, so
   a setting the console cannot use does not take its pages out of service.
+- **Metrics.** From 0.10.0, with `CONSOLE_METRICS_LISTEN` (an address of its own, not the
+  engine's `api.metrics_listen` on the same host), the console serves `/metrics` there, in plain HTTP and Prometheus' text format: its requests by route,
+  method and status with their time, its database pool and its background tasks (see
+  [Operator guide](operator-guide.md#monitoring)).
+- **Request ids.** From 0.10.0 every response carries `x-request-id` (the one nginx or another
+  proxy sent, when it is a plain token, else a new one), and every line logged while a request
+  is served names it (`request{id=...}`). `CONSOLE_ACCESS_LOG=true` adds one line per request.
 - **`CONSOLE_TRUSTED_PROXIES`** is not needed: clients connect to the console directly, and the
   audit trail records their addresses.
 - **HSTS.** From 0.5.0 the console sends `Strict-Transport-Security` when it serves HTTPS
@@ -794,7 +837,11 @@ The shipped configuration redirects port 80 to HTTPS, allows TLS 1.2 and 1.3, ac
 bodies up to 2 MB (configuration imports), sets `X-Forwarded-For` to the client's address
 (replacing whatever the client sent), and turns buffering off with a one-hour read timeout, for the
 live status stream (server-sent events). From 0.5.0 it also sends HSTS (`max-age` a year), and
-has commented lines for certificate sign-in through the proxy.
+has commented lines for certificate sign-in through the proxy. From 0.10.0 it has a location of
+its own for a manual system's CSV import (`/api/v1/governance/systems/<id>/import`), which takes
+bodies up to 64 MiB, passes them on as they come rather than holding them in a file first, and
+waits up to 10 minutes for the answer. A host that copied 0.9.4's file keeps it: copy the new one,
+or add the location by hand, to import files over 2 MB.
 
 **4. Tell the console about the proxy** in `/etc/syncd/console.env`, then restart it:
 
@@ -816,7 +863,9 @@ sudo systemctl restart syncd-console
 and the sign-in limit (20 attempts per address in 5 minutes) applies to each user. Without it,
 every request seems to come from nginx: the audit trail shows `127.0.0.1`, and all users share one
 sign-in budget. List only proxies you run; a request from anywhere else is taken at its own
-address, whatever header it sends.
+address, whatever header it sends. From 0.10.0, once the limiter's table is full, a new address
+shares an entry with the others of its network (an IPv4 /24, an IPv6 /48) rather than one with
+every client, so a flood from many addresses uses up its own networks' budget.
 
 **5. Check it:**
 
@@ -840,7 +889,8 @@ copy it to `/usr/local/share/ca-certificates/` and run `update-ca-certificates`)
 1. Open the console (through nginx, or `http://127.0.0.1:8080` on the host itself).
 2. Sign in as `admin` with the one-time password the installer printed. It is also in
    `/var/lib/syncd/console/initial-admin-password` (mode 0600, readable by `syncd-console` only)
-   until it has been used.
+   until it has been used. From 0.10.0 the console's start-up banner in its log names only that
+   file, not the password, and a generated password not changed within 7 days is refused.
 3. Set a new password. Nothing else works until you do. A password needs at least 12 characters,
    and may not be the username or `admin` (from 0.5.0 the sign-in policy's `ENS_PASSWORD_*`
    settings can ask for more). Once it is changed, the file is deleted.
@@ -1229,10 +1279,14 @@ console:
 Then install:
 
 ```bash
-helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.9.4 \
+helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.10.0 \
   --namespace syncd -f syncd-values.yaml --wait
 ```
 
+Chart 0.10.0 changes values and templates (`git diff v0.9.4 v0.10.0 -- deploy/helm`): the
+engine requests the 4Gi of memory it is limited to (512Mi before), the console's memory limit is
+1Gi (512Mi before), the console gets a startup probe (`console.startupProbe`), and the alert rules
+gain five (see [Upgrading from 0.9.4 to 0.10.0](#upgrading-from-094-to-0100)).
 Charts 0.9.4, 0.9.3 and 0.9.2 change nothing in chart 0.9.1 but their version and `appVersion`
 (`git diff v0.9.1 v0.9.4 -- deploy/helm`); chart 0.9.1 changes nothing in chart 0.9.0 but its
 version, its `appVersion` and the alert rules it ships (`files/syncd-alerts.yaml` gains `SyncdRegistryHeldNotAsked`); chart 0.9.0 changes
@@ -1310,7 +1364,7 @@ kubectl -n syncd exec deploy/syncd-console -- syncd-console admin reset-password
 | `engine.configSigning.publicKey`, `.existingConfigMap`, `.existingSecret`, `.key` | , , , `console-signing.pub` | The console's configuration signing key, mounted at `/etc/syncd/config-signing/<key>` (see [Control API access on Kubernetes](#control-api-access-on-kubernetes)). New in 0.5.0 |
 | `engine.passwordKeyPassphrase.existingSecret`, `.key`, `.previousKey` | , `passphrase`, | A Secret of yours holding the passphrase that seals the password keys; `previousKey` (new in 0.5.0) names the key holding the passphrase before a change (see [Password synchronisation](#password-synchronisation)). New in 0.4.1 |
 | `engine.persistence.size`, `.storageClass`, `.accessModes` | `10Gi`, the default class, `[ReadWriteOnce]` | The engine's volume, one per engine (see [Sizing](availability-and-sizing.md#sizing)) |
-| `engine.resources` | Requests 250m CPU and 512Mi; memory limit 4Gi | The engine's pod. The memory limit is the engine's `syncd_memory_limit_bytes` |
+| `engine.resources` | Requests 250m CPU and 4Gi; memory limit 4Gi | The engine's pod. The memory limit is the engine's `syncd_memory_limit_bytes`. From chart 0.10.0 the memory request equals the limit (512Mi before), and `values.yaml` sizes both by the entities the engine holds: 3Gi for 1 million, 4Gi for 1.4 million, 8Gi for 3 million, 25Gi for 10 million (see [Sizing](availability-and-sizing.md#sizing)) |
 | `engine.terminationGracePeriodSeconds` | `90` | Time the engine has to finish its batch and stop, as `TimeoutStopSec` on a host |
 | `engine.nodeSelector`, `.tolerations`, `.affinity`, `.podAnnotations` | | Scheduling, annotations. `affinity` replaces the HA pair's anti-affinity |
 | `engine.service.type` | `ClusterIP` | The Service with the control API (`api`, 7443) and metrics (`metrics`, 9464) |
@@ -1338,7 +1392,8 @@ kubectl -n syncd exec deploy/syncd-console -- syncd-console admin reset-password
 | `console.extraVolumes`, `.extraVolumeMounts` | `[]` | More volumes on the console's pod: a Git deploy key, a HEC token, a CA |
 | `console.env` | `[]` | Any other console setting, as its environment variable (below). The registration Job gets them too |
 | `console.newMasterKey` | `false` | Starts the console and the registration Job with a new master key when the old one is lost (see [The master key Secret](operator-guide.md#the-master-key-secret)). For one upgrade only |
-| `console.resources` | Requests 100m CPU and 128Mi; memory limit 512Mi | The console's pods |
+| `console.resources` | Requests 100m CPU and 128Mi; memory limit 1Gi | The console's pods. The limit is 1Gi from chart 0.10.0 (512Mi before): a governance import of the largest file accepted takes about 700 MiB above the console's idle size while it is read |
+| `console.startupProbe.periodSeconds`, `.failureThreshold` | `10`, `360` | New in chart 0.10.0: how long the console may take to start (an hour by default) before Kubernetes restarts it. The console listens once its database is migrated, and a pod restarted during a migration starts it again |
 | `console.nodeSelector`, `.tolerations`, `.affinity`, `.podAnnotations` | | Scheduling, annotations |
 | `console.service.type`, `.port` | `ClusterIP`, `8080` | The console's Service: HTTP, or HTTPS with `console.tls` |
 | `console.ingress.enabled`, `.className`, `.annotations`, `.host`, `.tls` | `false`, , `{}`, `syncd.example.com`, `[]` | An Ingress for one host, path `/` |
@@ -1420,8 +1475,10 @@ The console's Service is plain HTTP on 8080, unless the console has its own cert
   otherwise, for single sign-on.
 - **The controller's settings.** The nginx configuration shipped for hosts turns buffering off
   with a one-hour read timeout, for the live status stream (server-sent events), and accepts
-  bodies up to 2 MB, for configuration imports. The chart sets no Ingress annotations; with
-  ingress-nginx, the equivalents are:
+  bodies up to 2 MB, for configuration imports, and from 0.10.0 up to 64 MiB on a manual
+  system's CSV import (`/api/v1/governance/systems/<id>/import`). ingress-nginx refuses bodies
+  over 1 MB unless told otherwise. The chart sets no Ingress annotations; with ingress-nginx,
+  the equivalents are:
 
     ```yaml
     console:
@@ -1429,7 +1486,7 @@ The console's Service is plain HTTP on 8080, unless the console has its own cert
         annotations:
           nginx.ingress.kubernetes.io/proxy-buffering: "off"
           nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-          nginx.ingress.kubernetes.io/proxy-body-size: 2m
+          nginx.ingress.kubernetes.io/proxy-body-size: 64m
     ```
 
     These are a suggestion that mirrors the shipped nginx configuration; the chart's CI test does
@@ -1975,8 +2032,8 @@ kubectl -n syncd get lease syncd -o yaml     # holderIdentity, renewTime, leaseT
 
 ```yaml
 image:
-  engine: { tag: 0.9.4-fips }
-  console: { tag: 0.9.4-fips }
+  engine: { tag: 0.10.0-fips }
+  console: { tag: 0.10.0-fips }
 engine:
   env:
     - { name: SYNCD_FIPS_MODE, value: "true" }
@@ -2016,8 +2073,11 @@ On upgrade, the engine migrates its store if the new release changed its format 
 again. The engine pod has 10 minutes to open its store and listen (its startup probe) before
 Kubernetes restarts it (from 0.5.5 `engine.startupProbe` sets this: raise `failureThreshold` for
 a large store and a release whose notes say it migrates the store; `engine.minReadySeconds` makes
-a new engine pod stay ready that long before it counts as available). `helm rollback` and its limits are in [Rollback](#rollback). What changes
-from chart 0.9.3 to chart 0.9.4 is in
+a new engine pod stay ready that long before it counts as available). From chart 0.10.0 the
+console has a startup probe too (`console.startupProbe`, an hour by default), since it listens
+only once its database is migrated. `helm rollback` and its limits are in [Rollback](#rollback). What changes
+from chart 0.9.4 to chart 0.10.0 is in
+[Upgrading from 0.9.4 to 0.10.0](#upgrading-from-094-to-0100), from chart 0.9.3 to chart 0.9.4 in
 [Upgrading from 0.9.3 to 0.9.4](#upgrading-from-093-to-094), from chart 0.9.2 to chart 0.9.3 in
 [Upgrading from 0.9.2 to 0.9.3](#upgrading-from-092-to-093), from chart 0.9.1 to chart 0.9.2 in
 [Upgrading from 0.9.1 to 0.9.2](#upgrading-from-091-to-092), from chart 0.9.0 to chart 0.9.1 in
@@ -2062,15 +2122,15 @@ the console Secret alone loses the master key (see
 ### Air-gapped clusters
 
 1. On a connected host, get the chart: `helm pull oci://ghcr.io/winllc/charts/syncd --version
-   0.9.4` gives `syncd-0.9.4.tgz`. Verify it and the images with cosign there (see
+   0.10.0` gives `syncd-0.10.0.tgz`. Verify it and the images with cosign there (see
    [Verifying the images and the chart](#verifying-the-images-and-the-chart)).
-2. Copy `ghcr.io/winllc/syncd:0.9.4` and `ghcr.io/winllc/syncd-console:0.9.4` (or the `-fips`
+2. Copy `ghcr.io/winllc/syncd:0.10.0` and `ghcr.io/winllc/syncd-console:0.10.0` (or the `-fips`
    tags) into your registry, for example with `skopeo copy --all` (every platform) or `docker
    pull`, `docker tag` and `docker push`. The chart uses no other image.
 3. Install from the file, with your registry:
 
 ```bash
-helm install syncd ./syncd-0.9.4.tgz --namespace syncd -f syncd-values.yaml \
+helm install syncd ./syncd-0.10.0.tgz --namespace syncd -f syncd-values.yaml \
   --set image.engine.repository=registry.example.gov/winllc/syncd \
   --set image.console.repository=registry.example.gov/winllc/syncd-console
 ```
@@ -2266,6 +2326,157 @@ On Kubernetes, upgrade with `helm upgrade` (see [Upgrade with Helm](#helm-upgrad
 upgrade as in [Bundle installs](#bundle-installs) or [Package installs](#package-installs). Read
 what changes first.
 
+### Upgrading from 0.9.4 to 0.10.0
+
+Upgrade as usual: replace the binaries and restart (`syncdctl upgrade`, `apt` or `dnf` with the
+downloaded files, or `helm upgrade` with chart 0.10.0), after the checks below. 0.10.0 brings the
+fixes of a full-stack audit of the engine, the console and its web UI, and of a follow-up review
+of the console's governance scopes. Its notes are `docs/releases/0.10.0.md` ("Upgrading from
+0.9.4"); the audit's reports, by finding id (COR-001, SEC-008, ...), are in the source
+repository's `docs/audit/`.
+
+- **Formats.** The store's format stays 2, but a history entry can now carry a list that 0.9.4
+  cannot read (below): go back to 0.9.4 with the backup the upgrade took, never by installing
+  0.9.4 over this store. The console's database goes from **schema 62 to 66**, in four
+  migrations applied when the console starts:
+    - `0063_self_service_confirmation`: two columns of `users`, when and by whom an account was
+      confirmed for self-service. Existing accounts start unconfirmed.
+    - `0064_scim_page_keys`: an unlogged table, `scim_page_key`, that keeps the SCIM listings'
+      page keys for every console replica, ten minutes each.
+    - `0065_account_person`: three columns of `users` (`person`, and when and by whom it was
+      linked) and an index on `lower(person)`.
+    - `0066_leave_events`: an index on `gov_identity_event` for the leavers report, built
+      `CONCURRENTLY`, outside a transaction, so the projection's inserts go on meanwhile. An
+      interrupted build leaves an invalid index that the migration then skips:
+      `DROP INDEX CONCURRENTLY gov_identity_event_left` and a restart build it again.
+
+  The configuration's `version` stays 1, with no new setting. The control API's `EngineStatus`
+  gains fields 34 to 36 (the run loop's last turn, the source queue and its capacity) and
+  `AttributeChange` gains `partial`; an older client works as before.
+- **Before upgrading:**
+    - **Two streamed PostgreSQL objects that name one replication slot on one database** now
+      fail validation: `connector <a>: object <o>: cdc.slot <slot> is also connector <b>'s
+      object <p>'s, on the same database: each streamed object needs a replication slot of its
+      own`. The database is told apart by its host, port and name. Give each its own `cdc.slot`
+      first; the engine does not start on a configuration it refuses. Such a pair could not
+      stream both objects correctly before either. `syncdctl upgrade` checks the configuration
+      with the new engine before it stops anything; a package upgrade does not.
+    - **On Kubernetes, the engine requests the memory it is limited to**: 4Gi, up from a 512Mi
+      request with the same limit. A node without 4Gi free leaves the pod pending. Give it a node
+      with the memory, or set `engine.resources.requests.memory` lower, knowing the engine may
+      then be the first evicted under memory pressure. `values.yaml` sizes it by entity count
+      (see [Sizing](availability-and-sizing.md#sizing)). The console gets a startup probe, since
+      it migrates its database before it listens (`console.startupProbe`, an hour), and its
+      memory limit goes from 512Mi to 1Gi.
+    - **Single sign-on accounts:** read the first two items below. An administrator may have
+      accounts to remove, accounts to confirm for self-service, and accounts to link to their
+      person.
+- **Behaviour that changes on its own:**
+    - **Single sign-on names an account only by a claim the provider vouches for.** The
+      username claim (`CONSOLE_OIDC_USERNAME_CLAIM`, `preferred_username` by default) falls back
+      to `email` only when the token's `email_verified` is true and the new
+      `CONSOLE_OIDC_EMAIL_FALLBACK` is on (off by default); there is no fallback to `sub`, and a
+      token without the claim is refused. A sign-in whose claim no longer matches the account's
+      username (other than in letter case) is refused, naming both, until an administrator
+      removes the account, and so is a first sign-in whose name another account holds in any
+      letter case. Up to 0.9.4 the name fell back to an unverified `email`, then to `sub`, and
+      the first name was kept whatever later tokens said. The console has no page, API call or
+      command that removes an account at 0.10.0 (the **Users** page disables one). See
+      [Single sign-on](single-sign-on.md).
+    - **Self-service password reset and unlock need an administrator to confirm each account**
+      (on **Users**, the account's **Self-service** box): that its username is the person's
+      directory login. Existing accounts start unconfirmed, and **My password** says so. See
+      [Password synchronisation](password-sync.md#forgotten-passwords-and-locked-accounts).
+    - **Four-eyes rules compare people, not accounts**, once an administrator links an account
+      to its person (the **Users** page's **Person** column). Nothing changes until then: an
+      account without a link is a person of its own.
+    - **Sign-in.** At most four password checks run at once; one that waits more than 2
+      seconds is answered 503 (busy) before the lockout counts it. Once full, the sign-in
+      limiter shares entries by network rather than with every client, and an RSA event is taken
+      once by what it signs.
+    - **The generated administrator password is one-time** and expires after 7 days; the
+      start-up banner names only the file that holds it.
+    - **Connections.** The console serves at most `CONSOLE_MAX_CONNECTIONS` (512) connections; a
+      request's headers must arrive within `CONSOLE_CLIENT_TIMEOUT_SECONDS` (30), and each part
+      of a body within that time of the one before. The packaged unit sets `LimitNOFILE=8192`,
+      `MemoryMax=2G` and `OOMScoreAdjust=500`.
+    - **Database statements are limited to 60 seconds** (`CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS`;
+      0 means no limit); a request whose statement runs longer is answered 503, and the long
+      passes raise the limit for their own transaction. At most two interactive governance
+      reports are built at once; a third is answered 503.
+    - **A manual system's CSV import** is read a record at a time, and a file over 1,000
+      columns, or over 4,000,000 attribute values and entitlements, is refused with the line
+      that went over. Such files were accepted before. The shipped nginx file takes such an
+      import up to 64 MiB (see [nginx in front of the console](#nginx-in-front-of-the-console)).
+    - **A governance administrator on a scope** cannot name a workgroup owner (403), is told a
+      requester login outside the scope does not exist, and sees no out-of-scope entitlement
+      named in a refused remediation. See [Governance](governance.md).
+    - **Audit.** A system's settings change is recorded as `governance.system.updated`, not
+      `governance.system.created`: SIEM rules or saved filters for it need the new action. A
+      manual inventory run records `governance.inventory.requested` with who asked.
+    - **The API.** The governance identities and entitlements lists take `sort` and `order`, and
+      a cursor from another order is refused (400). `POST
+      /api/v1/engines/{id}/configs/{version}/rules/preview` previews a rule with the version's
+      packages; `POST /api/v1/rules/preview` is unchanged. See
+      [API reference](api-reference.md).
+    - **LDAP export** sizes its window to the directory: it narrows when the directory slows or
+      refuses, and widens again when it keeps up, up to `max_inflight`. A write the directory
+      refused as busy or unavailable is sent once more after a short pause; only a second
+      refusal is a dead letter.
+    - **A large group written in full** (over 1,000 members: a drift revert, `syncd push`, a
+      startup check) is written by its changes, read from the directory, never by a replace of
+      its first 1,000 members followed by adds of the rest.
+    - **A stop ends the console's event streams** and drains for at most 15 seconds. One replica
+      at a time takes Git commits in, grants are delivered to engines in parallel in a bounded
+      pass, and a Git transfer gives up on a silent server.
+    - **The web UI is served precompressed** (brotli or gzip), and the code editor loads only on
+      the pages that use it.
+    - **History.** A multi-valued attribute that keeps more than 16 of its values (a large
+      group's members) is recorded by the values that went and came, and shows as "removed X,
+      added Y" in the Explorer and Identity pages, `syncd lineage` and `syncd identity history`
+      (`partial` in their JSON).
+    - **Rule errors** are logged for a rule's first 10 failures a minute; the next warning says
+      how many were not logged (`not_logged`). `RUST_LOG=info,syncd_engine=debug` logs every one.
+- **New settings, all optional**, in `console.env` (the packaged file lists them):
+  `CONSOLE_MAX_CONNECTIONS`, `CONSOLE_CLIENT_TIMEOUT_SECONDS`,
+  `CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS`, `CONSOLE_DB_MAX_CONNECTIONS` (16),
+  `CONSOLE_METRICS_LISTEN`, `CONSOLE_ACCESS_LOG` and `CONSOLE_OIDC_EMAIL_FALLBACK`. See
+  [Configuration](configuration.md).
+- **Monitoring.** The engine adds metrics for its run loop (`syncd_loop_last_turn_timestamp_seconds`),
+  the source queue, the data directory's space and the store's health, and the shipped rules
+  gain `SyncdLoopStalled`, `SyncdDiskSpaceLow`, `SyncdDiskSpaceCritical`,
+  `SyncdStoreBackgroundErrors` and `SyncdStoreWritesSlowed`: load the new rules file on upgrade.
+  With `CONSOLE_METRICS_LISTEN`, the console serves metrics of its own. See
+  [Operator guide](operator-guide.md#monitoring).
+- **Memory.** The store's block cache is RocksDB's hyper clock cache, with the filter and index
+  blocks of its files pinned in it: about 24 MiB per million entities, counted in
+  `engine.cache_mb`, which the cache outgrows by the difference if they do not fit.
+- **Helm.** Chart 0.10.0 changes values and templates: `engine.resources.requests.memory` 4Gi,
+  `console.resources.limits.memory` 1Gi, the new `console.startupProbe`, and the five new alert
+  rules (with `engine.metrics.prometheusRule.enabled` they are rendered for you). Set
+  `image.engine.tag` and `image.console.tag` to `0.10.0-fips` for the [FIPS images](#fips-images).
+  The chart takes no backup: dump the console's database first. ingress-nginx takes bodies up to
+  1 MB unless told otherwise; set `nginx.ingress.kubernetes.io/proxy-body-size: 64m` for a manual
+  system's import (see [Reaching the console](#5-reaching-the-console)).
+- **Builds.** The console image runs under `tini`, which reaps an `ssh` left behind by Git
+  sync; binaries keep their symbols, only debug information is stripped. Each accepted
+  vulnerability risk carries a date, and CI fails once one has passed: the libssl3 acceptance
+  (CVE-2026-84782) runs until 2027-01-13 and the `lru` advisory until 2027-03-31. rustix is
+  1.1.6 and monaco-editor 0.58.0. See [Security](security.md#supply-chain).
+- **Files.** The example custom-functions module's bytes follow the workspace version, and
+  changed: its SHA-256 is `732b8651…` (0.9.4's was `66671f41…`). A package file of your own that
+  pins the example module needs the new value.
+- **Known limitations:** while all `CONSOLE_MAX_CONNECTIONS` slots are held by clients that do
+  not finish their requests, a new connection can wait up to the client timeout; the largest
+  import the caps accept still takes about 700 MiB while it is read; `npm audit` reports two
+  DOMPurify advisories for a mode the code editor does not use; and 0.9.4's still apply (a full
+  sync does not read the target, DirSync and moved containers, SQL watermark reads, `lookup()`
+  per call).
+
+**Rolling back** to 0.9.4 restores the store and the console's database from the upgrade's
+backup: see [Rolling back 0.10.0 to 0.9.4](#rolling-back-0100-to-094). **From 0.9.3 or
+earlier**, upgrade straight to 0.10.0: the sections below apply as well, from the release you run.
+
 ### Upgrading from 0.9.3 to 0.9.4
 
 Upgrade as usual: replace the binaries and restart (`syncdctl upgrade`, `apt` or `dnf` with the
@@ -2335,7 +2546,7 @@ production-readiness review of the engine, its connectors and the console. Its n
 
 **Rolling back** to 0.9.3 restores nothing: see
 [Rolling back 0.9.4 to 0.9.3](#rolling-back-094-to-093). **From 0.9.2 or earlier**, upgrade
-straight to 0.9.4: the sections below apply as well, from the release you run.
+straight to 0.9.4 or 0.10.0: the sections below apply as well, from the release you run.
 
 ### Upgrading from 0.9.2 to 0.9.3
 
@@ -2391,7 +2602,7 @@ Its notes are `docs/releases/0.9.3.md` ("Upgrading from 0.9.2").
 
 **Rolling back** to 0.9.2 needs a configuration without `auth` and `keytab`: see
 [Rolling back 0.9.3 to 0.9.2](#rolling-back-093-to-092). **From 0.9.1 or earlier**, upgrade
-straight to 0.9.3 or 0.9.4: everything in
+straight to 0.9.3 or later: everything in
 [Upgrading from 0.9.1 to 0.9.2](#upgrading-from-091-to-092) applies, and this section on top.
 
 ### Upgrading from 0.9.1 to 0.9.2
@@ -3545,8 +3756,8 @@ Upgrade as below, with `syncdctl upgrade`, `apt` or `dnf`. What to know first:
 Either command upgrades:
 
 ```bash
-sudo syncdctl upgrade syncd-0.9.4-linux-x86_64.tar.gz
-sudo ./syncd-0.9.4-linux-x86_64/install.sh        # on a host that runs syncd
+sudo syncdctl upgrade syncd-0.10.0-linux-x86_64.tar.gz
+sudo ./syncd-0.10.0-linux-x86_64/install.sh        # on a host that runs syncd
 ```
 
 The new release's own `syncdctl` runs the upgrade:
@@ -3608,8 +3819,8 @@ strict pair that delivers passwords to 0.5.1, list the passive engine's certific
 Upgrade with the package manager:
 
 ```bash
-sudo apt install ./syncd_0.9.4_amd64.deb
-sudo dnf upgrade ./syncd-0.9.4-1.x86_64.rpm          # RHEL 8: ./syncd-0.9.4-1.el8.x86_64.rpm
+sudo apt install ./syncd_0.10.0_amd64.deb
+sudo dnf upgrade ./syncd-0.10.0-1.x86_64.rpm          # RHEL 8: ./syncd-0.10.0-1.el8.x86_64.rpm
 # From the package repositories, once they are published:
 sudo apt update && sudo apt install syncd
 sudo dnf upgrade syncd
@@ -3626,7 +3837,7 @@ itself: a failed health check fails the package's configuration step and names t
   package's script does this, whatever the installed release).
 - **Without a working `pg_dump`**, leave the database out of the backup with
   `SYNCD_SKIP_DB_BACKUP=1` in the package manager's environment:
-  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.9.4_amd64.deb`, or the same with `dnf`.
+  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.10.0_amd64.deb`, or the same with `dnf`.
   0.5.0's `syncdctl`, which takes the backup when you upgrade from 0.5.0, honours it only when
   `pg_dump` is not installed at all.
 - **To go back,** install the previous package version (`sudo apt install syncd=<version>`,
@@ -3704,6 +3915,34 @@ restored:
   or restore the engine to match.
 
 See [Security, backups](security.md#backups).
+
+### Rolling back 0.10.0 to 0.9.4
+
+- **The console's database is restored**, since 0.10.0 changed its schema (62 to 66):
+  `syncdctl rollback` does this from the backup taken before the upgrade, and what was done in
+  the console since is lost: among it the accounts confirmed for self-service and linked to
+  their person, and governance's records (see
+  [Rolling back once governance is in use](#rolling-back-once-governance-is-in-use)).
+  `syncdctl rollback --keep-data` is refused, since 0.9.4's console knows schema 62, and
+  `--skip-schema-check` does not get past a schema known to differ.
+- **The engine store comes back from the same backup.** The store's format is still 2, but a
+  history entry 0.10.0 wrote for a multi-valued attribute that kept more than 16 of its values
+  (a large group's members) carries a list that 0.9.4 refuses when it reads the entry
+  ("trailing bytes"). The store records no feature for it, so nothing checks for it: never run
+  0.9.4 on a store that 0.10.0 has written, by a package downgrade with the store kept or by
+  installing 0.9.4 over it. **On a package install**, install the 0.9.4 package, then
+  `sudo syncdctl restore` the backup named `<time>-upgrade-0.9.4-to-0.10.0`.
+- **The configuration** has no setting 0.9.4 would refuse.
+- **What 0.9.4 does again:** single sign-on names accounts by an unverified `email` or by `sub`
+  and keeps the first name whatever later tokens say; self-service reset and unlock need no
+  confirmation; four-eyes rules compare accounts; a scoped governance administrator can make any
+  workgroup an owner; a stop during a full read's deletes can lose the rest of them; a large
+  group written in full holds its first 1,000 members until the last add; sign-ins, connections
+  and slow clients are not bounded; and the audit records a system's settings change as
+  `governance.system.created` again. Prefer fixing forward.
+- **On Kubernetes**, restore the console's database dump taken before the upgrade into an empty
+  database (drop and create it first), and the engine's volume from the same time, then
+  `helm rollback` to chart 0.9.4 (see [On Kubernetes](#on-kubernetes)).
 
 ### Rolling back 0.9.4 to 0.9.3
 
@@ -3974,6 +4213,11 @@ newer release changed neither the store's format nor the console's schema. Other
 backups taken before the upgrade first: the older engine refuses a store format it cannot read.
 See [Backups on Kubernetes](availability-and-sizing.md#backups-on-kubernetes).
 
+From chart 0.10.0 to 0.9.4, the console's schema changed (62 to 66), and the store may hold
+history entries 0.9.4 cannot read: restore the console's database dump taken before the upgrade
+into an empty database (drop and create it first), and the engine's volume from the same time,
+then `helm rollback` (see [Rolling back 0.10.0 to 0.9.4](#rolling-back-0100-to-094)).
+
 From chart 0.9.4 to 0.9.3, 0.9.3 to 0.9.2, 0.9.2 to 0.9.1 and 0.9.1 to 0.9.0, neither the
 store's format nor the console's schema changed: `helm rollback` is enough. Before going back to
 chart 0.9.2 or earlier, publish a configuration without `auth: kerberos` (see
@@ -4049,7 +4293,11 @@ every view that reads it, where format 1 kept one for all views; 0.5.0 and newer
 format-1 store at their first start, and 0.4.1 and older refuse a format-2 one. 0.5.1 to 0.9.0
 keep format 2, and so do 0.9.1 to 0.9.4, which add settings only (0.9.2 the marks of
 whole-entry writes a push owes, 0.9.3 the thresholds' window and a correlation rebuild's state)
-and no feature. New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>`,
+and no feature. 0.10.0 keeps format 2 too, but **adds, without changing the format or recording
+a feature,** a list at the end of a history entry for a multi-valued attribute that kept more than 16 of its
+values (the values that went and came, not both whole lists), which 0.9.4 and older refuse
+("trailing bytes"): go back from 0.10.0 with the backup the upgrade took (see
+[Rolling back 0.10.0 to 0.9.4](#rolling-back-0100-to-094)). New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>`,
 0.7.0's grants and 0.9.0's resolver answers and identity ledger, are not a format change: an
 older release passes over them. 0.9.0 also adds, without changing the format, an optional
 section at the end of a staged record (the instants its values changed, written once a view
@@ -4081,7 +4329,7 @@ That stops and disables the services; `/etc/syncd` and `/var/lib/syncd` stay.
 
 - [ ] You verified the download: `sha256sum -c SHA256SUMS --ignore-missing`, and for a signed
       release `gpg --verify SHA256SUMS.asc SHA256SUMS` against the release key's fingerprint
-      (0.5.0 to 0.9.4 are unsigned).
+      (0.5.0 to 0.10.0 are unsigned).
 - [ ] `sudo syncdctl status` shows the engine `active, control API answers` and the console
       `active, http://127.0.0.1:8080 answers`.
 - [ ] The console is served over HTTPS (its own certificate, or nginx with

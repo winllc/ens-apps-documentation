@@ -2,8 +2,25 @@
 
 syncd has these programmable interfaces. This page describes syncd 0.8.1 (tag `v0.8.1`, commit
 `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`),
-0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag
-`v0.9.4`, commit `d124a62`, the latest release).
+0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag
+`v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release).
+**0.10.0** adds one operation to the console's API (334 to 335):
+`POST /api/v1/engines/{id}/configs/{version}/rules/preview`, which previews a rule with the
+version's own packages ([Configuration versions](#configuration-versions)); `POST
+/api/v1/rules/preview` is unchanged. The governance identities and entitlements lists take
+`sort` and `order`, and a cursor from another order is refused (`400`); `POST
+/api/v1/governance/owner` answers `403` to a governance administrator on a scope who names a
+workgroup; accounts gain `self_service_confirmed` and `person` (`GET`, `PATCH
+/api/v1/users/{id}`), and `GET /api/v1/my/password` gains `confirmed`; an entry of entity
+history gains `partial` on each attribute change ([Governance](#governance),
+[Sign-in and accounts](#sign-in-and-accounts), [Object explorer and lineage](#object-explorer-and-lineage)).
+More requests can answer `503`: a password check that waits more than 2 seconds for its turn,
+a statement past `CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS`, a third governance report at once
+([Conventions](#conventions)). Every response carries `x-request-id`. On the engine's control
+API, `EngineStatus` gains fields 34 to 36 (`loop_turn_micros`, `source_queue`,
+`source_queue_capacity`) and `AttributeChange` gains `partial` (5); an older client works as
+before. The engine adds 15 metrics and five alert rules, and the console metrics of its own
+([Prometheus metrics](#prometheus-metrics)). The console's database goes from schema 62 to 66.
 **0.9.4** adds no operation to the console's API (334, as 0.9.3):
 `GET /api/v1/engines/{id}/quality/entities` takes `after` and answers `next`, to page through
 the failing entities ([Data quality](#data-quality)). On the engine's control API,
@@ -19,7 +36,7 @@ the `configure` tier, and the fields `all` and `error_contains` of `DiscardDeadL
 `create_containers` ([Engines](#engines)). On the control API it adds the run kind
 `RUN_KIND_PUSH`, `StartRunRequest.create_containers` and `PublicationStatus.exported`. None of
 the three adds a Prometheus metric or changes the console's database schema (62), and each
-release's additions are marked "from 0.9.2", "from 0.9.3" or "from 0.9.4" below.
+release's additions are marked "from 0.9.2", "from 0.9.3", "from 0.9.4" or "from 0.10.0" below.
 **0.9.1** adds nothing to the console's API (333 operations, as
 0.9.0: the console compiles against the new engine API and exposes none of it) and, on the
 engine's control API, three RPCs (`ResolverAsk`, `ExplainRecord`, `ExistingDryRun`), status
@@ -265,7 +282,11 @@ curl -sS -b cookies.txt -X POST https://syncd.example.com/api/v1/auth/logout
 ## Conventions
 
 - Requests and responses are JSON (`Content-Type: application/json` on requests with a body). The
-  largest body is 2 MB; a configuration may be at most 1 MiB. Exports and the pull API answer
+  largest body is 2 MB (a manual system's CSV import, 64 MiB); a configuration may be at most 1 MiB.
+  From 0.10.0 a request's headers must arrive within 30 seconds, and each part of its body within
+  30 seconds of the one before (`CONSOLE_CLIENT_TIMEOUT_SECONDS`), and every response carries
+  `x-request-id` (the one a proxy sent, when it is a plain token, else a new one), which the
+  console's log lines for the request name. Exports and the pull API answer
   CSV, PDF, NDJSON or `tar.zst` as each says.
 - Errors are `{"error": "<code>", "message": "<text>"}`:
 
@@ -285,7 +306,7 @@ curl -sS -b cookies.txt -X POST https://syncd.example.com/api/v1/auth/logout
 | 429 | `too_many_requests` | Over the sign-in or self-service limit (from 0.5.1 also the password change, which is held to the sign-in limit) |
 | 429 | `rate_limited` | An API token over its requests per minute, with `Retry-After` |
 | 503 | `engine_unavailable` | The engine cannot be reached, failed, or is busy with a long operation |
-| 503 | `busy` | From 0.8.1: the console did not get what the request needs in time, and nothing was changed; try again. An audited change that waits more than 10 s for the audit log's lock, a request that waits more than 10 s for a person's or an engine's row, and any request without a free database connection for 15 s. From 0.9.0 also a database deadlock or serialization failure (they were `500`), a fifth mismatch CSV export at once, deleting an escalation route whose tickets a pass holds for more than 5 s, a CSV check that cannot look its identity keys up within 2 minutes, and a first-load dry run with no answer within 540 s |
+| 503 | `busy` | From 0.8.1: the console did not get what the request needs in time, and nothing was changed; try again. An audited change that waits more than 10 s for the audit log's lock, a request that waits more than 10 s for a person's or an engine's row, and any request without a free database connection for 15 s. From 0.9.0 also a database deadlock or serialization failure (they were `500`), a fifth mismatch CSV export at once, deleting an escalation route whose tickets a pass holds for more than 5 s, a CSV check that cannot look its identity keys up within 2 minutes, and a first-load dry run with no answer within 540 s. From 0.10.0 also a password check (a sign-in, a password change) that waits more than 2 s for one of the four at a time ("too many passwords are being checked at once"; the lockout does not count it), a database statement past `CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS` (60 s; "the console database could not answer in time"), and a third governance report built at once |
 | 503 | `hook_unavailable` | The pre-publish hook did not answer, or from 0.5.1 answered with neither an allow nor a deny, and `CONSOLE_PUBLISH_HOOK_ON_ERROR` is `refuse` |
 | 500 | `internal` | Anything else; details go to the console's log only |
 
@@ -340,9 +361,9 @@ Session only.
 | GET | `/api/v1/auth/saml/login` | none | From 0.5.0: start a SAML sign-in (a redirect to the provider); 404 when it is not configured. From 0.7.0 `fresh=true` sends `ForceAuthn="true"`, and the assertion's `AuthnInstant` is then required |
 | POST | `/api/v1/auth/saml/acs` | none | From 0.5.0: the assertion consumer service the provider posts back to; sets the cookie |
 | POST | `/api/v1/auth/x509/login` | none | From 0.5.0: sign in with this connection's client certificate, or the one a trusted proxy passes on; 404 when certificate sign-in is not configured, 403 with the reason when the certificate is missing or refused |
-| GET | `/api/v1/users` | admin | List accounts, each with its `assignments`, whether it is locked, and from 0.5.0 its last sign-in (`last_sign_in_at`, `last_sign_in_method`). From 0.8.1 paged by username: `limit` (1 to 1,000), `after` (the last username of the page before), `q` (in the username or display name, any case) and `scope` (accounts holding a role on a scope of this kind: `all`, `environment`, `engine`, `governance`); without them, every account, as before |
+| GET | `/api/v1/users` | admin | List accounts, each with its `assignments`, whether it is locked, and from 0.5.0 its last sign-in (`last_sign_in_at`, `last_sign_in_method`); from 0.10.0 `self_service_confirmed` and `person` (the directory login it is linked to, or `null`). From 0.8.1 paged by username: `limit` (1 to 1,000), `after` (the last username of the page before), `q` (in the username or display name, any case) and `scope` (accounts holding a role on a scope of this kind: `all`, `environment`, `engine`, `governance`); without them, every account, as before |
 | POST | `/api/v1/users` | admin | Create a local account (`username`, `display_name`, and `assignments` (from 0.5.0: `[{"role": "operator", "scope": "environment", "name": "prod"}, ...]`) or `role`, short for one role on everything); returns its one-time password, shown once |
-| PATCH | `/api/v1/users/{id}` | admin | Change the display name, assignments (or `role`), disabled flag or break-glass flag, or from 0.5.0 `"unlock": true` to lift a lock from failed sign-ins. For an account that signs in through single sign-on or a certificate, assignments set here last until its next sign-in. From 0.5.1 taking break-glass off a local account while local sign-in is limited ends its sessions |
+| PATCH | `/api/v1/users/{id}` | admin | Change the display name, assignments (or `role`), disabled flag or break-glass flag, or from 0.5.0 `"unlock": true` to lift a lock from failed sign-ins. For an account that signs in through single sign-on or a certificate, assignments set here last until its next sign-in. From 0.5.1 taking break-glass off a local account while local sign-in is limited ends its sessions. From 0.10.0 `self_service_confirmed` (`true` confirms that the username is the person's directory login, which self-service reset and unlock need; `false` withdraws it) and `person` (the directory login of the person the account belongs to, for four-eyes and "not your own" rules, at most 256 characters; `""` removes the link); both are audited in `user.update` |
 | POST | `/api/v1/users/{id}/reset-password` | admin | Issue a new one-time password (local accounts only), unlock the account and end its sessions. From 0.5.5 the password is good for 7 days (as is the one `POST /api/v1/users` answers with), and the API tokens the account created are revoked |
 
 ### Settings
@@ -420,8 +441,8 @@ allowed under (`details.assignment`).
 
 0.9.3 adds the rebuild, for configuration editors with a session (as publishing is), not
 an API token: it is the console's form of `syncd correlation rebuild --view <view>`; see
-[User guide](user-guide.md#correlation-review-enginesidcorrelation). 0.9.2 and 0.9.4 add no route
-here. 0.9.1 adds no route here. The engine's new commands for the registry and for one
+[User guide](user-guide.md#correlation-review-enginesidcorrelation). 0.9.2, 0.9.4 and 0.10.0 add
+no route here. 0.9.1 adds no route here. The engine's new commands for the registry and for one
 record (`syncd resolver ask`, `syncd correlation explain`, the rehearsal `syncd dry-run
 existing`) are **not exposed by the console**: they are the command line's (the control API's
 `ResolverAsk`, `ExplainRecord` and `ExistingDryRun`), and the engine page's Resolvers card
@@ -457,6 +478,7 @@ the record no longer waits (see [Tickets](master-user-record.md#tickets)).
 | GET | `/api/v1/engines/{id}/configs/{version}` | any | `configs:read` | One version, with its YAML |
 | GET | `/api/v1/engines/{id}/configs/{version}/diff` | any | `configs:read` | Against `against` (a version number, or `running`; default the previous version): the unified diff and the semantic diff (`semantic`, `summary`), rendered for the engine's environment, or `environment=<name>`, or `environment=` for the texts as saved. Secret values are masked; from 0.5.1 against `running` too, whatever the environment asked for |
 | GET | `/api/v1/engines/{id}/configs/{version}/packages` | any | `configs:read` | The version's rule packages, with their functions |
+| POST | `/api/v1/engines/{id}/configs/{version}/rules/preview` | designer | — | From 0.10.0. A computed attribute previewed as `POST /api/v1/rules/preview` does, with the version's own rule packages, which the console reads itself (their WebAssembly modules included) and keeps a minute for the next preview: the body is the rule, its `inputs`, `lookups` and `multi_valued`, without packages. The Studio uses it |
 | POST | `/api/v1/engines/{id}/configs/{version}/packages/check` | any | `configs:read` | Compare each package read from a file with the file at the Git branch head now |
 | POST | `/api/v1/engines/{id}/configs/{version}/simulate` | designer | — | Dry-run the version on the engine: what each target would receive (`samples`, `reveal`). Nothing is applied |
 | POST | `/api/v1/engines/{id}/configs/{version}/first-load` | designer | — | From 0.9.0. The [first-load dry run](master-user-record.md#the-first-load-dry-run) of the version on the engine (`samples`, `skip_targets`): every source read and the registry asked, read-only. One at a time per engine; 503 after nine minutes. Audited as `config.first_load.started` and `config.first_load` |
@@ -527,7 +549,9 @@ Every search and entity view is audited (`explore.search`, `explore.entity`, `ex
 `explore.identity`, `explore.mismatches` and `explore.duplicates`). From 0.9.0 an entity's merged
 attributes carry the survivorship `strategy` that chose each value and the `anchor` of the record
 it came from (left out when the anchor is sensitive and not revealed), and the search takes an
-identity key.
+identity key. From 0.10.0 each attribute change of an entity's or an identity's history, and of
+a lineage export, carries `partial`: when true, `before` holds only the values that went and
+`after` only those that came (a large group's members), not both whole lists.
 
 ### Data quality
 
@@ -555,7 +579,7 @@ See [Reports, lineage and data quality](reports-and-data-quality.md).
 
 | Method | Path | Role | Token | Purpose |
 |---|---|---|---|---|
-| POST | `/api/v1/rules/preview` | designer | — | Run a computed attribute's steps on given input, with the engine's own rules crate, and its test cases. From 0.5.5 designers only (any role before): the rule and its packages, custom functions in WebAssembly included, are the caller's, and run; it takes its turn with the console's compilations. Since 0.5.4 a rule that reads other entities (`ref()`, `refs()`, `reports()`, `referrers()`) is not run: the reply has `reads_other_entities: true` and nothing else set (before 0.5.4, a compile `error`); the configuration's check compiles such a rule |
+| POST | `/api/v1/rules/preview` | designer | — | Run a computed attribute's steps on given input, with the engine's own rules crate, and its test cases. Unchanged in 0.10.0, whose Studio uses `POST /api/v1/engines/{id}/configs/{version}/rules/preview` instead ([Configuration versions](#configuration-versions)). From 0.5.5 designers only (any role before): the rule and its packages, custom functions in WebAssembly included, are the caller's, and run; it takes its turn with the console's compilations. Since 0.5.4 a rule that reads other entities (`ref()`, `refs()`, `reports()`, `referrers()`) is not run: the reply has `reads_other_entities: true` and nothing else set (before 0.5.4, a compile `error`); the configuration's check compiles such a rule |
 | GET | `/api/v1/rules/functions` | any | — | The function catalogue for the CEL editor, with the configuration's package functions |
 
 See [Computed attributes and rules](rules.md).
@@ -651,8 +675,35 @@ the Governance pack; reads never do. What a client needs to know beyond the list
 - **Password reset** (`/api/v1/my/password`, `/my/password/reset`, `/my/account/unlock`)
   needs a session started less than five minutes before by single sign-on in which the
   provider had the person sign in again (`fresh`, above), or by a client certificate; a
-  session started with a password is refused (`403`). See
+  session started with a password is refused (`403`). From 0.10.0 it also needs an
+  administrator's confirmation of the account (`self_service_confirmed` on
+  `PATCH /api/v1/users/{id}`): until then reset and unlock answer `403`, and
+  `GET /api/v1/my/password` says `"confirmed": false`. See
   [Single sign-on](single-sign-on.md#a-fresh-sign-in-for-a-password-reset).
+
+**Changes in 0.10.0**, from a review of the governance scope filters (SEC-008 to SEC-013) and
+the audit:
+
+- **`sort` and `order`** on `GET /api/v1/governance/identities` (`login`, the default, `name`,
+  `manager`, `risk`) and `GET /api/v1/governance/entitlements` (`system`, the default, `name`,
+  `owner`, `requests`, `risk`), with `order` `asc` (the default) or `desc`: the whole list is in
+  that order, page after page. `after` must come from a request with the same `sort` and
+  `order`: another is refused (`400`, "after: not a cursor this API gave").
+- **`POST /api/v1/governance/owner`** answers `403` to a governance administrator on a scope
+  who names a workgroup (`owner_workgroup_id`); naming a person was already held to the scope.
+- **`on_behalf_of`** naming a requester outside the caller's scope is answered as a login nobody
+  has, also when the beneficiary is named by id; a remediation refused for an entitlement
+  outside the scope does not name it.
+- **`POST /api/v1/governance/systems/{sid}/import`** reads the file a record at a time and
+  refuses (`400`, naming the line) a file past 1,000 columns, a row with more fields than the
+  header, or 4,000,000 attribute values and entitlements in all.
+- **Reports**: a third governance report built at once for a request answers `503`.
+- **Audit**: `PATCH /api/v1/governance/systems/{sid}` is recorded as
+  `governance.system.updated` (it was `governance.system.created`), and
+  `POST /api/v1/governance/systems/{sid}/inventory` records `governance.inventory.requested`
+  with the caller.
+- **Four eyes between people**: the checks that refuse one's own approval (role versions,
+  request overrides, "not your own" rules) treat accounts linked to the same person as one.
 
 **Changes in 0.8.0.** 0.8.0 brings the fixes of a review of governance (its notes are
 `docs/releases/0.7.2.md` in the source repository; 0.7.2 was never released on its own) and the
@@ -874,6 +925,15 @@ On top of the tier, each listener keeps its own limits:
 | `FirstLoadDryRun` | From 0.9.0: the first-load dry run of the running or a candidate configuration, read-only, one at a time with the simulations |
 | `RebuildView` | From 0.9.3: rebuild a view's correlation from scratch (`view`). The engine restarts and, before its views load, forgets the view's entities, links, joins and unjoins made by hand, waiting records, identity ledger, and the registry's answers for its sources; a full sync with the sources stopped then correlates every staged record again under the rules as they are. An entity keeps its id when the record that projected it projects again; each publication of the view holds its deletes until approved, or until a reconciliation after the rebuild finds none. Refused for a view whose source with `resolve` another view reads too |
 | `ExistingDryRun` | From 0.9.1: the [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) of the running or a candidate configuration (`yaml`) against the records already loaded, on a checkpoint of the engine's store, off its run loop (`sample_limit`, `no_registry`, `max_seconds`). The report gives, per source, the records staged, to ask about, known, unknown, in error, with nothing to ask with and not asked; per resolver the calls and their times; per view the entities before and after, merged, and what newly waits; per publication the adds, modifications, renames, removals, removals held back and each threshold; and `complete` with why not. Nothing is written to the store, a source, the registry or a target. One at a time with the first-load dry runs and the simulations |
+
+From 0.10.0 the status gains `EngineStatus.loop_turn_micros` (34: when the run loop last went
+round; 0 from a passive engine of a pair), `source_queue` (35) and `source_queue_capacity` (36:
+the sources' changes waiting for the run loop, and how many fit), which the metrics
+`syncd_loop_last_turn_timestamp_seconds` and `syncd_source_queue_*` carry; and an entity's
+history gains `AttributeChange.partial` (5): the attribute is given by its changes, `before`
+holding only the values that went and `after` only those that came, as 0.10.0 records a
+multi-valued attribute that kept more than 16 of its values (a large group's members). A client
+that shows `before` and `after` as whole lists needs to read it ("removed X, added Y").
 
 From 0.9.2 the status gains `PublicationStatus.exported`: the entries the publication has
 exported to its target, as recorded. From 0.9.4 the gRPC servers send HTTP/2 keepalives (every
@@ -1097,6 +1157,27 @@ Added in 0.9.1:
 | `syncd_resolver_source_nothing_to_ask{source}` | gauge | Its records with nothing to ask the registry with (every argument is NULL): not asked about |
 | `syncd_resolver_source_looking{source}` | gauge | 1 while the source's staged records are looked through for ones to ask about, or a look is due |
 | `syncd_resolver_slow_calls_total{resolver}` | counter | Single calls that timed out while other calls of the resolver were answered (0.9.0 counts them in `syncd_resolver_request_errors_total`) |
+
+Added in 0.10.0:
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `syncd_loop_last_turn_timestamp_seconds` | gauge | When the run loop last went round: at least every second while it waits for work, not during one long operation or slow export. Old while `syncd_engine_busy` is 0: the loop is stuck. Absent from a passive engine of a pair, and until the loop first goes round |
+| `syncd_source_queue_events`, `syncd_source_queue_capacity` | gauge | The sources' changes read and waiting for the run loop, and how many fit; a source waits while the queue is full |
+| `syncd_data_dir_free_bytes`, `syncd_data_dir_size_bytes` | gauge | Space free for the engine, and in all, on the file system of `engine.data_dir`; sampled every 15 seconds |
+| `syncd_store_sst_bytes`, `syncd_store_live_data_bytes`, `syncd_store_pending_compaction_bytes`, `syncd_store_memtable_bytes` | gauge | The store's files, RocksDB's estimate of what of them is current and of what compaction has yet to rewrite (writes are slowed past 64 GiB, stopped past 256 GiB), and writes not yet flushed |
+| `syncd_store_block_cache_usage_bytes`, `syncd_store_block_cache_pinned_bytes`, `syncd_store_block_cache_capacity_bytes` | gauge | The block cache (`engine.cache_mb`): what it holds, the index and filter blocks pinned in it, and its capacity |
+| `syncd_store_background_errors` | gauge | Errors of the store's flushes and compactions since the engine started (a full disk, for one); after one RocksDB may refuse every write |
+| `syncd_store_write_stopped`, `syncd_store_delayed_write_rate_bytes` | gauge | 1 while RocksDB stops writes; the rate it holds writes to while it slows them (0 when it does not) |
+
+0.10.0 adds five alert rules: `SyncdLoopStalled`, `SyncdDiskSpaceLow`, `SyncdDiskSpaceCritical`,
+`SyncdStoreBackgroundErrors` and `SyncdStoreWritesSlowed`, and `SyncdRuleErrors` says the log
+names a rule's first 10 failures a minute. The console serves metrics of its own from 0.10.0,
+on an address of their own (`CONSOLE_METRICS_LISTEN`, off unless set):
+`syncd_console_http_request_duration_seconds` (a histogram of requests by route template,
+method and status), `syncd_console_db_connections{state}`, `syncd_console_db_max_connections`,
+`syncd_console_task_up` and `syncd_console_task_restarts_total` (see
+[Operator guide](operator-guide.md#monitoring)).
 
 0.9.2, 0.9.3 and 0.9.4 add no metric and no alert rule. From 0.9.4 the endpoint gives up
 on a client that does not take its answer within 10 seconds.

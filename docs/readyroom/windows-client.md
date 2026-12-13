@@ -102,7 +102,8 @@ or a remote disconnect.
   else came before it (a lock just after midnight, or the automatic check-out of last night's
   lock). This covers people who leave the workstation locked overnight instead of logging off.
   The answer to such an unlock carries a new `sessionId`, as a login's does.
-- The request body binds three fields: `sessionId`, `windowsUserId` and, from 0.0.11, `machine`.
+- The request body binds five fields: `sessionId`, `windowsUserId`, from 0.0.11 `machine`, and
+  from 0.0.13 `eventId` and `occurredAt` (see [Sending an event again](#sending-an-event-again)).
   With certificate sign-in, the user's identity comes from the certificate. With Windows sign-in,
   it comes from the verified Kerberos ticket. A signed-in call is recorded under the signed-in
   user, whatever the body says: `sessionId` identifies the user only on a logout that does not sign
@@ -116,19 +117,52 @@ or a remote disconnect.
   read as before. The name is in the person's data export (see [Privacy](privacy.md#export)).
 - An event the server cannot store answers `500` (from 0.0.11), and the agent logs the failure
   and ends with exit code 3. Up to 0.0.10 such a failure answered `200`, and the agent logged
-  `Server accepted` for an event that was lost.
+  `Server accepted` for an event that was lost. From 0.0.13 an event the database could not take
+  for the moment (no free database connection within `DB_POOL_TIMEOUT_MS`, a lock or statement
+  timeout, a deadlock) is answered `503` (`database_busy`) with a `Retry-After` of 5 to 9 seconds
+  instead: nothing was stored, and the agent sends it again.
 
 ### Order of events
 
 Each run first records itself as the user's latest event, in `%LOCALAPPDATA%\InOutWorker\latest-event`,
 before anything that can make it wait (the profile, the certificate store). It checks that record
-before it posts, and again before each retry after a `503`: once a later logon, lock or unlock of
+before it posts, and again before each time it sends the event again: once a later logon, lock or unlock of
 the same user has started, the older run posts nothing and logs
 `Not sending '<action>': a later logon, lock or unlock of this user has started.` Sent after the
 newer event, it would undo it: an unlock posted after the lock that followed it would show the
 person at work while the screen is locked. A `-WhatIf` run records nothing. From 0.0.11 the wait
 for the profile matches it by the user's SID, not by the account name, so a renamed account or a
 temporary profile no longer waits the full 30 seconds.
+
+### Sending an event again
+
+From 0.0.13 the agent sends an event again when it may not have reached the server, or the server
+could not take it for the moment: when there was no answer (the connection failed or dropped, or
+the request timed out), and after a `502`, `503` or `504`. Any other answer, or a TLS
+failure, is not sent again: the run logs it and ends with exit code 3. The event is sent up to
+`Retries` (5) more times, each after a wait drawn at random from 1 second up to 5, 10, 20, 40...
+seconds for the first, second, third, fourth... try again, at most `MaxRetryWaitSeconds` (30), so
+workstations turned away together do not all come back together. After a `503` with `Retry-After`
+it waits what the server says instead, at most `MaxRetryWaitSeconds`; the server spreads that over
+5 to 9 seconds. With the defaults the agent waits about a minute and a half in all before it
+gives up. Up to 0.0.12 it sent an event again only after a `503`, up to 3 times.
+
+Every copy of an event carries the same `eventId` (this run's latest-event token, a GUID) and
+`occurredAt`, when the run started (UTC). A copy of an event the server already stored, because
+its answer was lost to a time-out, is answered with the stored record and not stored again. The
+event is recorded at `occurredAt` when that is no later than its arrival and at most
+`application.events.max-client-event-delay` (5 minutes) before it, otherwise at its arrival, so
+an event that got through on its third try still records when the person locked or arrived.
+
+- **Upgrade the server first.** A server older than 0.0.13 ignores both fields, so a copy sent
+  again after a time-out could be stored twice there.
+- A logoff run as SYSTEM is sent only once: it has no latest-event record, so it cannot tell
+  whether a later logon has started.
+- An event that every try failed is not kept for later: the run ends with exit code 3, and the
+  next logon, lock or unlock of the user replaces it.
+- Sending again does not cover an outage of the whole service longer than that minute and a half.
+  Run two or more replicas for upgrades without one (see
+  [High availability](availability-and-sizing.md#high-availability)).
 
 ## Installation
 
@@ -183,7 +217,9 @@ What the installer does:
 Re-run the installer on every workstation when you upgrade the client. Without arguments it keeps
 the existing configuration, installs the new script and tasks, and corrects the folder permissions
 an older client left behind. The 0.0.11 client also works with an older server, but only a 0.0.11
-server keeps the workstation's name and answers a failed event with an error.
+server keeps the workstation's name and answers a failed event with an error. Upgrade the server to
+0.0.13 before the 0.0.13 client: the new client sends an event again after a time-out, which only a
+0.0.13 server recognises as the same event.
 
 ### Installer parameters
 
@@ -245,7 +281,7 @@ Explicit parameters override the file. The script itself never needs to be edite
   "CertificateThumbprint": "",
   "CertificateSubjectContains": "",
   "SkipCertificateCheck": false,
-  "Retries": 3,
+  "Retries": 5,
   "MaxRetryWaitSeconds": 30
 }
 ```
@@ -257,8 +293,8 @@ Explicit parameters override the file. The script itself never needs to be edite
 | `CertificateThumbprint` / `-CertificateThumbprint` | blank | Use the certificate with this thumbprint (non-hex characters are ignored). |
 | `CertificateSubjectContains` / `-CertificateSubjectContains` | blank | If no thumbprint matches, use the first certificate whose subject contains this text. |
 | `SkipCertificateCheck` / `-SkipCertificateCheck` | `false` | Turns off server certificate validation. **Lab use only.** |
-| `Retries` | `3` | After a `503` (the server could not reach its directory for a moment): how many more times to send the event. `0` sends it once. |
-| `MaxRetryWaitSeconds` | `30` | The longest wait before each of those tries. The agent waits as long as the server's `Retry-After` says (5 seconds), up to this. |
+| `Retries` | `5` | After no answer, a `502`, a `503` or a `504`: how many more times to send the event. `0` sends it once. It was `3`, after a `503` only, up to 0.0.12; a configuration file that sets `Retries` keeps its value. See [Sending an event again](#sending-an-event-again). |
+| `MaxRetryWaitSeconds` | `30` | The longest wait before each of those tries. The agent waits a random time that grows with each try, or what the server's `Retry-After` says (5 to 9 seconds), up to this. |
 | `-Action` | **required** | `login`, `logout`, `lock` or `unlock`. |
 | `-UserSid` | – | For `logout` run as SYSTEM: the SID of the user whose session ended, which selects their session file. The Logout task passes it from event 4647. Run as a user, the user's own SID is used. |
 | `-ConfigPath` | – | Read the configuration from this file. |
@@ -333,10 +369,12 @@ ended. To test a logout, log off, or run the script as the user with `-Action lo
 | `No certificate matched thumbprint ...; falling back.` | The configured thumbprint is stale, for example after a renewal. Update or clear `CertificateThumbprint`. |
 | `Profile for <user> not ready after 30s; continuing anyway.` | The profile loaded slowly. The post may fail if the certificate store is not yet available. Increase `-ProfileWaitTimeoutSec` in the task's arguments if this keeps happening. |
 | `POST to ... with Certificate sign-in failed (HTTP 401)` | The certificate was not accepted: it is not issued by a CA in the server's truststore, or its subject DN is not a directory user. |
-| `POST to ... failed (HTTP 503) [directory_unavailable] ...; trying again in 5s (1 of 3).` | The server could not reach its directory to check who signed in (it tries three times itself). The user was not refused. The agent sends the event again after the server's `Retry-After`, up to `Retries` times. If the directory still does not answer, the run ends with exit code 3, and the next logon, lock or unlock goes through once the directory answers. |
-| `Not sending 'lock': a later logon, lock or unlock of this user has started.` | The same user locked, unlocked or logged on again before this run posted, or while it was retrying a `503`. The older event is dropped, because sent after the newer one it would undo it (a lock after the unlock that followed it would show the person as locked while they work). |
+| `POST to ... failed (HTTP 503) [directory_unavailable] ...; trying again in 7s (1 of 5).` | The server could not reach its directory to check who signed in (it tries three times itself). The user was not refused. The agent sends the event again after the server's `Retry-After`, up to `Retries` times. If the directory still does not answer, the run ends with exit code 3, and the next logon, lock or unlock goes through once the directory answers. |
+| `POST to ... failed (HTTP 503) [database_busy] ...; trying again in 6s (1 of 5).` | From 0.0.13: the server's database could not take the event for the moment (no free connection in time, a lock or statement timeout). Nothing was stored; the agent sends the event again. If it keeps happening at the start of the day, see [Troubleshooting](troubleshooting.md#performance). |
+| `POST to ... failed: <error>; trying again in 3s (1 of 5).` | From 0.0.13: the request got no answer (the connection failed or dropped, or it timed out). The agent sends the event again with the same `eventId`, so the server stores it once even if the first copy arrived. |
+| `Not sending 'lock': a later logon, lock or unlock of this user has started.` | The same user locked, unlocked or logged on again before this run posted, or while it was waiting to send the event again. The older event is dropped, because sent after the newer one it would undo it (a lock after the unlock that followed it would show the person as locked while they work). |
 | `Configuration error: BaseUrl is not configured.` (exit 1) | The config file has no `BaseUrl`, or there is no config file. Re-run the installer with `-BaseUrl`. |
-| `POST to ... failed (HTTP 500) [internal_error] ...` (exit 3) | The server could not store the event (a database error or a lock timeout). The event is not recorded and is not sent again; the server log has the cause. |
+| `POST to ... failed (HTTP 500) [internal_error] ...` (exit 3) | The server could not store the event (a database error). The event is not recorded and is not sent again; the server log has the cause. From 0.0.13 a lock or statement timeout, or no free database connection, answers `503` (`database_busy`) instead, and the event is sent again. |
 | `The server redirected instead of accepting Windows sign-in (is application.windows-auth enabled on the server?)` | Windows sign-in is off on the server. Enable it, or set `Authentication` to `Certificate`. |
 | `BaseUrl uses an IP address; Windows sign-in needs the server's host name.` | Use the host name registered as the SPN in `BaseUrl`. |
 | `Logout has no sessionId; the server cannot resolve the DN from it.` | The login post did not complete, so there is no session file. Investigate why the login failed. The server refuses the logout with `401`. |

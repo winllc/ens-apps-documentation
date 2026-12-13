@@ -43,6 +43,11 @@ CertAlert then offers up to three ways in:
    signs you out of the identity provider only where your organization has turned that on (from
    0.0.3); otherwise you stay signed in there.
 
+From 0.0.9 a certificate or a single sign-on also needs your directory entry to be in good
+standing: an entry that has been deleted, disabled or locked in the directory signs nobody in, and
+while the directory cannot be reached such sign-ins are usually refused too (your organization
+decides). Try again later, or use the password form, which the directory checks itself.
+
 Messages on the sign-in page:
 
 | Message | Meaning |
@@ -99,7 +104,11 @@ From 0.0.7 the People, Servers and Certificates tables share one filter bar:
 - **Chips**, one for each filter applied, beside the button. Press a chip to take that filter off;
   the focus moves to the next chip, or back to **Filters**.
 - **Columns**, to choose the columns shown, with **Back to the default columns**. A hidden column still searches and sorts, and its value is in the expanded row. The
-  choice is kept in your browser, for you, per table.
+  choice is kept in your browser, for you, per table. From 0.0.9 a column shown after the table
+  was built is searched by its own box in the footer too.
+
+The *of N total* figure under a table is counted at most once a minute (from 0.0.9), so it can lag
+a sync by up to a minute.
 
 Status reads at a glance: what needs attention (**Expiring soon**, **Expired**) is a tinted
 badge; what does not (**Valid**) is a plain word with a dot.
@@ -265,9 +274,17 @@ whether it is linked to a directory entry, where alerts go, and who added it.
 ### Endpoint probe
 
 Shown to people who may manage the server, when the entry has a `serverURL` or `icServerAddress`
-and the probe is enabled. Choose a **Port** (defaults to the URL's port, or 443) and press
-**Check**. CertAlert opens a TLS connection, reads what the server presents and compares it with
-the newest certificate the directory publishes.
+and the probe is enabled (from 0.0.8 not to auditors). Choose a **Port** (defaults to the URL's
+port, or 443) and press **Check**. CertAlert opens a TLS connection, reads what the server presents
+and compares it with the newest certificate the directory publishes.
+
+- From 0.0.8 an entry whose host is a loopback, link-local or cloud metadata address, or another
+  address the deployment refuses, is answered *refused* without anything being opened.
+- From 0.0.9 the same server can be checked again only after 10 seconds, on any port, and at most
+  four checks run at once on each CertAlert replica; another is turned away as busy for a moment.
+- From 0.0.9 an endpoint given as an IP address is matched only by a certificate naming that
+  address (an IP-address SAN), never by a DNS name or the common name. Before, an IPv6 endpoint
+  named that way was reported as **Name does not match the certificate**.
 
 | Finding | Meaning |
 |---|---|
@@ -304,6 +321,10 @@ the directory cannot say.
 - A star marks **project administrators**. Administrators see **Make admin** / **Step down**.
   Project administrators manage contacts on the project's servers and are told when their
   certificates are expiring.
+- From 0.0.9 the controls that change a project are shown only to those who may use them, and two
+  projects cannot have names that differ only in case.
+- From 0.0.9 the **Find a person** and **Find a server** boxes work from the keyboard: Tab or the
+  down arrow reaches the suggestions, the arrows move through them and Escape closes them.
 
 Removing an entry from a project, or deleting a project, changes nothing about the entry itself.
 
@@ -320,7 +341,16 @@ and **Email** columns, paged with **Previous** / **Next**. Kinds:
 | **Expiry summary** | The daily round-up: everything of yours expiring within the configured number of days. You have **one** of these; it is updated when something changes (and becomes unread again), and removed when everything in it has been dealt with |
 | **Certificate revoked** | The revocation check found one of your certificates revoked |
 
-Mark one read from its row, or all with **Mark all read** at the top right.
+Mark one read from its row, or all with **Mark all read** at the top right. **Previous** and
+**Next** go back 10,000 notifications at most (from 0.0.8). The **About** column names the entry a
+round-up covers, linked to its page, or says how many it covers (from 0.0.3; before, it showed the
+reader's own name).
+
+!!! warning "Nothing here? Check the allowed base DNs"
+    From 0.0.8 nobody is notified about an entry outside the **Allowed base DNs** listed on this
+    page, and nobody about anything while the list is empty: the page then opens with a red
+    warning, *No notifications are being sent to anybody*. Only an administrator can add a base
+    DN; see [Admin guide → Allowed base DNs](admin-guide.md#allowed-base-dns).
 
 You are responsible for a certificate if it is your own, or if it belongs to a server where you
 are a point of contact (directory or added here, including via a group address), or to a server in
@@ -330,14 +360,17 @@ use drops out of the round-up. From 0.0.4 one that expired and was **not** repla
 even when the other half of your pair is still current, and the round-up email is one message per
 address: if several entries share your address, their certificates arrive together.
 
-The **Expiry round-up** card at the top shows **Email the round-up this many days before expiry**
-and who set it. If email sending is off, the card says so: the round-up then appears only on this
+The **Expiry round-up** card shows **Email the round-up this many days before expiry**
+and who set it, and the **Allowed base DNs** card below it lists the parts of the directory
+notifications are sent about, who added each and when, and how many people and servers are
+outside them. If email sending is off, the card says so: the round-up then appears only on this
 page. Administrators also see **Save**, **Dry run** and **Run it now** (see the
 [Admin guide](admin-guide.md#notifications-administration)).
 
 ## Metrics (`/metrics`)
 
-Directory-wide reporting, all computed by the database. From 0.0.7 a strip across the top is
+Directory-wide reporting, all computed by the database, and from 0.0.8 worked out at most once a
+minute, so a sync shows within the minute. From 0.0.7 a strip across the top is
 followed by three sections: **Expiry** (Issued against expiring, Falling due, Notifications),
 **Certificates** (keys, digests, signature algorithms, issuing authorities, issuance, revocation,
 risky names) and **Directory** (the directory, people and servers by organization).
@@ -364,5 +397,11 @@ risky names) and **Directory** (the directory, people and servers by organizatio
 |---|---|
 | Not found | The entry is not in the cache (the directory may have stopped publishing it). **Back to the directory** returns to People |
 | Error | Anything else, worded by HTTP status. A 401 offers a sign-in link |
+
+A change that you are not allowed to make is refused where you made it. From 0.0.9 such a refusal
+no longer sends you to the sign-in page while your session is still good: the page says the change
+was not allowed. The warning two minutes before your session would time out (from 0.0.8) counts
+your activity in every tab of CertAlert, and says *Your session has ended* as soon as the server has
+ended it.
 
 Need more? See [Troubleshooting](troubleshooting.md).

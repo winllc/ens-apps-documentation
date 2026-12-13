@@ -71,10 +71,11 @@ date.** The Directory Services Portal's upload API answers such a file with
 full effect (none installed, read-only or unlicensed), a file that is not yet valid or already
 expired is installed as before, and the application is then in that file's state.
 
-ReadyRoom, the Directory Services Portal and, from 0.0.3, the RSA Operations Portal also refuse an
-upload while the audit trail cannot be written ("The license was not installed: the audit log
-cannot be written." in the RSA Operations Portal), so that no license change goes unrecorded.
-Upload again once the audit trail can be written.
+ReadyRoom, the Directory Services Portal, from 0.0.3 the RSA Operations Portal and from 0.0.9
+CertAlert also refuse an upload while the audit trail cannot be written ("The license was not
+installed: the audit log cannot be written." in the RSA Operations Portal), so that no license
+change goes unrecorded. CertAlert records `license.install-requested` before it stores the file,
+and refuses the upload when it cannot. Upload again once the audit trail can be written.
 
 ### Hiding the license screen's menu entry
 
@@ -278,9 +279,19 @@ start. An earlier release ignores the file and the column, so going back to one 
     its grace period is also before it, although it is valid by the calendar. A perpetual license
     is not affected, because it has no expiry date.
 
-    The application has no screen or setting that lowers the recorded time. Correct the clock on
-    every host that runs the application, then send ENS Solutions the license screen's message and
-    the log warning: support will tell you how to clear the recorded time for your installation.
+    The Directory Services Portal, from 0.0.14, lets an administrator lower it once the clocks are
+    right: **Reset the recorded time** on its license page (also while read-only) sets it to the
+    clock's time (with a shared database, the later of the server's and the database's clock), is
+    audited as `license.clock-reset`, and reaches the other instances within 30 seconds. It only
+    lowers a time more than a day ahead of the clock. See
+    [its configuration](directory-services-portal/configuration.md#license-checks). With a shared
+    database it also records no time more than an hour past the database's clock, so one instance
+    whose clock runs ahead no longer moves the others.
+
+    The other applications have no screen or setting that lowers the recorded time. Correct the
+    clock on every host that runs the application, then send ENS Solutions the license screen's
+    message and the log warning: support will tell you how to clear the recorded time for your
+    installation.
 
 
 ## Features

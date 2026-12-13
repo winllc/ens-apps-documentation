@@ -3,9 +3,9 @@
 Symptoms, likely causes and fixes, for syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`) and the
 releases after it, up to 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`),
-0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest),
-each noted where it changes something; the entries of 0.9.1 to 0.9.4 are marked with their
-release. Start with
+0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag
+`v0.10.0`, commit `987581d`, the latest), each noted where it changes something; the entries of
+0.9.1 to 0.10.0 are marked with their release. Start with
 `sudo syncd status`, `sudo syncdctl status` and the journal (`journalctl -u syncd -u syncd-console
 -e`). Commands, metrics and alert rules are in the [Operator guide](operator-guide.md); settings
 are in [Configuration](configuration.md); the license is in [Licensing](licensing.md). The source
@@ -60,6 +60,20 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     (62) do not change. See [Upgrading from 0.9.1 to 0.9.2](install.md#upgrading-from-091-to-092),
     [Upgrading from 0.9.2 to 0.9.3](install.md#upgrading-from-092-to-093) and
     [Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094).
+
+!!! tip "Upgrading to 0.10.0?"
+    0.10.0's `syncd validate` refuses two streamed PostgreSQL objects that name one replication
+    slot on one database ([Installation and upgrade](#installation-and-upgrade)). Single sign-on
+    refuses a token without the username claim (no fallback to an unverified `email` or to `sub`)
+    and a sign-in whose name changed, and **My password** needs an administrator's confirmation
+    of each account ([Signing in](#signing-in), [Passwords](#passwords)). The console bounds
+    password checks, connections, slow clients and database statements, which can answer `503`
+    where a request waited before ([The console and its engines](#the-console-and-its-engines)).
+    On Kubernetes the engine requests 4Gi of memory and may stay pending
+    ([Kubernetes](#kubernetes)). New alerts watch the run loop, the disk and the store
+    ([The engine at work](#the-engine-at-work)). Going back to 0.9.4 takes the upgrade's backup:
+    0.9.4 cannot read some history entries 0.10.0 writes. See
+    [Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100).
 
 !!! tip "Just upgraded from 0.4.1?"
     Most surprises after the upgrade are on purpose: role maps that now add up
@@ -264,6 +278,14 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     the command it prints (`<release>/bin/syncd -c /etc/syncd/engine/engine.yaml validate`) to see
     why, fix the configuration (publish a fixed version from the console), and upgrade again.
 
+    Upgrading to 0.10.0, which refuses what 0.9.4 let through: `connector <a>: object <o>:
+    cdc.slot <slot> is also connector <b>'s object <p>'s, on the same database: each streamed
+    object needs a replication slot of its own`. Two streamed PostgreSQL objects (of one
+    connector or two) name the same `cdc.slot` on one database (the same host, in any case, port
+    and database name). The second stream was refused while the first held the slot, or, taking
+    turns, each resumed where the other had confirmed and skipped changes. Give each its own
+    `cdc.slot` (a slot that does not exist is created).
+
     Upgrading to 0.9.2, which refuses what 0.9.1 let through:
 
     - `<what> "<name>": a name may not contain '/' or a NUL character (the store builds names
@@ -453,6 +475,16 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     `sudo syncdctl renew-certs`, or `renew-certs --new-ca` when it is `ca.crt` that expires. See
     [Certificates](operator-guide.md#certificates). On the hosts of an HA pair, replace the
     `localhost` engine certificate it issues with one naming the host afterwards.
+
+??? failure "After going back from 0.10.0 to 0.9.4 with the store kept, history reads fail: `trailing bytes`"
+    New with 0.10.0. 0.10.0 records a multi-valued attribute that keeps more than 16 of its
+    values (a large group's members) by the values that went and came, in a list at the end of
+    the history entry, which 0.9.4 refuses when it reads the entry: the entity's history, its
+    lineage, an identity's history or the identity at an instant. The store's format is still 2
+    and no feature records it, so `syncdctl rollback --keep-data` does not check for it (it is
+    refused anyway, for the console's schema). Restore the backup taken before the upgrade
+    (`syncdctl rollback`, or `syncdctl restore` on a package install), or upgrade to 0.10.0
+    again. See [Rolling back 0.10.0 to 0.9.4](install.md#rolling-back-0100-to-094).
 
 ??? failure "`the engine store is in format N, which syncd <old> cannot read`"
     The newer release migrated the store. Roll back without `--keep-data`, which restores the
@@ -680,7 +712,16 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     New in 0.5.5. A one-time password an administrator issues (a new account, a reset on the
     **Users** page or with `syncd-console admin reset-password`) is good for 7 days. Past that it
     is refused, and recorded as a denied sign-in. An administrator resets the password again. The
-    `admin` account's initial password, from the first start, does not expire this way. See
+    `admin` account's initial password, from the first start, did not expire this way up to
+    0.9.4; from 0.10.0 a generated one does, after 7 days (one the installer supplied does not):
+    issue a new one on the host with `syncd-console admin reset-password`.
+
+??? failure "Sign-in answers `503`: `too many passwords are being checked at once: try again in a moment` (0.10.0)"
+    From 0.10.0 at most four password checks (sign-ins, password changes) run at once, since each
+    takes about 19 MiB while it runs; one that waits more than 2 seconds for its turn is refused
+    as busy, before anything about the account is looked at, so the lockout does not count it.
+    Try again. Many at once from one place is a burst of sign-in attempts: the per-address limit
+    and the account lockout still apply. See
     [Password resets and lockouts](admin-guide.md#password-resets-and-lockouts).
 
 ??? failure "After a password reset, the account's API tokens are refused (401)"
@@ -734,7 +775,27 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
 ??? failure "Single sign-on: `a console account named <name> already exists and is not linked to this identity`"
     A local account has the same username. The console never signs an identity in to a local
     account. An administrator renames or removes the local account, or the provider sends another
-    username (`CONSOLE_OIDC_USERNAME_CLAIM`).
+    username (`CONSOLE_OIDC_USERNAME_CLAIM`). From 0.10.0 a name that differs only in letter case
+    counts as the same.
+
+??? failure "Single sign-on: `the identity provider's token has no preferred_username, which the console names accounts by` (0.10.0)"
+    From 0.10.0 the username comes only from the claim `CONSOLE_OIDC_USERNAME_CLAIM` names
+    (`preferred_username` by default), or, with `CONSOLE_OIDC_EMAIL_FALLBACK=true`, from an
+    `email` the provider marks verified (`email_verified`); the message then ends `and no verified
+    email`. Up to 0.9.4 the console fell back to `email`, verified or not, then to `sub`. Have the
+    provider put the claim in the ID token, name another claim it controls, or turn the fallback
+    on where its emails are verified. With `CONSOLE_OIDC_USERNAME_CLAIM=email` the message says
+    `verified email`. See [Single sign-on](single-sign-on.md#who-a-sign-in-signs-in).
+
+??? failure "Single sign-on: `the identity provider now names this person <new> instead of <old>: the console does not rename accounts ...` (0.10.0)"
+    From 0.10.0 an account keeps the name of its first sign-in, and a later sign-in of the same
+    subject (OpenID Connect, SAML or a certificate) with another username, other than in letter
+    case, is refused: the name decides whose governance records and directory password the
+    account reaches. Up to 0.9.4 the account kept its first name whatever later tokens said. The
+    refusal asks an administrator to remove the console account `<old>`, so that the next sign-in
+    creates it as `<new>`. The console has no page, API call or command that removes an account
+    at 0.10.0 (the **Users** page disables one, which keeps the name); if the change at the
+    provider is a mistake, put the old username back there.
 
 ??? failure "Single sign-on: `the console account <name> is disabled`"
     An administrator disabled the account in the console. That keeps it out whatever the provider
@@ -825,6 +886,12 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     the work to an administrator on everything, or the role on everything. See
     [Scopes](admin-guide.md#scopes).
 
+    From 0.10.0 naming a workgroup the owner of a system, an entitlement, a role or a policy
+    (`POST /api/v1/governance/owner` with `owner_workgroup_id`) answers 403 to an administrator on
+    a scope, and the owner forms offer them no workgroup: its members, who could be anyone, would
+    then approve and fulfil access in the scope. An administrator on everything names it; naming
+    a person stays open to the scoped administrator, within the scope.
+
 ??? failure "Publishing is refused: `this version changes password synchronization's settings (a passwords block): publishing it needs manage_passwords on the engine (an admin), with a session`"
     New in 0.7.0. A version whose `passwords` settings differ from the version published before
     (or that cannot be read) is published only by an `admin` whose role reaches the engine,
@@ -837,7 +904,10 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     role's version, or who created the API token that proposed it, cannot approve it: another
     governance administrator does; from 0.8.0 nor can a reviewer whose decision narrowed it. A
     member of a workgroup cannot claim an approval of a request they made, submitted on
-    someone's behalf or that is for them; another member takes it.
+    someone's behalf or that is for them; another member takes it. From 0.10.0 the message ends
+    `under any of their accounts`: accounts an administrator linked to the same person on
+    **Users** (the **Person** column) are one person, so a second account of the proposer is
+    refused too ([Admin guide](admin-guide.md#configuration-approval-four-eyes)).
 
 ??? warning "A campaign stays **preparing** (state `draft`)"
     New in 0.7.0. Starting a campaign answers at once (202) with the campaign as a `draft`, while
@@ -861,6 +931,11 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     5,000: read `entitlements`, and pass `next_after` as `after` until it is empty. The cursors
     of the identity and account lists are opaque strings whose format changed: do not build them,
     and start again from the first page after the upgrade.
+
+    From 0.10.0 the identities and entitlements lists take `sort` and `order`, and their cursor
+    belongs to the order it came from: `after: not a cursor this API gave` (400) is a cursor from
+    another `sort` or `order`, or one that was edited. Send the same `sort` and `order` with every
+    page, or start again from the first page.
 
 ??? warning "A search in the identity or account list no longer finds a name by its middle"
     New in 0.7.0. These searches match from the start of the login, name, mail or account name
@@ -893,6 +968,34 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     the console and PostgreSQL used most of the CPU on a large estate, that is what 0.8.1 fixes:
     upgrade, and reset `enable_nestloop` if you turned it off
     (`ALTER DATABASE <console db> RESET enable_nestloop`).
+
+    From 0.10.0 three more answer `503`: `the console database could not answer in time: narrow
+    what is asked, or try again later`, a statement that ran past
+    `CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS` (60 s by default; the console logs `a statement of the
+    console database ran too long; refused`); `2 governance reports are being built; try again in
+    a moment`; and `too many passwords are being checked at once` (see [Signing in](#signing-in)).
+    A request that finds every database connection in use waits 15 s, as before; from 0.10.0 the
+    pool's size is `CONSOLE_DB_MAX_CONNECTIONS` (16), and with `CONSOLE_METRICS_LISTEN` the
+    console's metrics show it (`syncd_console_db_connections`).
+
+??? warning "New connections to the console hang or time out while others are served (0.10.0)"
+    From 0.10.0 the console serves at most `CONSOLE_MAX_CONNECTIONS` (512) connections, and closes
+    one whose client does not send a request's headers, or the next part of its body, within
+    `CONSOLE_CLIENT_TIMEOUT_SECONDS` (30). While every slot is held by clients that do not finish
+    their requests, a new connection can wait up to that timeout, or fail; connections already
+    open are answered. A known limitation: limit connections per address in the proxy in front
+    (nginx `limit_conn`) so that one place cannot take them all. Keep `CONSOLE_MAX_CONNECTIONS`
+    below the open-file limit (`LimitNOFILE=8192` in the packaged unit).
+
+??? failure "A manual system's import is refused: `line N: more than 1000 fields`, or another cap (0.10.0)"
+    From 0.10.0 the import (`POST /api/v1/governance/systems/{sid}/import`, **Import CSV**) reads
+    the file a record at a time and refuses it (400, naming the line) past 64 MiB, 200,000 rows,
+    1,000 columns, a row with more fields than the header, or 4,000,000 attribute values and
+    entitlements in all. 0.9.4 accepted such files (a 60 MB file of empty fields took 1,383 MiB
+    more of the console's memory, in the audit's measurement). Leave out the columns correlation does not need, or split the system. Behind nginx, a
+    file over 2 MB needs the shipped file's import location of 0.10.0 (`413 Request Entity Too
+    Large` otherwise); behind ingress-nginx, `proxy-body-size` (see
+    [Reaching the console](install.md#5-reaching-the-console)).
 
 ??? failure "Removing an engine is refused (409): governance acts through it or keeps records for it"
     New in 0.8.0, on purpose. An engine whose people, systems, assignments, grants, requests,
@@ -1307,6 +1410,16 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     resets. `<auth_time or AuthnInstant> is in the future (check the clocks)`: the provider's
     clock and the console's disagree by more than a minute. See
     [Single sign-on](single-sign-on.md).
+
+??? failure "**My password**: `an administrator has not confirmed that <login> is your directory login: ask them to, on the account's page under Users` (403) (0.10.0)"
+    From 0.10.0 a reset or an unlock on **My password** needs an administrator to confirm that
+    the console account's username is the person's directory login: the **Self-service** box on
+    **Users** (`self_service_confirmed` on `PATCH /api/v1/users/{id}`). Until then the page says
+    `An administrator has not yet confirmed that your console account is your own directory
+    login`. Accounts from 0.9.4 and earlier start unconfirmed. The username comes from the
+    identity provider, so check it is the person's own login before confirming. The manager's
+    reset link needs no confirmation. See
+    [Password synchronisation](password-sync.md#forgotten-passwords-and-locked-accounts).
 
 ??? failure "**My password** says `Password reset is not available here.`, or `password reset is off: no engine takes self-service changes (CONSOLE_SELF_SERVICE_ENGINE)`"
     New in 0.7.0. Reset and unlock go to the engine `CONSOLE_SELF_SERVICE_ENGINE` names, which
@@ -1728,6 +1841,50 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     and at disk I/O: rules that read many other entities (`referrers()`, large groups) slow a full
     sync down. Stopping the engine is safe: a full sync resumes where it stopped at the next start.
 
+??? warning "The run loop is stuck (`SyncdLoopStalled`) (0.10.0)"
+    From 0.10.0 the engine records when its run loop last went round, at least every second while
+    it waits for work (`syncd_loop_last_turn_timestamp_seconds`). The alert fires when it has not
+    gone round for 10 minutes while no long operation is under way (`syncd_engine_busy` is 0, and
+    `syncd status` shows no `busy:`): the engine answers `syncd status` and its metrics, but one
+    turn has not ended. `syncd_source_queue_events` close to `syncd_source_queue_capacity` shows the
+    sources' changes piling up behind it.
+
+    1. If the log shows exports still going on, the turn is a large batch for a target that
+       answers very slowly: see `target <name> UNREACHABLE` below.
+    2. Otherwise the turn is stuck (an export call that never returns, for instance). Collect a
+       support bundle (`sudo syncdctl support-bundle`; the log's last lines name the turn's work),
+       then restart the engine: each source resumes from its last committed checkpoint.
+
+??? warning "The data directory is filling up (`SyncdDiskSpaceLow`, `SyncdDiskSpaceCritical`, `SyncdStoreBackgroundErrors`, `SyncdStoreWritesSlowed`) (0.10.0)"
+    From 0.10.0 the engine reports the space of the file system of `engine.data_dir`
+    (`syncd_data_dir_free_bytes`, `syncd_data_dir_size_bytes`) and the store's health. The alerts:
+    less than 15 % free for 15 minutes, less than 5 % for 5; a flush or compaction of the store
+    failed; RocksDB slowed or stopped writes for 15 minutes. Once the disk is full, RocksDB refuses
+    writes: sources stop checkpointing and, 15 minutes later, `SyncdSourceStalled` fires too.
+
+    See what takes the room: the store's files (`syncd_store_sst_bytes`), what compaction has yet
+    to rewrite (`syncd_store_pending_compaction_bytes`), and the history's entries in `syncd
+    status`. In order:
+
+    1. History, 3 GB to 30 GB per million people: lower `engine.history.keep_days` and run
+       `syncd history prune --now`; RocksDB frees the room as it compacts.
+    2. A simulation or a rehearsal (`syncd dry-run existing --engine`) writes beside the store
+       while it runs, about half the store's size and up to all of it, and removes it when it
+       ends: let it finish or cancel it.
+    3. Backups to a directory on the same file system: move them elsewhere.
+
+    Then grow the volume (see [Growing the engine's volume](availability-and-sizing.md#growing-the-engines-volume))
+    or the host's disk. After `SyncdStoreBackgroundErrors`, restart the engine once there is room:
+    it carries on from its last commit. `SyncdStoreWritesSlowed` without a full disk means
+    compaction cannot keep up with the write rate (a first load on network storage, say); it
+    clears when compaction catches up, and if it persists the volume needs more throughput.
+
+??? warning "`SyncdRuleErrors` fires, but the log names fewer failures than the count (0.10.0)"
+    From 0.10.0 the engine warns of a rule's first 10 failures a minute, and the next warning
+    after those says how many were not logged (`not_logged`); the count
+    (`syncd_rule_errors_total`) holds every one. Up to 0.9.4 every failure was logged, one line per
+    entity. `RUST_LOG=info,syncd_engine=debug` logs every one.
+
 ??? warning "A rule changed in `engine.yaml` did nothing after a restart"
     A flow, a join rule, a view or a publication's `filter` was edited in the file on the host
     while the engine was stopped, and the entities already in the store did not change.
@@ -2144,6 +2301,12 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     `sam_account_name: { on_conflict: unique }` gives the second holder a counter instead (see
     [Unique sAMAccountName](change-safety.md#unique-samaccountname)). An initial password refused
     three times is a dead letter too (see [Passwords](#passwords)).
+
+    From 0.10.0 an LDAP write the directory refused as loaded (busy, unavailable, or an
+    administrative limit reached) is sent once more after a short pause, and only a second refusal
+    is a dead letter; the publication's writes in flight at once also narrow while the directory
+    says it is loaded, and widen again when it keeps up (up to `max_inflight`). Dead letters with
+    such errors on 0.10.0 mean the directory stayed loaded: look at the directory's own load.
 
 ??? warning "Entries are missing from a target that lost its data, and `syncd reconcile` or `syncd full-sync` writes nothing back (0.9.2)"
     The target's data was deleted (its database deleted and created again, or restored from an
@@ -2691,10 +2854,32 @@ from that release.
     with the client secret, and a public URL (`console.publicUrl`, or an enabled Ingress); its CA
     comes from a ConfigMap or a Secret, not both. See [Single sign-on](install.md#single-sign-on).
 
+??? failure "After `helm upgrade` to chart 0.10.0 the engine pod stays `Pending`: `Insufficient memory` (0.10.0)"
+    From chart 0.10.0 the engine requests the memory it is limited to, 4Gi by default (512Mi with
+    the same limit before), so the scheduler places it only on a node with that much free. Give
+    it such a node, or set `engine.resources.requests.memory` lower, knowing the engine may then
+    be the first pod evicted under memory pressure. `values.yaml` sizes request and limit by the
+    entities the engine holds (see [Sizing on Kubernetes](availability-and-sizing.md#sizing-on-kubernetes)).
+
+??? failure "The console pod restarts during an upgrade, before it listens"
+    The console migrates its database before it listens, which after a release's migrations on a
+    large database can take minutes, and a pod restarted in the middle starts the migration
+    again. From chart 0.10.0 a startup probe (`console.startupProbe`, every 10 s, 360 times: an
+    hour) holds the other probes back meanwhile: raise `failureThreshold` for a longer migration.
+    Up to chart 0.9.4 the liveness probe (every 30 s, 4 failures) restarted it after about two
+    minutes without an answer.
+
+??? failure "A manual system's import through the Ingress fails: `413 Request Entity Too Large`"
+    ingress-nginx takes request bodies up to 1 MB unless told otherwise; the console takes a
+    manual system's CSV import up to 64 MiB. Set
+    `nginx.ingress.kubernetes.io/proxy-body-size: 64m` in `console.ingress.annotations` (see
+    [Reaching the console](install.md#5-reaching-the-console)); other controllers have a setting
+    of their own.
+
 ??? failure "The pods do not start: `ImagePullBackOff`, or `exec format error`"
     `ImagePullBackOff`: the tag is not in the registry the values name. A published release's
     images are on `ghcr.io/winllc` (`syncd:<version>`, `syncd-console:<version>` and their
-    `-fips` tags, amd64 and arm64; 0.9.4's are the newest at the time of writing), signed with
+    `-fips` tags, amd64 and arm64; 0.10.0's are the newest at the time of writing), signed with
     cosign; there is no `latest`. **There are no
     0.6.1 images or chart**: that tag's Container workflow failed building the amd64 binaries, so
     the job that pushes and signs was skipped. A chart taken from the source repository at

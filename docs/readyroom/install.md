@@ -99,11 +99,13 @@ engine and compose command it chose. `COMPOSE_COMMAND` overrides the compose com
 
 The first run loads the images from `images/`, creates `.env` from `env.template` with a generated
 database password, creates the `license/`, `tls/` and `kerberos/` directories, and lists the lines
-you must edit. It then stops.
+you must edit. It then stops. From 0.0.13 it also sets `READYROOM_MEM_LIMIT` in the new `.env` to
+half the host's memory (see [Memory](#memory)).
 
 ### 2. Fill in `.env`
 
-Replace every `CHANGE_ME`:
+Replace every `CHANGE_ME`. From 0.0.13 ReadyRoom refuses to start while `DB_PASSWORD` or
+`LDAP_PASSWORD` still holds `CHANGE_ME` or the development value of the packaged configuration:
 
 | Setting | What |
 |---|---|
@@ -124,7 +126,9 @@ Connect and SAML 2.0): the issuer and the SAML metadata must be `https://` (or t
 the database timeouts and pool size (`DB_SOCKET_TIMEOUT`, `DB_STATEMENT_TIMEOUT`, `DB_LOCK_TIMEOUT`,
 `DB_POOL_SIZE`), the groups' object class and member attribute, the password sign-in limits
 (`APPLICATION_LOGIN_*`), `APPLICATION_EVENTS_MAXVIEWDAYS`, `APPLICATION_HA_MAXCHECKOUTPOSTPONEMENT`
-and the end-of-day check-out (`APPLICATION_ENDOFDAY_*`). See [Configuration](configuration.md).
+and the end-of-day check-out (`APPLICATION_ENDOFDAY_*`). From 0.0.13 it also lists
+`DB_POOL_TIMEOUT_MS`, commented out, and sets `READYROOM_MEM_LIMIT` and the new default `JAVA_OPTS`.
+See [Configuration](configuration.md).
 
 `.env` holds the database, directory and mail passwords. `install.sh` makes it mode 600; keep it
 private. List settings are numbered (`APPLICATION_SUPERUSERDNS_0`, `_1`, ...). Any other setting
@@ -166,8 +170,24 @@ group 0:
 
 `install.sh` and `upgrade.sh` stop if `SSL_ENABLED=true` but `docker-compose.tls.yml` is not in
 `COMPOSE_FILE`, or if it is and `tls/keystore.p12` or `tls/truststore.p12` is missing. When a reverse
-proxy terminates TLS for browsers and `SSL_ENABLED` stays `false`, set `ENS_COOKIE_SECURE=true`
-(the older name `SESSION_COOKIE_SECURE` still works) so the session cookie is only sent over HTTPS.
+proxy terminates TLS for browsers and `SSL_ENABLED` stays `false`, set
+`SERVER_FORWARD_HEADERS_STRATEGY=framework`: from 0.0.13 ReadyRoom then marks the session cookie
+`Secure` on the requests the proxy says are HTTPS. Where the proxy's headers are not read, set
+`ENS_COOKIE_SECURE=true` (the older name `SESSION_COOKIE_SECURE` still works) so the session cookie
+is only sent over HTTPS; up to 0.0.12 that was needed behind every such proxy.
+
+#### Memory
+
+From 0.0.13 ReadyRoom's container may use at most `READYROOM_MEM_LIMIT` of memory (`.env`, for
+example `2048m` or `4g`), and the Java heap is 75% of it. `install.sh` sets it to half the host's
+memory, at least `1024m`, leaving the rest to PostgreSQL and the system; `env.template` holds
+`2048m` for a host where the memory cannot be read. The package's compose file requires it: without
+it, Docker Compose stops with *READYROOM_MEM_LIMIT must be set in .env*. Up to 0.0.12 the container had no limit, so the heap was sized from the whole
+host, next to PostgreSQL, and the kernel's out-of-memory killer could take either. The default
+`JAVA_OPTS` (`-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError`) also makes the
+container restart after an `OutOfMemoryError`. The bundled PostgreSQL keeps its own defaults (128 MB
+of `shared_buffers`); for a large organization, consider raising them to about a quarter of the
+memory left to it.
 
 ### 3. Address and port
 
@@ -226,7 +246,10 @@ With Docker, `docker compose ...` in the same directory does the same.
 
 The container's health check calls `/actuator/health` on port 8181, or on `MANAGEMENT_SERVER_PORT`
 when that is set in `.env`. It includes the mail server unless `MANAGEMENT_HEALTH_MAIL_ENABLED=false`
-(see [Configure email](#configure-email)).
+(see [Configure email](#configure-email)). Stopping the container (an upgrade, `./compose.sh down`)
+gives ReadyRoom up to 90 seconds from 0.0.13 (Docker's default was 10): up to 30 seconds for
+requests in progress and 45 for a scheduled job already running, so it finishes and releases its
+lock.
 
 | Volume | Holds |
 |---|---|
@@ -284,6 +307,31 @@ mention, and recreates the containers. The volumes are kept, and ReadyRoom migra
 If `.env` has `SSL_ENABLED=true`, `COMPOSE_FILE` must include `docker-compose.tls.yml` and
 `tls/keystore.p12` and `tls/truststore.p12` must be your own: the image contains neither, and
 `upgrade.sh` stops otherwise.
+
+!!! note "Upgrading to 0.0.13"
+    The schema changes (Flyway `V34`, `V35` and `V36`) are applied at the first start. Upgrade the
+    server before the Windows clients.
+
+    - **Your own passwords.** ReadyRoom no longer starts while `DB_PASSWORD` or `LDAP_PASSWORD` is
+      `CHANGE_ME` or the development value of the packaged configuration. A `.env` made by
+      `install.sh` has a generated database password; set the directory's.
+    - **Memory limit.** `upgrade.sh` adds `READYROOM_MEM_LIMIT` to an earlier `.env`, set to the
+      host's whole memory so the heap stays as it was, and suggests half of it, which a new
+      installation gets (see [Memory](#memory)).
+    - **JVM options.** A `.env` whose `JAVA_OPTS` is still the earlier default
+      (`-XX:MaxRAMPercentage=75.0`) gets the new one, which adds `-XX:+UseG1GC
+      -XX:+ExitOnOutOfMemoryError`. A `JAVA_OPTS` of your own is kept; `upgrade.sh` suggests the two
+      options when it names no garbage collector.
+    - **Health.** The container's health check is unchanged. Readiness no longer includes the
+      database, the directory and the audit store, which are in `/actuator/health/deep`; a `.env`
+      that sets `MANAGEMENT_HEALTH_LDAP_ENABLED=false` also needs
+      `MANAGEMENT_ENDPOINT_HEALTH_GROUP_DEEP_INCLUDE=db,auditStore`, or ReadyRoom stops at startup.
+    - **Windows client.** Re-run the installer on every workstation once the server runs 0.0.13
+      (below). The new client sends an event again after no answer, a `502`, `503` or `504`.
+
+    The full list is in [Operations → Upgrading to 0.0.13](operator-guide.md#upgrading-to-0013).
+    Upgrading to 0.0.12 changes nothing to configure; see
+    [Operations → Upgrading to 0.0.12](operator-guide.md#upgrading-to-0012).
 
 !!! note "Upgrading to 0.0.11"
     Nothing to change in `.env`: every new setting has a default, and `upgrade.sh` lists them. The
@@ -383,7 +431,9 @@ kubectl -n readyroom create secret generic readyroom-secrets \
 
 Every secret value can also be given inline (`database.password`, `ldap.bindPassword`,
 `smtp.password`, ...), and the chart then stores it in a Secret of its own. Secrets never go into a
-ConfigMap.
+ConfigMap. From 0.0.13 the chart does not render without the directory password (`ldap.bindPassword`
+or `ldap.existingSecret`): ReadyRoom would otherwise fall back to the development password it is
+published with, which it refuses.
 
 ### 2. Write your values
 
@@ -431,6 +481,7 @@ commas.
 | `publicUrl` | `APPLICATION_BASE_URL` (defaults to the ingress or route host) |
 | `database.*` | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `DB_OPTIONS` (`database.options`; `-` sends none, for a pooler that refuses startup options) |
 | `database.socketTimeout` (`600`), `database.statementTimeout` (`570`), `database.lockTimeout` (`120`), `database.poolSize` (`20`) | `DB_SOCKET_TIMEOUT`, `DB_STATEMENT_TIMEOUT`, `DB_LOCK_TIMEOUT`, `DB_POOL_SIZE` (from 0.0.11). Keep `replicaCount` times `poolSize` under PostgreSQL's `max_connections`. See [Configuration → Database](configuration.md#database) |
+| `database.poolTimeoutMs` (`5000`) | `DB_POOL_TIMEOUT_MS` (from 0.0.13): how long a request waits for a free database connection |
 | `ldap.scheme` (`ldaps`), `ldap.host`, `ldap.port`, `ldap.url`, `ldap.bindDn` | `SPRING_LDAP_URLS`, `LDAP_USERNAME`. The port follows the scheme (636 or 389). `ldap.port: 389` with the default `ldaps` scheme fails the render: set `ldap.scheme: ldap` deliberately for plain LDAP |
 | `ldap.userBaseDn`, `ldap.userFilter`, `ldap.groupBaseDns` | `APPLICATION_USERBASEDN`, `APPLICATION_USERLDAPFILTER`, `APPLICATION_GROUPS_n_GROUPSBASEDN` |
 | `ldap.groupObjectClass`, `ldap.groupMemberAttribute` (empty: `groupOfUniqueNames` and `uniqueMember`) | `APPLICATION_LDAP_GROUPOBJECTCLASS`, `APPLICATION_LDAP_GROUPMEMBERATTRIBUTE` (from 0.0.11). Active Directory: `group` and `member` |
@@ -452,7 +503,8 @@ commas.
 | `calendar.employeeTypeFilters` (`[]`: Gov, CTR, MIL) | `APPLICATION_CALENDAR_EMPLOYEETYPEFILTERS_n_LABEL` and `_VALUES`: the Team and Group Calendars' **Show** choices. See [Configuration](configuration.md#mapping-your-directorys-employee-types) |
 | `privacy.coworkerVisibility` (`full`) | `APPLICATION_PRIVACY_COWORKERVISIBILITY`; the chart's schema refuses other values |
 | `retention.eventsDays` (`0`), `retention.schedule` | `APPLICATION_RETENTION_EVENTSDAYS`, `APPLICATION_RETENTION_CRON`; the schema refuses an `eventsDays` between 1 and 30 |
-| `bannerText`, `timezone`, `checkOutAfterMinutes`, `updateProfileUrl`, `logLevel`, `javaOpts` | The settings under "Other" |
+| `bannerText`, `timezone`, `checkOutAfterMinutes`, `updateProfileUrl`, `logLevel`, `javaOpts` | The settings under "Other". From 0.0.13 `javaOpts` defaults to `-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError`; keep `-XX:+UseG1GC` when you change it, since below 1792 MiB the JVM would pick its single-threaded collector |
+| `preStopSleepSeconds` (`10`), `terminationGracePeriodSeconds` (`100`) | How long a stopping pod waits to leave the Service, then the time it has to finish requests (up to 30 s) and a running job (up to 45 s). The grace period was `60` up to 0.0.12; keep it above the sum |
 | `dayStart` (`00:00`), `siteDayStarts` | `APPLICATION_DAYSTART`, `APPLICATION_SITEDAYSTARTS`: when people's days start. See [Configuration](configuration.md#time-zone-and-day-start) |
 | `endOfDay.checkOut` (`true`), `endOfDay.at` (`""`), `maxCheckOutPostponement` (`24h`) | `APPLICATION_ENDOFDAY_CHECKOUT`, `APPLICATION_ENDOFDAY_AT`, `APPLICATION_HA_MAXCHECKOUTPOSTPONEMENT` (from 0.0.11). See [Configuration](configuration.md#attendance-and-scheduled-jobs) |
 
@@ -471,10 +523,14 @@ The first start takes a minute or two while ReadyRoom creates its schema with Fl
 [Prepare PostgreSQL](#prepare-postgresql). The startup probe allows up to 10 minutes. Check the
 release with `helm test readyroom -n readyroom`.
 
-The chart runs one replica (`replicaCount: 1`) by default. Sessions, scheduled-job locks and the
-license are kept in the database, so several replicas can run once the license volume is off (see
-[License](#helm-license)); the chart's README, "Several replicas", has the values. While the volume is
-mounted, the chart refuses more than one replica and updates with the `Recreate` strategy.
+The chart runs one replica (`replicaCount: 1`) by default, so every upgrade and node drain is a
+short outage. Sessions, scheduled-job locks and the license are kept in the database, so several
+replicas can run once the license volume is off, which from 0.0.13 it is by default for a new
+installation (see [License](#helm-license)); with two or more, updates are rolling and a
+PodDisruptionBudget keeps one pod serving. The chart's README, "Several replicas", has the values,
+with an example that spreads the replicas over zones (`topologySpreadConstraints`). While the
+volume is mounted, the chart refuses more than one replica and updates with the `Recreate`
+strategy.
 
 ### 4. License { #helm-license }
 
@@ -495,14 +551,25 @@ is never overwritten by `helm upgrade`.
 ReadyRoom keeps the license and the installation id in its database: **back up the database**. The
 license PersistentVolumeClaim (`readyroom-license`, mounted at `/var/lib/ens`, `persistence.license`)
 is read only on the first start of a release that keeps them in the database, to import what an
-earlier release kept there:
+earlier release kept there. From 0.0.13 `persistence.license.enabled` is `auto` by default:
 
-- **An upgrade** keeps the claim mounted for that start. After it, set
-  `persistence.license.enabled: false` and `persistence.license.imported: true`; without `imported`,
-  the chart refuses to turn the volume off while the claim exists.
-- **A new installation** can start with the volume off, and set `license.newInstallationId: true`
-  for its first start only. Without the volume the chart sets `ENS_LICENSE_EXPECT_INSTALLATION_ID=true`,
-  so ReadyRoom never makes up a new installation id behind an existing installation's back.
+- **A new installation** starts without the volume. ReadyRoom gives its new database an installation
+  id; updates are rolling, and several replicas need no further setting.
+- **An existing installation** keeps its claim mounted until it has been imported: the chart looks
+  the claim up. After the upgrade has started once, set `persistence.license.imported: true` to drop
+  the volume (needed for several replicas).
+- **Rendered without the cluster** (`helm template`, Argo CD, `--dry-run=client`), the chart cannot
+  see the claim, so `auto` mounts no volume. ReadyRoom then refuses to make up an installation id for
+  a database whose migrations predate its license tables, and says so on the license screen; if
+  that happens, set `persistence.license.enabled: true` for one start.
+
+`true` and `false` mount the volume always or never, as before 0.0.13 (when the default was
+`true`). An upgrade straight to `enabled: false` is refused while the claim exists and `imported` is
+not set, so the installation id cannot be skipped. With the volume off on an upgrade, or with
+`false`, the chart sets `ENS_LICENSE_EXPECT_INSTALLATION_ID=true`, so ReadyRoom never makes up a new
+installation id behind an existing installation's back. To start such a database with a new id on
+purpose, set `license.newInstallationId: true` for one start (honoured only while the database holds
+no license; unset it afterwards).
 
 ### 5. Expose ReadyRoom
 
@@ -629,6 +696,27 @@ The license claim and the database are kept. The new pod migrates the schema as 
 see the release package's [Upgrade](#6-upgrade) for the first upgrade to a release with Flyway). The
 migration Job and the `migrations.enabled` value are gone.
 
+!!! note "Upgrading to 0.0.13"
+    - **The directory password is required.** The chart fails to render without
+      `ldap.bindPassword` or `ldap.existingSecret`, and ReadyRoom no longer starts on the
+      development passwords it is published with.
+    - **Probes.** Readiness is ReadyRoom's own state only; the database, the directory and the
+      audit store are in `/actuator/health/deep`, for your monitoring. With
+      `MANAGEMENT_HEALTH_LDAP_ENABLED=false` in `extraEnv`, also set
+      `MANAGEMENT_ENDPOINT_HEALTH_GROUP_DEEP_INCLUDE=db,auditStore`.
+    - **License volume.** `persistence.license.enabled` defaults to `auto`: an existing
+      installation keeps its claim until `persistence.license.imported: true`; values that set
+      `enabled` keep it. Rendered without the cluster, `auto` mounts no volume (see
+      [License](#helm-license)).
+    - **Defaults.** `terminationGracePeriodSeconds` is `100` (was `60`), `javaOpts` adds
+      `-XX:+UseG1GC -XX:+ExitOnOutOfMemoryError`, and `database.poolTimeoutMs` (`5000`) is new.
+      Values that set the first two keep them.
+    - **Pinning images.** `values.yaml` gives the digests of `postgres:16` and `busybox:1.36.1` to
+      pin them by (`tag: "16@sha256:..."`); a mirror that copied one platform only holds another
+      digest.
+
+    The full list is in [Operations → Upgrading to 0.0.13](operator-guide.md#upgrading-to-0013).
+
 !!! note "Upgrading to 0.0.11"
     - **The embedded database needs a password.** With `database.embedded.enabled`, set
       `database.password` or `database.existingSecret`: the chart no longer generates one, and a
@@ -700,7 +788,8 @@ Mirror the images into your registry, keeping their paths:
 | `busybox:1.36.1` (license init container) | `<registry>/busybox:1.36.1` |
 
 The release package's `images/` archive holds the ReadyRoom and PostgreSQL images (`docker load` or
-`podman load`, then tag and push). Then point the chart at your registry:
+`podman load`, then tag and push). From 0.0.13 `images/IMAGES.txt` beside it names each image with
+the digests and image id it was saved with, so you can check what you push against the registry's. Then point the chart at your registry:
 
 ```yaml
 global:
@@ -824,7 +913,7 @@ With the release package, PostgreSQL (16) is already set up. With Helm, use your
 
     | Table | Holds |
     |---|---|
-    | `check_in_out_records` | Every check-in, lock, unlock and check-out event, with the session id (which no page or API shows, apart from the check-in's own answer), the user's organization attributes at that moment and, from 0.0.11, the workstation's name when the client sends it |
+    | `check_in_out_records` | Every check-in, lock, unlock and check-out event, with the session id (which no page or API shows, apart from the check-in's own answer), the user's organization attributes at that moment, from 0.0.11 the workstation's name when the client sends it, and from 0.0.13 the client's id for the event |
     | `user_records` | One row per user DN, unique regardless of letter case: role, notes, favorite groups, delegates (and whether they await review), preferred and average login time, and directory metadata |
     | `user_event_records` | Per-day statuses (work from home, leave, late arrival, and so on) |
     | `status_requests` | Requests for statuses that need approval, with their notes and decisions |
@@ -879,7 +968,8 @@ public CA is. For a private CA there is no chart or release-package setting: giv
 store that holds every CA it must trust, with `JAVA_OPTS` (Helm: `javaOpts`, and the file through
 `extraVolumes` and `extraVolumeMounts`), for example
 `-Djavax.net.ssl.trustStore=/path/truststore.p12 -Djavax.net.ssl.trustStorePassword=...`. Keep
-the default `-XX:MaxRAMPercentage=75.0` when you set it. Password sign-in over `ldap://` without
+the default options (`-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError` from
+0.0.13) when you set it. Password sign-in over `ldap://` without
 StartTLS sends passwords in clear text, and ReadyRoom logs a warning at startup.
 
 Things to check in the directory:
@@ -1098,8 +1188,9 @@ trusted any certificate. Sends time out after 30 seconds.
     The aggregate `/actuator/health` includes the mail server. If it cannot be reached, ReadyRoom
     reports `DOWN` and the release package's container shows as unhealthy, although everything
     except email works. Set `MANAGEMENT_HEALTH_MAIL_ENABLED=false` (Helm: `smtp.healthCheck: false`)
-    if you do not use email. The liveness and readiness groups never include the mail server; the
-    Helm chart's probes use them, on the management port (9090) while `metrics.enabled` is `true`.
+    if you do not use email. The liveness and readiness groups, and from 0.0.13 the `deep` group,
+    never include the mail server; the Helm chart's probes use liveness and readiness, on the
+    management port (9090) while `metrics.enabled` is `true`.
 
 Set the time zone deliberately. `APPLICATION_TIMEZONE` sets the JVM default time zone, which
 is the zone of everyone with no zone of their own (on their profile or for their site), and
@@ -1199,8 +1290,8 @@ For mass deployment, configuration files, parameters and what each task does, se
 ## Verify the installation
 
 - [ ] The probes return `{"status":"UP"}`: `/actuator/health/liveness` and
-      `/actuator/health/readiness` (readiness covers the database, the directory and the audit
-      store), on port 8181, or on `MANAGEMENT_SERVER_PORT` when it is set (Helm: 9090, through
+      `/actuator/health/readiness`, and so does `/actuator/health/deep` (from 0.0.13 the database,
+      the directory and the audit store are there, not in readiness), on port 8181, or on `MANAGEMENT_SERVER_PORT` when it is set (Helm: 9090, through
       `kubectl port-forward`). For example
       `curl -k https://readyroom.example.com:8181/actuator/health/readiness`, or
       `helm test readyroom -n readyroom` (Helm).

@@ -22,6 +22,9 @@ can't sign in until you do. You see it again before each sign-in.
     - After repeated failed attempts (8 within 15 minutes unless your administrator has changed
       it), further attempts from your address are refused for that username for a while ("Too many
       failed login attempts. Try again later.").
+    - From v0.0.14 the portal also limits how many sign-in attempts one address makes a minute,
+      whatever the username: *Too many sign-in attempts from this address* asks you to wait a
+      minute.
     - If the portal cannot reach the directory, the page shows **Directory unreachable**.
     - From v0.0.6, a portal that serves **several directories** shows a **Directory**
       list above the username: choose the directory that holds your account (for example your
@@ -65,11 +68,18 @@ bar to end your session yourself.
 
 | Area | Contents |
 |---|---|
-| Sidebar | **Home**, **My profile**, **Metrics**, then one item per directory you can read. Administrators also get the **Admin** section |
+| Sidebar | **Home**, **My profile**, **Metrics**, then one item per directory you can read; **Group access** where it is on, and from v0.0.13 **Sponsored entries** once you sponsor an entry. Administrators also get the **Admin** section |
 | Top bar | The bell for **background tasks**, your name, and **Sign out** |
 | Banners | Optional fixed top and bottom banner (for example a classification marking) |
 
 On narrow screens, the sidebar opens from the menu button.
+
+From v0.0.14 the administration and metrics pages are loaded the first time you open one, so
+people who never use them don't download them; meanwhile the page area shows a spinner. If the
+portal was updated since your tab opened, the tab reloads once by itself to get the new version.
+If a page still can't be loaded, or fails while it is shown, the page area says *This page could
+not be loaded* or *Something went wrong on this page*, with a **Reload** button; the rest of the
+portal keeps working.
 
 ## Home
 
@@ -86,15 +96,23 @@ Choose a directory in the sidebar (address `/d/<slug>`).
   match).
 - **Sort**: click a column heading. Click again to reverse the order. The default sort is the
   directory's title attribute.
-- **Paging**: 25 entries per page, with previous/next buttons.
+- **Paging**: 25 entries per page, with previous/next buttons. From v0.0.14 the list sorts every
+  matching entry, not only the first 1,000, so every page can be reached. In a directory the
+  portal sorts itself, a search with more than 10,000 matches (unless your administrator changed
+  that) shows "10,000+ entries" and says the list holds the first 10,000, sorted among themselves.
 - Click the first column of a row to open the entry.
 - **New ...** (for example *New employee*) appears when you may edit the directory.
 
-Search, sort and page are kept in the address, so you can bookmark or share a view.
+Search, sort and page are kept in the address, so you can bookmark or share a view. From v0.0.14
+the search box follows the address when it changes by navigation (**Back**, a link in the sidebar),
+instead of keeping the old text. A page past the end of the list (an old link, or entries removed
+since) says *Nothing on this page* with a button to the last page (or to page 1 when nothing is
+left).
 
 ## Viewing an entry
 
-The entry page shows the entry's title, its DN (with a **Copy DN** button) and a **Details** card
+The entry page shows the entry's title, its DN (with a **Copy DN** button; from v0.0.14, where the
+browser doesn't allow copying, *Copy failed: select the DN and copy it by hand.*) and a **Details** card
 with the form's fields, grouped by section. Drop-down values are shown with their option labels.
 For example, a manager's DN appears as the person's name.
 
@@ -136,6 +154,11 @@ are shown next to the field.
   changed since you opened it* (v0.0.9). Saving sends only the fields you changed, so their
   change is kept; **Discard my changes and load the current entry** starts again from the entry
   as it is now.
+- From v0.0.14 a save over a field somebody else changed after you opened the form is refused:
+  *Someone else changed Job title after you opened this entry, so your changes were not saved.
+  Load the current entry and make your changes again.* The form then offers the current entry.
+  Fields nobody else touched save as before, and in a member list only your own additions and
+  removals are made, so members somebody else added or removed meanwhile stay as they left them.
 - **Delete** asks for confirmation (*Delete entry?*) and then removes the entry from the directory.
 
 You can only read and write entries inside the directory's namespace. The portal rejects anything
@@ -195,6 +218,11 @@ From v0.0.11, depending on how your administrator has set the directory up:
 - **Requests that nobody answers** may expire after a number of days. **My requests** then shows
   *Nobody answered within N days. You can ask again.*
 
+From v0.0.13, where your organisation's identity governance console decides who holds the groups
+of a directory (**governed** groups), your request goes to the console's approval workflow instead
+of the group's owners. **My requests** shows its state there and links to it in the governance
+portal; withdraw it there, not in the portal. Joining such a group is always a request.
+
 ### If you own a group
 
 Open the group from **Group access** (or from a request in **To review**). From v0.0.11 its page
@@ -220,6 +248,37 @@ has more for owners:
   **Remove** takes an owner away. The last owner can't be removed: add another one first.
 - **Past requests** lists the group's decided, withdrawn and expired requests of the last year,
   newest first: who asked and why, who decided, when, and the note.
+
+From v0.0.14 owners add only people as members; ask someone who may edit the directory to add a
+group as a member. Members that aren't people are shown by their DN's first value. If a group
+can't be read, its page shows the reason and **Try again**.
+
+### If you own an organizational unit
+
+From v0.0.12, where your administrator has set it up, the owners of an organizational unit (for
+example `ou=groups`) create and delete the groups directly in it, without edit access to the
+directory:
+
+- **New group** on the **Group access** page: choose the unit under **Create in** if you own
+  several, fill in the form and choose **Create group**. You become the group's owner and, where a
+  group needs a member, its first member, unless you name others.
+- **Delete group** on the page of a group directly in your unit, after a confirmation that names
+  the group. Its open requests are closed with the note *The group was deleted.*
+
+Owning a unit gives you nothing over the groups of the units below it, nor over the members of
+groups you don't own.
+
+## Sponsored entries
+
+**Sponsored entries** (from v0.0.13) appears in the menu once you are the sponsor of an entry that
+ends on a date, such as a contractor's or a guest's account. It lists those entries with their end
+date and the days left. Each day from a number of days before the end (14 unless your administrator
+changed it), you are mailed about each entry ending soon, where your organisation has set up mail.
+
+To keep an entry that is still needed, choose a **New end date** and **Extend**: later than the
+current date and than today, and no later than the date shown under the field (the longest extension
+your administrator allows, 180 days from today unless changed). You can only move the date out,
+never in, and you need no edit access to the directory for it.
 
 ## Metrics
 
@@ -264,6 +323,12 @@ In the explorer a chart is computed as you change its settings; the server reuse
 short time (60 seconds by default). A chart marked as partial read more entries than the configured
 limit allows, so its numbers cover only part of the directory.
 
+From v0.0.14 a change an administrator makes to the portal's set-up (a directory, a form, the
+schema) is reflected in the next charts computed, without waiting for that time. Renaming a chart
+or changing its chart type in the explorer doesn't compute it again. A chart that can't be computed
+shows its own error, and the other charts of the page are shown as usual. Dates are grouped by days
+in UTC, and weeks start on Monday.
+
 ### Explorer
 
 **Explore** (`/metrics/explore`) builds a chart from any directory you can read. The chart updates
@@ -304,6 +369,10 @@ the background. The **bell** in the top bar lists your recent tasks:
 - Each user can have a limited number of tasks running or queued at once (5 by default). Tasks are
   lost if the server restarts; where the portal runs on several servers, a task whose server
   stopped shows as failed (*The server running it stopped before it finished*). Run it again.
+- From v0.0.14 a chart computation still running after 10 minutes (unless your administrator
+  changed that) stops and fails. Your own metrics tasks use at most half of the server's metrics
+  workers, so a few of yours may show as queued while others' run. Cancelling a queued task removes
+  it at once.
 
 ## Exporting data
 
@@ -326,6 +395,11 @@ Where you may write to a directory:
   contact with the server during a long import, it says that the import may still be running or
   have finished: check the task in the bell menu before you import again.
 - On a group, **Change members in bulk** adds and removes many members at once (one per line).
+- From v0.0.14 binary attributes (photos such as `jpegPhoto`, certificates) are read and written
+  as base64 in CSV files and on forms, and as their bytes in LDIF. Before, a photo saved through
+  the portal could be stored as its base64 text; ask an administrator to upload such a value again.
+- While a check or an import runs, its dialog can't be closed and nothing else can be started from
+  it (v0.0.14).
 
 See [Import and export](import-export.md) for the file formats and limits.
 
@@ -340,6 +414,11 @@ See [Import and export](import-export.md) for the file formats and limits.
 | *This group is open: join it without a request* | Use **Join** on the group |
 | *The access asked for can be shortened, not extended* | An approval's end date can't be later than the day the requester asked for |
 | *Memberships here have an end date* | This directory limits how long memberships last, so a member's end date can be moved but not removed |
+| *Someone else changed ... after you opened this entry, so your changes were not saved* | From v0.0.14: somebody else changed one of the fields you changed. Load the current entry and make your changes again. See [Editing and deleting](#editing-and-deleting) |
+| *The entry was changed by someone else while this change was being saved* | From v0.0.14, where the directory supports it: the entry changed between the portal's read and its write. Reload the entry and make the change again |
+| *Too many sign-in attempts from this address* | From v0.0.14: too many sign-in attempts from your network address in a minute. Wait a minute, then try again |
+| *Nothing on this page* | From v0.0.14: the page asked for is past the end of the directory's list. Use the button to go to the last page |
+| *This page could not be loaded* | From v0.0.14: the page's files couldn't be fetched (the portal was updated, or the connection was lost). Use **Reload** |
 | *You can only edit your own entry* | A self-service edit was attempted on another entry |
 | *Authentication required* | You are not signed in, or your session has ended; sign in again |
 | **Signed out**, on the sign-in page | Your session timed out (idle, or the maximum session length), or ended because you signed in elsewhere; the notice says which. Sign in again. *Your session has ended* without a reason means your directory account was removed, disabled or locked: if you can't sign in again, ask whoever manages your account |

@@ -61,7 +61,9 @@ yours. For prune, refresh, certificate clean-up and changelog polls, use the
 [API](api-reference.md#sync-and-jobs).
 
 When the changelog connector is enabled, the header also shows its state: **Live · change N**,
-**N changes behind**, or **Connector stopped**.
+**N changes behind**, from 0.0.9 **Ahead of the directory** (the directory's changelog was reset
+and the connector is catching up with its new numbering), or **Connector stopped**. From 0.0.9
+the badge appears only while the connector is switched on.
 
 ## The Administration overview (`/admin`)
 
@@ -71,7 +73,9 @@ line at the foot saying what the license allows, with **Manage the license**.
 ### 1. Audit counts
 
 One strip: **Records kept**, **Last 24 hours**, **Last 7 days**, and **People and jobs** (distinct
-actors). Together they say whether anything is running at all.
+actors). Together they say whether anything is running at all. From 0.0.9 they are worked out at
+most once a minute, and **People and jobs** counts distinct actor ids (events from before actor ids
+were recorded have none).
 
 ### 2. Revocation
 
@@ -116,6 +120,20 @@ Existing definitions are listed above the form and can be edited (the form switc
 with **Cancel**) or removed. Removing a definition only stops it being offered; the directory keeps
 whatever values it holds.
 
+From 0.0.9:
+
+- **Some attributes cannot be made editable**: those that hold certificates, contacts, identity or
+  access control (`objectClass`, `userCertificate` and the other certificate and CRL attributes,
+  `cn`, `uid`, `member`, `uniqueMember`, `memberOf`, `aci`, `userPassword`, `nsAccountLock`,
+  `serverPOC`, the operational attributes, and whichever attributes this deployment maps
+  certificates, contacts and server names from). Saving a managed `userCertificate` empty would
+  have deleted a server's certificates with the clean-up switched off. Such a definition is
+  refused with the reason.
+- **Labels and attribute names are unique whatever their case**: a second `ATOStatus` spelled
+  `atostatus` is refused, as are two definitions saved at the same moment with the same name.
+- A label, description, attribute name or choice longer than it can be kept, or a definition with
+  no kind, is refused with the limit rather than failing.
+
 Rules worth knowing:
 
 - **Yes or no** writes `TRUE`, and "no" means the attribute is absent.
@@ -141,6 +159,25 @@ and filters (shown as chips: **From**, **To**, **Category**, **Action**, **Outco
 retention did not remove (*Broken at seq N: seq N to M are missing …*). See
 [Audit logging](../audit-logging.md).
 
+On a large trail, from 0.0.8 and 0.0.9:
+
+- **Free-text search needs a From date** and covers at most 92 days (0.0.9): it reads every event in
+  its window, so typing in it fills **From** with 30 days ago, and a wider window is refused with
+  the reason. **Next** reads below the last record shown rather than counting past the pages
+  before, and the total and the header figures are worked out at most once a minute. In the search
+  terms, `_` and `%` are literal characters (0.0.9; before, they matched any character).
+- **Verify integrity** runs one at a time across every replica (0.0.8): pressing it while a
+  verification is running says so, and the running one's result is recorded as `audit.verified`.
+  A verification that meets retention pruning at the same moment no longer reports the trail
+  broken (0.0.9).
+- **Export** submits a form with the CSRF token (0.0.9; the API is a `POST`).
+- **Delivery** shows *n/a* as the backlog of stdout and the file (0.0.9): each replica writes them as
+  its events commit, so nothing waits for them, and their last sequence number and error are those
+  of the replica serving the page. Before, a replica just restarted showed the whole trail as
+  waiting there. A Splunk event that HEC refuses on its own is set aside, recorded as
+  `audit.delivery-skipped`, and the rest still arrive (0.0.9).
+- A row opens from the keyboard, with a button in its time cell (0.0.9).
+
 What happened to one entry is also on its own page, under **Audit records**: discovered, pruned,
 certificates published, withdrawn, deleted, revoked or changing status, contacts, addresses and
 project roles added and removed, attributes set and cleared, endpoint probes (and, from 0.0.7,
@@ -157,14 +194,23 @@ told about events. Administrators manage it; auditors can look.
 - **API tokens**: press **New API token**, give it a name, scopes and an optional expiry; the token
   is shown once.
   The list shows each token's scopes, expiry and last use, and **Revoke** stops it at once. A token
-  is never more than its creator's directory roles today. See
+  is never more than its creator's directory roles today. From 0.0.9 each token's state is the one
+  its next use would meet: **revoked**; **expired** (past its own expiry, or older than
+  `cert-alert.api.max-lifetime`); **out-ranked** (its creator's roles, as their sign-ins have
+  narrowed them, allow none of its scopes; it never gets them back); otherwise **active**. Before,
+  the last two were listed as active although every use was refused. A creator gone from the
+  directory or disabled since shows only when the token is used. See
   [API reference → API tokens](api-reference.md#api-tokens).
 - **Webhooks**: press **New webhook**, give an `https://` URL, choose events (`certificate.expiring`,
   `certificate.expired`, `job.completed`, `job.failed`) and a format (CertAlert JSON, Slack or
   Microsoft Teams); the signing secret is shown once. **Send a test**, **New secret** and the
   **Deliveries** log help set up the receiver. **Disable** stops a webhook and, from 0.0.4, gives
   up on what is still queued for it; it works even when the webhook's host no longer resolves.
-  See [Webhooks](webhooks.md).
+  From 0.0.9 a webhook whose URL the current secret key cannot read (the key changed or is
+  missing) is listed as such rather than breaking the list, can still be renamed, disabled, given
+  a new secret or deleted, and offers **Enter the URL again**. See [Webhooks](webhooks.md).
+- **Copy** beside a token or a secret shown once says *Copied* only when the copy worked (from
+  0.0.9); otherwise it leaves the field selected and says to press Ctrl+C.
 
 Ask your operators to set `cert-alert.webhooks.secret-key` before you add the first webhook, so the
 secrets and URLs are stored encrypted.
@@ -175,7 +221,10 @@ On the **Certificates** page, set the filters, then press **New scheduled report
 **Scheduled reports** card to e-mail that export as CSV or Excel daily, weekly or monthly to up to 20 addresses. Each run checks again that you are
 still an administrator in the directory and that every recipient is in
 `cert-alert.exports.report-recipient-domains`; until your operators set that, nothing can be
-scheduled. See [Exports, saved views and scheduled reports](exports-and-reports.md#scheduled-reports).
+scheduled. From 0.0.8 **Send now** sends the report once, in the background: the button is
+disabled until the send has finished, and the page says whether it went or why not. Pressing it
+twice, or while the schedule is sending the same report, sends it once. See
+[Exports, saved views and scheduled reports](exports-and-reports.md#scheduled-reports).
 
 ## Notifications administration
 
@@ -224,6 +273,60 @@ From 0.0.7:
 - **What the messages say** is edited under **Administration › Email templates**: see
   [Email templates](#email-templates).
 
+From 0.0.8:
+
+- **A rehearsal at a time.** A dry run asked for while another is running, either way and on any
+  replica, is answered *409 Conflict* rather than run beside it.
+- **The note says what was left out**: a round-up run from the page says how many entries it left
+  out for being outside the [allowed base DNs](#allowed-base-dns), and why nothing went where the
+  list is empty.
+
+From 0.0.9:
+
+- **Messages left to another replica.** A round-up run while another replica is sending the outbox
+  leaves its messages to that replica's pass, and the line says *N message(s) queued; another
+  replica is sending* rather than counting them as emailed.
+- **A dry run is not counted** in `ens_certalert_digest_truncated_total` when it reaches
+  `digest.scan-limit`; it still logs the warning, marked `(dry run)`.
+
+### Allowed base DNs
+
+From 0.0.8 the **Allowed base DNs** card on the Notifications page decides **who is notified about
+at all**. Notifications (the round-up, the alerts as certificates cross into a bad state,
+revocations) are sent only about an entry, a person or a server, whose DN is one of these or is
+under one. For an allowed entry nothing else changes: every point of contact is told, addresses
+with nobody behind them, project administrators and the person themselves included. An entry
+outside the list has nobody told about it.
+
+!!! danger "Nothing is sent while the list is empty"
+    No email, and nothing on the Notifications page, about anybody. A new installation and one
+    upgraded from 0.0.7 or earlier both start that way. Add the base DN of each part of the
+    directory you are answerable for, for example `ou=servers,dc=example,dc=gov` and
+    `ou=people,dc=example,dc=gov`, before relying on notifications.
+
+- **Adding one.** Type it in **Add a base DN** and press **Add**. (In 0.0.8 the button did nothing,
+  because of a script error; from 0.0.9 it works. In 0.0.8 the list could be started from the
+  configuration, below, or through the API.) The same base spelled twice is refused, and so is
+  something that is not a DN, with what is wrong with it. Each row has a remove button, and you
+  are asked to confirm before removing the last one.
+- **How it matches.** Against the entry the certificate belongs to, never against the people being
+  told. DNs are compared a component at a time: case and the spaces around `=` and `,` do not
+  matter, an escaped comma is part of a value, and `cn=x,ou=OtherServers,dc=example,dc=gov` is not
+  under `ou=Servers,dc=example,dc=gov`, however its text ends.
+- **Who sees it.** Anybody signed in sees the list, who added each base and when, and how many
+  servers and people are outside it (an indication, counted on the DN as the directory spells it).
+  Only an administrator can add or remove one; each change is audited as `allowed-base-dn.added`
+  or `allowed-base-dn.removed`, and applies to the next notification on every replica.
+- **While it is empty** it is hard to miss: a warning in the log at startup and at every round-up,
+  a red warning at the top of the Notifications page, and a notice under the bar on every page an
+  administrator opens. Round-ups already on the page are left alone meanwhile.
+- **From the configuration.** `cert-alert.notifications.allowed-base-dns`
+  (`CERT_ALERT_NOTIFICATIONS_ALLOWED_BASE_DNS_0`, `_1`, ...; Helm `notifications.allowedBaseDns`)
+  starts the list when it is empty at startup, and is never applied again, so a base removed here
+  stays removed. See [Configuration → Notifications](configuration.md#notifications-cert-alertnotifications).
+- **Not affected**: the operator alert channels, webhooks, and a test of an email template, which
+  goes to the administrator asking.
+
 ## Email templates
 
 From 0.0.7, **Administration › Email templates** (`/admin/email-templates`) is where the round-up's
@@ -261,8 +364,11 @@ Press **Edit** (**Open** for an auditor) beside a template. The editor holds the
 - **Preview** renders what is in the boxes, saved or not, and saves and sends nothing. Choose what
   to render it against: **The sample, greeted by name**, **The sample, without a name**, or
   **Somebody in the directory** (find a person or a server, and choose **Who**), to see the
-  message they would get from the next round-up. For the shared parts, **Show the shared parts in**
-  chooses which message to show them in. The HTML is shown in a sandboxed frame with scripts off,
+  message they would get from the next round-up. From 0.0.9 that message holds exactly what the
+  round-up would report: not renewed certificates, not a server's leftovers beside the one it
+  stands on, and expired ones only as `include-expired` and the look-back allow; where none is due
+  it shows the soonest to expire and says so. Before, it showed every certificate the entry held.
+  For the shared parts, **Show the shared parts in** chooses which message to show them in. The HTML is shown in a sandboxed frame with scripts off,
   with the plain text under it.
 - **Save** checks the template against the [sandbox](#the-sandbox) and renders it against every
   sample (a person named and unnamed, a signing and encryption pair, certificates expired and
@@ -275,7 +381,10 @@ Press **Edit** (**Open** for an auditor) beside a template. The editor holds the
 - **Discard changes** puts back what is saved.
 
 Templates are read again at the start of every round-up, so a save reaches every replica at the
-next run.
+next run. From 0.0.9 the page reads the saved text afresh too, so another replica's page no longer
+shows an old text under the new version number, and a save made after somebody else saved a newer
+version is refused (nothing is written; load the template again and redo the change). A version and
+its audit record are written together: an edit that cannot be audited is not saved.
 
 ### History
 
@@ -296,7 +405,8 @@ when a template is saved and whenever one is loaded.
 Allowed:
 
 - `${...}` and `*{...}` expressions that read the round-up's properties (`${digest.headline}`,
-  `${entry.ownerName}`, and a `th:each` loop's status), with indexing, literals, inline lists, comparisons,
+  `${entry.ownerName}`, and a `th:each` loop's status), with indexing, literals (inline lists such
+  as `{1, 2, 3}` only before 0.0.9), comparisons,
   `and`/`or`/`not`, arithmetic, conditionals (`? :` and `?:`), selection and projection;
 - of the helpers, `#strings.listJoin`, `#strings.abbreviate`, `#strings.isEmpty`,
   `#strings.toUpperCase` and `#strings.toLowerCase`, and a collection's `size()` and `isEmpty()`;
@@ -307,8 +417,19 @@ Refused: types (`T(...)`), `new`, beans (`@name`), functions and any other varia
 assignment, regular expressions (`matches`), message and link expressions (`#{...}`, `@{...}`),
 preprocessing (`__${...}__`), inserting from anything but `email/fragments` or from a computed
 name, unescaped output in HTML (`th:utext` and `[(...)]`), an empty template, a half over 65,536
-characters, and an expression over 1,000 characters. The renderer resolves only these templates
-by name; it cannot read a file, the classpath or a URL.
+characters, an expression over 1,000 characters, and from 0.0.9 an inline list. The renderer
+resolves only these templates by name; it cannot read a file, the classpath or a URL.
+
+A rendering is also held to how much work it does, so a short template that loops inside loops
+cannot hold a thread or exhaust the memory. From 0.0.8 it stops at two million expressions
+evaluated or 32 MB written. From 0.0.9 also at 1,000 operations in any one expression, 32 MB
+produced by expressions (kept in a `th:with` or not), a joined list of 1 MB, and a time limit: 60
+seconds for a message being sent, 5 seconds for a preview or the check before a save. Past any of
+these the template is refused as one that *does too much*. Two previews or saves render at once on
+each replica; a third is turned away and can be tried again a moment later. Before 0.0.9 a short
+draft previewed by an auditor could stop the application. From 0.0.8 the checks read `th:`
+attributes in any case (`TH:UTEXT`, `data-th-utext`), as Thymeleaf does; before, a capitalised one
+got past them.
 
 !!! tip "Braces in CSS"
     `${`, `*{`, `#{`, `@{` and `~{` are read as expressions wherever they appear, inside `<style>`
@@ -351,6 +472,12 @@ only); a star marks members who run the project. A project administrator:
 Making someone a project administrator also makes them a member. Stepping down leaves them a
 member; leaving the project gives up the role. Both are recorded on the person's audit trail.
 
+From 0.0.9 project names are unique whatever their case: creating or renaming a project to a name
+that differs from another only in case is refused (projects that already did keep their names).
+The buttons that change a project are offered only to those who may use them, so readers and
+auditors are no longer shown buttons that fail. Joining or leaving a large project no longer
+loads the whole project.
+
 ## Managing points of contact and addresses
 
 ### Server contacts
@@ -369,7 +496,13 @@ Who may edit a given server's contacts:
 | An administrator | Always |
 | Anyone signed in | Only when `contact-editors: AUTHENTICATED` |
 
-Anyone else receives a 403 and the UI hides the controls.
+Anyone else receives a 403 and the UI hides the controls. An auditor is not offered contact
+editing, the endpoint probe or the post-quantum TLS test (from 0.0.8), or address edits (from
+0.0.9), even with `contact-editors: AUTHENTICATED`.
+
+A bulk addition from the Certificates page for a person who is not in the directory is refused as
+a whole (from 0.0.9), and a server where the same contact was added at the same moment is reported
+as already having it.
 
 ### Addresses a person answers to
 
@@ -397,8 +530,18 @@ Two jobs change data permanently. Both are off by default and both have previews
 | **Certificate clean-up** (deletes expired/revoked certificates **from the directory**) | `GET /api/v1/sync/certificate-cleanup/preview` | `POST /api/v1/sync/certificate-cleanup` | Does nothing unless `certificate-cleanup.enabled: true`. Capped at `max-per-run`; revoked first; one audit record per certificate removed. Needs write on the certificate attribute. From 0.0.4 a revoked certificate becomes removable `revoked-after` (7 days) after it was first found revoked, and one that could not be removed is tried again behind the rest |
 
 From 0.0.4 the two previews, and the run log (`GET /api/v1/sync/runs`), are for administrators and
-auditors; before, any signed-in user could read them. A pruned entry takes the contacts and
-addresses added here and its project memberships with it.
+auditors; before, any signed-in user could read them. From 0.0.9 a `HEAD` request on them is held to
+the same rule; before, it got past it. A pruned entry takes the contacts and addresses added here
+and its project memberships with it.
+
+From 0.0.8 certificate clean-up deletes a revoked certificate only where the revocation is provably
+the authority's: an OCSP answer, or a CRL whose signature checked out against
+`revocation.issuer-directory`. A certificate revoked only according to a list nobody could verify
+(every list, while no issuer certificates are configured) is left in the directory, logged and
+counted as `unverified` in the run's result; it still goes once it has been expired for
+`expired-after`. Nor is one whose latest check went unanswered. Each removal's audit record is
+committed as soon as the directory accepts the change, so a cache update that fails afterwards
+cannot take it back; that entry counts as `failed`, and the next sweep tidies the cache.
 
 !!! danger
     Certificate clean-up removes values from somebody else's system of record and cannot be undone

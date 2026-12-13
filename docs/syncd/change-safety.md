@@ -6,8 +6,8 @@ engine can also act at a set time: an attribute that applies from a start date, 
 disabled at once and deleted ninety days later, a group that expires. All of this is new in syncd
 0.4.0. This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`,
 commit `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit
-`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`,
-the latest release); 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
+`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and
+0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release); 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
 record](master-user-record.md) uses its thresholds: an `add_threshold` holds a first load's adds,
 and a `modification_threshold` the values a hash key's change rewrites). 0.9.1
 changes three things for a publication whose view asks a registry: the thresholds
@@ -20,7 +20,8 @@ publication's entries to a target that lost its data and goes round some of the 
 a restart, does not keep an approval across one, and has a rebuild of a view's correlation hold
 its publications' deletes ([Modification and add thresholds](#modification-and-add-thresholds),
 [Approving](#approving)). 0.9.4 changes nothing here (it writes the thresholds' count once per
-commit instead of once per exported change). 0.5.0 added group
+commit instead of once per exported change), and neither does 0.10.0, whose fixes to large groups
+written in full (a drift revert, `syncd push`) are in [Connectors](connectors.md). 0.5.0 added group
 reviews that reach a person, `placeholder_member`, leavers stripped of groups syncd does not
 manage, unique `sAMAccountName`s, and held changes kept in the store; 0.5.1 checks deletion
 thresholds as strictly as the others, follows `effective()` dates in group filters and join

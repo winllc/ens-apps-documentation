@@ -13,16 +13,16 @@ ways to install it:
 !!! note "syncd"
     syncd's pipeline differs from the others'. On a version tag it uploads the release to the same
     bucket, under `syncd/<version>/`, so syncd appears on the **Downloads** page like the other products
-    (from 0.5.0; the latest is 0.9.4): offline bundles (`.tar.gz`, x86_64 and aarch64, each also as
+    (from 0.5.0; the latest is 0.10.0): offline bundles (`.tar.gz`, x86_64 and aarch64, each also as
     a FIPS build), `.deb` and `.rpm` packages for a Linux host with systemd, the `syncd-capture` package
     for directory servers, CycloneDX SBOMs (`.cdx.json`), and `SHA256SUMS`. With the release key set it
     also signs `SHA256SUMS` (`SHA256SUMS.asc`) and the `.rpm` files and publishes apt and dnf
-    repositories; every release so far (0.5.0 to 0.9.4) was built without it, so they are **unsigned**
+    repositories; every release so far (0.5.0 to 0.10.0) was built without it, so they are **unsigned**
     and there are no repositories yet. From 0.5.4 the GitHub release carries the same files.
     (0.5.2 was published as container images and a Helm chart only; nothing was published as 0.5.3;
     0.6.1's images and chart were not published; 0.7.0's images were pushed and signed, but its Helm
     chart was not. From 0.7.1 the images and the chart of each release are published, and the
-    newest on ghcr.io are 0.9.4's.) Check a download as in
+    newest on ghcr.io are 0.10.0's.) Check a download as in
     [syncd's install guide](syncd/install.md#verifying-a-release). The container images `ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console` (amd64 and arm64,
     with `-fips` tags) and the Helm chart `oci://ghcr.io/winllc/charts/syncd` are signed
     with cosign as below, from the repository `winllc/ldap-sync-merge-view`. See
@@ -65,15 +65,15 @@ Each version holds these files:
 | ReadyRoom | `readyroom` | `oci://ghcr.io/winllc/charts/readyroom` |
 | RSA Operations Portal | `rsa-operations-portal` | `oci://ghcr.io/winllc/charts/rsa-operations-portal` |
 
-The newest version tagged in each product's repository, as of 25 November 2026 (CertAlert: 3
-December 2026). The **Downloads** page is the authority on what is available:
+The newest version tagged in each product's repository, as of 13 December 2026. The
+**Downloads** page is the authority on what is available:
 
 | Product | Newest version | Notes |
 |---|---|---|
-| CertAlert | 0.0.7 | Its `SHA256SUMS` is not signed: see [CertAlert 0.0.7](#certalert-007). 0.0.3 and 0.0.4 were tagged but have no download: see [below](#versions-without-a-download) |
-| Directory Services Portal | 0.0.11 | |
-| ReadyRoom | 0.0.11 | |
-| RSA Operations Portal | 0.0.3 | |
+| CertAlert | 0.0.9 | Its `SHA256SUMS` is not signed: see [Checksums not signed so far](#checksums-not-signed-so-far). 0.0.3 and 0.0.4 were tagged but have no download: see [below](#versions-without-a-download) |
+| Directory Services Portal | 0.0.14 | Its `SHA256SUMS` is not signed: see [Checksums not signed so far](#checksums-not-signed-so-far) |
+| ReadyRoom | 0.0.13 | Its `SHA256SUMS` is not signed: see [Checksums not signed so far](#checksums-not-signed-so-far) |
+| RSA Operations Portal | 0.0.3 | Its `SHA256SUMS` is not signed: see [Checksums not signed so far](#checksums-not-signed-so-far) |
 
 ### Verifying
 
@@ -94,7 +94,8 @@ its fingerprint against the one ENS Solutions gave you separately, not against a
 download itself.
 
 **A release with no `SHA256SUMS.asc`** was built without ENS Solutions' signing key: the release
-pipeline then uploads `SHA256SUMS` unsigned. Step 2 still shows that each file arrived complete
+pipeline then uploads `SHA256SUMS` unsigned. So far that is every release (see
+[Checksums not signed so far](#checksums-not-signed-so-far)). Step 2 still shows that each file arrived complete
 and matches the checksums, but nothing in the download proves who made them. Ask ENS Solutions to
 confirm the checksums over another channel before installing, and verify the images and the chart
 with cosign (next section), which does not depend on that key.
@@ -160,6 +161,26 @@ fails for them), and no bundle, SBOM or checksum file was uploaded, so neither v
 **Downloads** page. Use 0.0.5 or later, whose release signs by the registry's digest. 0.0.5 is
 0.0.4's code with that one change to the release pipeline, so everything these pages say arrived
 in CertAlert 0.0.4 reaches a release-package installation with 0.0.5.
+
+#### Checksums not signed so far
+
+No release of CertAlert, the Directory Services Portal, ReadyRoom or the RSA Operations Portal has
+been built with ENS Solutions' signing key yet: every release run so far went without
+`RELEASE_GPG_PRIVATE_KEY` and skipped the signing step, so no version on the **Downloads** page
+has a `SHA256SUMS.asc`. syncd's releases are unsigned too (see the note at the top of this page).
+Apart from that signature, the releases since 25 November 2026 were published in full:
+
+| Release | Tagged | Published |
+|---|---|---|
+| CertAlert 0.0.8, 0.0.9 | 5 and 12 December 2026 | The image, signed with cosign, with its SPDX SBOM attestation and a build-provenance attestation; the Helm chart, signed; the bundle, the chart's `.tgz`, `sbom-cert-alert.spdx.json`, `sbom-postgres.spdx.json` and `SHA256SUMS` under `cert-alert/<version>/` |
+| Directory Services Portal 0.0.12, 0.0.13, 0.0.14 | 25 and 29 November, 13 December 2026 | Both images, each signed with its SPDX SBOM attestation; the Helm chart, signed; the bundle, the native package, the chart's `.tgz`, the two images' SBOMs and `SHA256SUMS` under `directory-services-portal/<version>/` |
+| ReadyRoom 0.0.12, 0.0.13 | 7 and 13 December 2026 | The image, signed with its SPDX SBOM attestation; the Helm chart, signed; the bundle, `readyroom-helm-<version>.tgz`, `sbom-in-n-out-work.spdx.json`, `sbom-postgres.spdx.json` and `SHA256SUMS` under `readyroom/<version>/` |
+
+Each run also updated its product's `latest.txt`. The GitHub releases of these versions have no
+files attached: the files are in the bucket only, which the **Downloads** page reads. As for any
+[release with no `SHA256SUMS.asc`](#verifying): run `sha256sum -c SHA256SUMS`, confirm the
+checksums with ENS Solutions over another channel before installing, and verify the images and
+the chart with cosign, which does not depend on the GPG key.
 
 #### CertAlert 0.0.7
 

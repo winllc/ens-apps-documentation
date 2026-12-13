@@ -32,7 +32,9 @@ Where to set them:
 | `LDAP_STARTTLS` | `portal.ldap.start-tls` | `false` | Upgrade plain `ldap://` connections with StartTLS |
 | `LDAP_TLS_REJECT_UNAUTHORIZED` | `portal.ldap.tls-reject-unauthorized` | `true` | Verify the server certificate and check the host name, for `ldaps://` and StartTLS alike. The certificate must chain to a CA in the trust store given to the JVM, or in the JDK's own `cacerts` when none is given; see [LDAPS with a private CA](#ldaps-with-a-private-ca). `false` trusts any certificate (testing only) |
 | `LDAP_TIMEOUT_MS` | `portal.ldap.timeout-ms` | `10000` | Connect and response timeout in milliseconds. From v0.0.9, while the directory can't be reached, requests don't each wait for it: after a failed attempt to connect, every call to that directory fails at once with the same error for 5 seconds, then one request tries again while the others still fail at once |
-| `LDAP_POOL_SIZE` | `portal.ldap.pool-size` | `10` | Maximum connections in the service-account pool |
+| `LDAP_POOL_SIZE` | `portal.ldap.pool-size` | `10` | Maximum connections in the service-account pool. From v0.0.14 it is a hard limit: when all are in use, a request waits for one (at most `LDAP_TIMEOUT_MS`) rather than opening another. Long reads (exports, analyses, dashboards) use at most all but two of them, so page views and saves still get one. Idle connections are checked every minute and replaced after 10 minutes. `ens_dsp_ldap_pool_checkouts_waited_total` rising steadily means the pool is too small |
+| `LIST_SERVER_SORT` (v0.0.14) | `portal.entries.server-sort` | `true` | A directory whose root DSE offers server-side sort and the virtual list view sorts each list view search and returns only the page shown. `false`: the portal always sorts. See [Sorting and paging the list view](#list-view) |
+| `LIST_SORT_MAX_ENTRIES` (v0.0.14) | `portal.entries.sort-max-entries` | `10000` | The most matches the portal reads and sorts itself for a list view, when the directory doesn't sort or refuses to for a search |
 | `LDAP_BIND_DN` | `portal.ldap.bind-dn` | *(empty)* | Service account used for every read and write. The portal enforces its own permissions on top |
 | `LDAP_BIND_PASSWORD` | `portal.ldap.bind-password` | *(empty)* | Password of the service account |
 | `LDAP_BIND_PASSWORD_FILE` | `portal.ldap.bind-password-file` | *(empty)* | A file holding the password. When set and not empty, it is read instead of `LDAP_BIND_PASSWORD`. Preferred: anyone who can inspect the process or container can read its environment. The Helm chart always uses it; the native package sets `/etc/directory-services-portal/ldap-bind-password` |
@@ -109,11 +111,53 @@ opens, but empty.
 `JAVA_TOOL_OPTIONS` is listed in the package `env.template` and can also carry heap settings such as `-Xmx2g`.
 The JVM prints its value in the API log at startup (`Picked up JAVA_TOOL_OPTIONS: ...`), the
 trust store's password included; a trust store holds only CA certificates, which are public.
-The container image starts Java with `-XX:MaxRAMPercentage=75.0`.
+The container image starts Java with `-XX:MaxRAMPercentage=75.0` and, from v0.0.14,
+`-XX:+ExitOnOutOfMemoryError` (in `JAVA_OPTS`): a JVM out of heap stops with exit code 3 and is
+started again, rather than going on with some of its threads dead. If you set `JAVA_OPTS`
+yourself, keep that option in it.
 
 If the directory still isn't reached, the error (in the API log, and for administrators on
 *Admin → LDAP directories* and in `error` of `/api/info`) says which step is wrong: see
 [Operator guide → LDAPS certificate errors](operator-guide.md#ldaps-certificate-errors).
+
+### Sorting and paging the list view (v0.0.14) { #list-view }
+
+Up to v0.0.13 a directory's list view held at most the first 1,000 matches of a search, sorted
+among themselves. From v0.0.14 it sorts and pages the whole search:
+
+- **The directory sorts** when its root DSE offers server-side sort and the virtual list view
+  (Active Directory, 389 Directory Server and Red Hat Directory Server, OpenLDAP with the `sssvlv`
+  overlay) and `LIST_SERVER_SORT` is `true`. Each page is one search, every page can be reached, and
+  the count covers every match.
+- **Otherwise the portal sorts**, also when the directory refuses to sort a search (an attribute it
+  has no ordering rule for, a search larger than it sorts, an account it doesn't let use the
+  controls; the refusal is remembered for 10 minutes, a busy answer for a minute). It reads the sort
+  attribute of up to `LIST_SORT_MAX_ENTRIES` matches (10,000), sorts them and reads the entries of
+  the page shown. Later pages keep that order for up to 60 seconds, per user and per search and
+  sort, and show their entries as they are now; a change made through the portal to that directory,
+  or page 1, reads the order again. With more matches the list shows "10,000+ entries" and says that
+  it holds the first 10,000 the directory returned, sorted among themselves.
+- **How values sort.** When the portal sorts, values are compared without regard to case and
+  spacing, and entries without a value come last in both directions. A directory that sorts uses
+  the attribute's ordering rule and places such entries by its own rule.
+- **What a list sorts on.** An attribute the list shows or its form holds; any other sort parameter
+  sorts by the title attribute. A subtree definition whose base entry matches its own filter is
+  always sorted by the portal.
+- **OpenLDAP** with `sssvlv` has no ordering rule for `cn`, `sn`, `uid`, `mail`, `title` and the
+  other usual person attributes in its standard schema, so it sorts only on such attributes as
+  timestamps and `entryUUID`, and the portal sorts the rest. OpenLDAP also keeps each sorted list on
+  its connection and holds only a few at a time for all its clients (`sssvlv-max`), so the portal
+  closes a connection after a page sorted there, and sorts a search itself for a minute when the
+  directory answers that it is busy.
+- `ens_dsp_entry_list_pages_total{sorted}` counts pages sorted by the `directory` and by the
+  `portal`.
+
+!!! warning "Measure the list view against your directories before production"
+    Sorting every match costs more than sorting the first 1,000. In the release's own benchmark
+    (20,000 people in a local OpenLDAP 2.6 with `sssvlv`, which sorts none of the list's columns
+    itself, so the portal sorts), the first page served 34–35 requests a second to 32 users at
+    once, against 148–152 before; with `LIST_SORT_MAX_ENTRIES=1000`, 333–342. Lower
+    `LIST_SORT_MAX_ENTRIES` if your directories can't sort and the list is too slow.
 
 ## Users, groups and administrators
 
@@ -243,7 +287,7 @@ working.
 | `WEB_TRUSTED_PROXIES` (v0.0.9) | *(environment only)* | *(empty)* | A setting of the [web tier](#web-tier-nginx): the addresses or CIDRs of the proxies in front of it whose `X-Forwarded-For` names the client. The API reads it only to decide whether to warn: while single sign-on is on and it is unset, the API logs a startup WARN, because behind such a proxy every user would share one per-address limit. Give it to the API and the web tier alike (the packages and the chart do) |
 | `ENS_CSP_REPORT_ONLY` | `ens.csp.report-only` | `false` | `true` sends `Content-Security-Policy-Report-Only` instead of `Content-Security-Policy`. Set it on the API **and** the web tier. An escape hatch for a page the policy breaks; report the page and turn it off again |
 | `MAX_HTTP_REQUEST_HEADER_SIZE` | `server.max-http-request-header-size` | `32KB` | Largest request header block. Leaves room for a forwarded client certificate and large SSO cookies |
-| `DATA_DIR` | `portal.data-dir` | `./data` | Where `portal-config.json`, `audit/` and `analysis-results/` are stored. The container image sets `/data` |
+| `DATA_DIR` | `portal.data-dir` | `./data` | Where `portal-config.json`, `audit/` and `analysis-results/` are stored. The container image sets `/data`. From v0.0.14 each save of the configuration keeps the previous version as `portal-config.json.bak` (see [Configuration store](#configuration-store)) |
 | `SEED_DEMO_CONFIG` | `portal.seed-demo-config` | *(unset → `true` in memory mode, else `false`)* | Seed the example forms, definitions, grants, dashboards and analyses into an **empty** store |
 | `SPRING_PROFILES_ACTIVE` | Spring profile | *(none)* | `mtls` makes the API terminate mutual TLS itself (see [below](#api-terminates-mutual-tls-servlet-mode)) |
 
@@ -260,8 +304,9 @@ API through the same origin.
 | `ENS_SESSION_ABSOLUTE_TIMEOUT` | `ens.session.absolute-timeout` | `12h` | A session ends this long after sign-in, whatever its activity |
 | `ENS_SESSION_MAX_PER_USER` | `ens.session.max-per-user` | `0` (no limit) | Concurrent sessions per user. Signing in once more ends the **oldest** session. DISA STIG suggests `3` |
 | `GROUP_REFRESH_INTERVAL` | `portal.group-refresh-interval` | `5m` | How often a signed-in user's groups and administrator status are read again from the directory, checked on their next request. `0`: only at sign-in. If the directory can't be reached, the session keeps its groups; if the account no longer exists, its sessions end. From v0.0.9 they also end when the directory marks the account disabled or locked (`nsAccountLock: true`, Active Directory's ACCOUNTDISABLE flag in `userAccountControl`, or `pwdAccountLockedTime`), as for [API tokens](api-reference.md#api-tokens): within this interval, on the user's next request |
-| `LOGIN_MAX_FAILURES` | `portal.login.max-failures` | `8` | Failed password sign-ins for one user name from one client address before further attempts are refused (HTTP 429, audited as `auth.lockout`). DISA STIG suggests `3` |
+| `LOGIN_MAX_FAILURES` | `portal.login.max-failures` | `8` | Failed password sign-ins for one user name from one client address before further attempts are refused (HTTP 429, audited as `auth.lockout`). DISA STIG suggests `3`. From v0.0.14 the name is compared as directories compare it (compatibility-normalized, case-insensitive), an IPv6 client counts by its /64, a name no user can have is refused without being counted, and of the attempts refused after the limit only the first in the window is recorded |
 | `LOGIN_LOCKOUT_WINDOW` | `portal.login.lockout-window` | `15m` | The window the failures are counted in, from the first failure. The refusal lasts until the window ends |
+| `LOGIN_RATE_LIMIT_PER_MINUTE` (v0.0.14) | `portal.login.rate-limit-per-minute` | `30` | Sign-in attempts (password, certificate, certificate auto sign-in) per client address a minute, in a burst of as many, whatever the user name; acknowledging the consent banner has a limit of its own of the same size. Checked before anything is recorded or the directory is asked. Over it: `429` with `Retry-After` and `"code": "rate_limited"` (auto sign-in shows the reason on the login page instead). Refusals are recorded as failed `auth.login` events collapsed per network block and minute (`details.count`). An IPv6 client counts by its /64; counted across replicas with the shared database. Behind a proxy not in `WEB_TRUSTED_PROXIES` every user shares the proxy's limit (a WARN, at most hourly, when a private address reaches it). `0`: no limit. The web tier has its own limit, `WEB_SIGN_IN_LIMIT_PER_MINUTE` |
 
 - **Idle time is what the user does.** The web client marks its background polling (task progress,
   license and audit status) with the header `X-DSP-Background: 1`, which does not count as activity.
@@ -271,7 +316,19 @@ API through the same origin.
   reason `idle`, `absolute`, `concurrent`, `account-removed` or (from v0.0.9) `account-disabled`. A
   session ended by the concurrent limit gets a plain 401 on its next request.
 - **Lockout counters are held in memory** without a shared database, so a restart clears them.
-  With `DSP_DATABASE_URL` they are in the database and count across instances, like the sessions.
+  From v0.0.14 at most 50,000 name and address pairs are kept: beyond that, counts whose window has
+  passed, and then arbitrary ones, are forgotten early, with a WARN. With `DSP_DATABASE_URL` they are
+  in the database and count across instances, like the sessions.
+- **Every sign-in starts a new session** (v0.0.14): password, certificate and single sign-on alike
+  end the browser's old session and make a new one; only the consent banner's acknowledgement is
+  carried over. Before, the session id changed but the session kept what it held, so a second
+  person signing in in the same browser could keep, for example, the first one's single sign-on
+  administrator mark until the next group refresh. A sign-in that replaces another user's session
+  is audited as `auth.session-expired` with the reason `replaced-by-sign-in`.
+- **The per-user session limit** (`ENS_SESSION_MAX_PER_USER`) also holds, from v0.0.14, when two
+  sign-ins of one user arrive at the same moment (with the shared database, on different replicas):
+  the newest sessions up to the limit are kept. A sign-in that loses such a race can find itself
+  signed out at its next request.
 
 !!! warning "The idle timeout default changed from 480 minutes to 30 minutes"
     - **New installs** get `30m`.
@@ -353,6 +410,32 @@ BANNER_FOREGROUND="#ffffff"
 BANNER_BACKGROUND="#007a33"
 ```
 
+## License checks
+
+The license file, the state directory and the menu entry are described in
+[Licensing](../licensing.md).
+
+| Variable | Property | Default | Description |
+|---|---|---|---|
+| `ENS_LICENSE_RECHECK` (v0.0.14) | `ens.license-recheck` | `2s` | Requests use the license as checked at most this long ago: one check at a time runs in the background (it reads the license file, or the shared database) while requests go on with the last answer, so they never wait for it. A license uploaded on this instance is in force at once; one uploaded on another instance, or a file replaced by hand, within this time. `0s`: every request checks, as before |
+
+**A clock that ran ahead** (v0.0.14). So that setting the clock back doesn't bring an expired
+license back, the installation records the latest time it has seen (from v0.0.9), and checks
+licenses as of a day before it whenever the clock is further behind. A clock that ran ahead (an NTP
+fault, a virtual machine restored with the wrong time) therefore leaves licenses checked as of that
+later time even after it is put right, and the license can read as expired or read-only:
+
+- With the shared database the recorded time is never more than an hour past the **database's**
+  clock, so one replica's clock running ahead no longer moves the others (that replica logs a
+  warning and checks its own licenses against its clock until it is corrected).
+- While licenses are checked as of a later time, the license page says so (*Licenses are checked as
+  of an earlier date than the server's clock*), with both dates, and `ens_license_clock_behind` is
+  `1`. Once the clocks are right, an administrator clicks **Reset the recorded time** (also while
+  read-only): it becomes the clock's time (with the shared database, the later of the server's and
+  the database's clock; never before the release's build date), audited as `license.clock-reset`
+  with both times. Other replicas follow within 30 seconds. It only lowers a time that is more than
+  a day ahead of the clock.
+
 ## Audit log
 
 | Variable | Property | Default | Description |
@@ -365,12 +448,34 @@ BANNER_BACKGROUND="#007a33"
 The other audit settings (`ENS_AUDIT_STDOUT`, `ENS_AUDIT_FILE`, Splunk HEC and syslog) are the same
 in every ENS application. They are described in [Audit logging](../audit-logging.md#settings).
 
+From v0.0.14, in the portal:
+
+- **`{host}` in `ENS_AUDIT_FILE`** is replaced with the host name (the pod's name in Kubernetes).
+  Instances that share the file's directory need a file each, for example
+  `/var/log/ens/directory-portal/audit-{host}.jsonl`, with the forwarder reading `audit-*.jsonl`.
+  The Helm chart refuses an audit file on a shared volume without `{host}` while more than one API
+  pod can run at once (several replicas, or a rolling update).
+- **Stdout and `ENS_AUDIT_FILE` are written on a thread of their own**, in event order, once an
+  event is stored, so a slow reader of the container's stdout no longer slows the request that
+  recorded it. When 10,000 lines are waiting, further lines are dropped from those two outputs only,
+  counted by `ens_audit_output_dropped_total` and logged as an error at most once a minute; the
+  audit store, and Splunk and syslog delivery from it, keep every event. At shutdown the API waits
+  up to 5 seconds for the waiting lines.
+- **Retention** (`ENS_AUDIT_RETENTION_DAYS`) deletes an event stamped later than events recorded
+  after it (a clock that was ahead) together with them. When events older than the period have to
+  stay, because an output has not delivered them or a long run of events carries later times, it
+  records `audit.retention-blocked` and logs a warning. Pruning no longer holds up audited actions:
+  they wait only for the moment the pruned files are swapped in.
+- **The audit files** (without the shared database) stay open, and events written at the same time
+  share one sync to disk. An event is still acknowledged, searchable and forwarded only once it is
+  on disk.
+
 ## Metrics and data analysis
 
 | Variable | Property | Default | Description |
 |---|---|---|---|
 | `METRICS_MAX_ENTRIES` | `portal.metrics.max-entries` | `100000` | Most entries one chart or analysis source reads. Larger results are marked partial/truncated |
-| `METRICS_CACHE_SECONDS` | `portal.metrics.cache-seconds` | `60` | How long the server reuses computed charts. `0` disables the cache; **Refresh** always recomputes. From v0.0.11 the web client keeps the results of the metrics home page, the overviews and the dashboards itself until the user clicks **Refresh** (or reloads the browser page), so for those pages this setting only matters after a reload; the explorer and the dashboard editor's preview use it as before |
+| `METRICS_CACHE_SECONDS` | `portal.metrics.cache-seconds` | `60` | How long the server reuses computed charts. `0` disables the cache; **Refresh** always recomputes. From v0.0.11 the web client keeps the results of the metrics home page, the overviews and the dashboards itself until the user clicks **Refresh** (or reloads the browser page), so for those pages this setting only matters after a reload; the explorer and the dashboard editor's preview use it as before. From v0.0.14 any change to the portal's configuration (a definition, a form, the schema, any administrator's change; on other API instances within `DSP_CONFIG_REFRESH`) makes the next request compute afresh instead of answering from this cache. Changes to the directory's entries still show after this time, or at once with **Refresh** |
 | `METRICS_WAIT_MILLIS` | `portal.metrics.wait-millis` | `2000` | Metrics that take longer continue as a background task and notify when ready |
 | `ANALYSIS_MAX_ISSUES` | `portal.metrics.max-issues` | `50000` | Most individual findings an analysis run keeps. Counts always cover every entry |
 
@@ -382,7 +487,13 @@ in every ENS application. They are described in [Audit logging](../audit-logging
 | `JOBS_ANALYSIS_THREADS` | `portal.jobs.analysis-threads` | `2` | Worker threads for analyses (separate pool, so a long analysis never holds up dashboards) |
 | `JOBS_MAX_ACTIVE_PER_USER` | `portal.jobs.max-active-per-user` | `5` | Tasks one user may have running or queued at once |
 | `JOBS_RETAIN_MINUTES` | `portal.jobs.retain-minutes` | `1440` | How long finished tasks and their results are kept in memory |
-| *(none in `application.yml`)* | `portal.jobs.max-jobs` | `500` | Upper bound on tasks kept in memory (minimum 50). Can be set through Spring's relaxed binding, for example `PORTAL_JOBS_MAX_JOBS` |
+| *(none in `application.yml`)* | `portal.jobs.max-jobs` | `500` | Upper bound on tasks kept in memory (minimum 50). Can be set through Spring's relaxed binding, for example `PORTAL_JOBS_MAX_JOBS`. From v0.0.14 it also bounds the analyses and imports waiting for a thread: past it a new one is refused (429) until some finish |
+| `JOBS_METRICS_TIMEOUT_MINUTES` (v0.0.14) | `portal.jobs.metrics-timeout-minutes` | `10` | A metrics computation (dashboard, overview, explorer) still running after this long stops, and its task fails |
+| `SPRING_TASK_SCHEDULING_POOL_SIZE` (v0.0.14) | `spring.task.scheduling.pool.size` | `4` | Spring Boot's own setting: threads for the scheduled jobs (entry expiry notices, audit retention, the group access jobs, clean-ups), so one long run no longer delays the others. Before v0.0.14 they shared one thread |
+
+From v0.0.14 one user's metrics tasks use at most half of `JOBS_METRICS_THREADS`; their other
+tasks wait their turn (shown as queued) instead of taking every thread. Cancelling a task that
+hasn't started removes it at once, with what it holds (an import's uploaded file).
 
 With the shared database, from v0.0.9, the tasks of an API instance that stops (an upgrade, a crash)
 are marked failed about 30 seconds later ("The server running it stopped before it finished") and
@@ -403,13 +514,17 @@ limit is counted across replicas. It also adds `SSO_OIDC_PROVIDER_LOGOUT` and
 `SSO_SAML_SINGLE_LOGOUT` (sign out at the provider too; `false` unless set, `true` in new
 installations); see [Single sign-on → Settings](single-sign-on.md#settings) and
 [Signing out](single-sign-on.md#signing-out). v0.0.9 adds `SSO_SAML_METADATA_REFRESH` (`1h`): how
-long the identity provider's SAML metadata is used before it is read again.
+long the identity provider's SAML metadata is used before it is read again. From v0.0.14 a sign-in
+request in flight is kept 5 minutes (was 10); when `SSO_MAX_PENDING_REQUESTS` are pending, the
+oldest request of the client address holding the most is dropped to make room, so no start is
+refused for room any more, in memory and in the shared database alike (Flyway V14 adds the column
+that records each request's client). IPv6 clients count by their /64 for both settings.
 
 ## Integration API, webhooks, import and export
 
 | Variable | Property | Default | Description |
 |---|---|---|---|
-| `API_TOKEN_MAX_DAYS` | `portal.integration.api.max-token-days` | `365` | The longest lifetime an administrator may give an API token |
+| `API_TOKEN_MAX_DAYS` | `portal.integration.api.max-token-days` | `365` | The longest lifetime an administrator may give an API token, and from v0.0.14 an audit pull token (see [Admin guide → Audit log](admin-guide.md#audit-log)) |
 | `API_RATE_LIMIT_PER_MINUTE` | `portal.integration.api.rate-limit-per-minute` | `120` | Requests per minute per token, unless the token sets its own; counted per API replica |
 | `API_FAILED_TOKEN_LIMIT_PER_MINUTE` | `portal.integration.api.failed-token-limit-per-minute` | `30` | Bad tokens one client address may present a minute before getting 429. From v0.0.4 counted across replicas with the shared database (`dsp_rate_limit`) |
 | `DSP_SECRETS_KEY`, `DSP_SECRETS_KEY_FILE` (v0.0.4) | `portal.secrets.key`, `portal.secrets.key-file` | empty; new installations get one | The key webhook signing secrets are stored encrypted with: 32 random bytes in base64 (`openssl rand -base64 32`). Every replica needs the same key; keep a copy apart from your backups. See [Webhooks → Encrypted signing secrets](webhooks.md#encrypted-signing-secrets) |
@@ -428,12 +543,13 @@ Helm: `integrations.api.*`, `integrations.webhooks.*` and `integrations.transfer
 [API reference](api-reference.md#integration-api-apiv1), [Webhooks](webhooks.md) and
 [Import and export](import-export.md).
 
-## Entry expiry (next release) { #entry-expiry }
+## Entry expiry (v0.0.13) { #entry-expiry }
 
 For entries that end on a date, such as contractors and guests. In the form, give the end
-date field the format **Date** (`yyyy-mm-dd`; a generalized time such as `20261231000000Z` is
-read too), and have a field holding the sponsor's DN (the format **Distinguished name**, or a
-directory drop down of DNs). On the directory definition, under **Entry expiry**, choose:
+date field the format **Date** (new in v0.0.13: `yyyy-mm-dd`; a generalized time such as
+`20261231000000Z` is read too, and kept in that form when changed), and have a field holding the
+sponsor's DN (the format **Distinguished name**, or a directory drop down of DNs). On the directory
+definition, under **Entry expiry**, choose:
 
 | Setting | Default | What |
 |---|---|---|
@@ -444,10 +560,25 @@ directory drop down of DNs). On the directory definition, under **Entry expiry**
 
 Each day at 06:07 UTC, on one replica, the sponsor of every entry ending within the days of
 warning is mailed, the [`entry.expiring`](webhooks.md) webhook event is sent, and the notice is
-audited as `entry.expiring`. Sponsors find their entries under **Sponsored entries** and move
-the end date out, never in and no further than the longest extension, without write access to
-the definition; the change is audited as `entry.update` with `details.via =
-"sponsor-renewal"`.
+audited as `entry.expiring`. Sponsors find their entries under **Sponsored entries** (in the menu
+once they sponsor something) and move the end date out, never in and no further than the longest
+extension, without write access to the definition; the change is audited as `entry.update` with
+`details.via = "sponsor-renewal"`. Entry expiry is off until a definition names both fields.
+
+From v0.0.14:
+
+- **The daily run reads in pages** (up to 500,000 entries per definition), so a directory's size
+  limit no longer leaves entries out of it, and **Sponsored entries** reads the same way. One
+  notice that fails (mail, webhook or audit) is logged and counted, and the others still go out;
+  it is tried again the next day.
+- **Dates are read in UTC.** A generalized time with an offset counts as its date in UTC
+  (`20261231230000-0500` is 1 January 2027; before, its first eight digits counted). A value must
+  be `yyyy-mm-dd`, `yyyymmdd` (optionally with an hour, minutes and seconds), or a generalized time
+  as RFC 4517 writes it: values such as `20261231garbage`, or an offset written `+05:00`, are
+  refused on save, and a stored value of that kind no longer counts as an end date.
+- **A renewal writes the attribute's syntax.** Where the schema gives the end date attribute the
+  Generalized Time syntax, a sponsor's renewal writes a generalized time, also when the attribute
+  had no value yet (before, `yyyy-mm-dd`, which such a directory refuses).
 
 Mail needs an SMTP server:
 
@@ -462,7 +593,7 @@ Mail needs an SMTP server:
 With the Helm chart, set them in `api.extraEnv`. The mail server is not part of the portal's
 health checks.
 
-## Governed mode (next release) { #governed-mode }
+## Governed mode (v0.0.13) { #governed-mode }
 
 With the ENS identity governance console (syncd's console, see
 [syncd Governance](../syncd/governance.md#access-requests)) deciding who holds which group,
@@ -471,27 +602,48 @@ groups' owners.
 
 | Variable | Property | Default | Description |
 |---|---|---|---|
-| `GOVERNANCE_URL` | `portal.governance.url` | *(empty: off)* | The console's address, e.g. `https://syncd.example.com` |
+| `GOVERNANCE_URL` | `portal.governance.url` | *(empty: off)* | The console's address, e.g. `https://syncd.example.com`. From v0.0.14 it must be https, since the token is sent to it: the API refuses to start with an http address other than a loopback one |
+| `GOVERNANCE_ALLOW_HTTP` (v0.0.14) | `portal.governance.allow-http` | `false` | `true` accepts an http `GOVERNANCE_URL` where something else (a service mesh, a tunnel) encrypts the traffic; a warning is logged at startup |
 | `GOVERNANCE_TOKEN`, `GOVERNANCE_TOKEN_FILE` | `portal.governance.token`, `.token-file` | *(empty)* | A console API token with the scope `governance:delegate` |
 | `GOVERNANCE_SYSTEMS` | `portal.governance.systems` | *(empty)* | `dir-a=<system id>;dir-b=<system id>`, or `*=<system id>`: the governance system each directory's groups belong to. A directory not listed stays ungoverned |
 | `GOVERNANCE_PORTAL_URL` | `portal.governance.portal-url` | `GOVERNANCE_URL` | Where people follow their requests in the console |
 
-Helm: `integrations.governance.url`, `.portalUrl`, `.systems` (a map) and `.token`
-(`value`, or `existingSecret` and `existingSecretKey`).
+Helm: `integrations.governance.url`, `.portalUrl`, `.systems` (a map), `.token`
+(`value`, or `existingSecret` and `existingSecretKey`) and, from v0.0.14, `.allowHttp`.
 
 In a governed directory:
 
 - A request is made in the console on the user's behalf (their login name must be their
   login in the console's identity source), and the portal keeps its record with the
   console's request id. The `group.access-requested` audit event says `governed` and
-  `governanceRequest`.
+  `governanceRequest`. When one console system serves several directories, their logins must be
+  unique across them; from v0.0.14 the API logs a warning at startup naming such a system.
+- From v0.0.14 the portal's record is made first, so a second click, or a request over the limit
+  of open requests, is refused (409) before the console hears of it, and a request the console
+  refuses is removed again. The record's id goes with it as the `Idempotency-Key` header. A request
+  the console has still not confirmed 10 minutes after it was made (the portal stopped in between)
+  is cancelled, so the user can ask again.
 - Owners' approve and reject answer 409 with a link to the governance portal; governed
   requests are not listed under *To review*.
 - Groups the console does not let people ask for (not requestable, or computed by a syncd
   rule) are closed to requests. Lookups are cached for five minutes; when the console cannot
-  be reached, groups show as closed.
+  be reached, groups show as closed. From v0.0.14 a group search waits at most 1.5 seconds for the
+  console: groups it hasn't answered for by then show as closed, and are offered on a later search
+  once its answer has arrived. A lookup times out after 4 seconds and a failure is remembered for a
+  minute; after five failures in a row the portal stops asking for 30 seconds, then tries one
+  lookup.
 - *My requests* mirrors each open governed request's state from the console and links to it.
-  A governed request is withdrawn in the governance portal.
+  A governed request is withdrawn in the governance portal. From v0.0.14 a job does the same every
+  15 minutes for up to 200 open governed requests at a time, taking turns (one instance runs it;
+  it pauses with the license like the other scheduled work), so decisions are followed even
+  when nobody opens the page. A request the console no longer knows is cancelled with the note
+  *The governance console no longer has this request.*, but only once the console has answered
+  for another request in that run or knows the request's group, so a wrong `GOVERNANCE_URL`
+  doesn't close them all.
+- A request's *until* goes to the console as the item's end (`ends_at`, the start of the day
+  after); the console's workflow, not the portal, sets the membership's end. The definition's
+  **Requests expire after (days)** doesn't expire governed requests: the console's timeouts apply.
+- Open groups are not joined at once: in a governed directory every join is a request.
 - Owners still manage members directly. To report those changes to the console, add a
   [webhook](webhooks.md) for `group.membership_changed` to the console's
   `/api/v1/governance/ingest/dsp`, with the secret the console gives when the portal is added
@@ -512,7 +664,7 @@ In a governed directory:
 | `X509_MAPPING` | `portal.x509.mapping` | `filter` | `filter`: search with `X509_USER_FILTER`. `subject-dn`: the certificate subject DN is the user's entry DN |
 | `X509_USER_FILTER` | `portal.x509.user-filter` | `(&(objectClass=inetOrgPerson)(uid={{cn}}))` | The search that finds the user. Placeholders are in the table below. Values are filter-escaped. It must match exactly one user: none, or more than one, signs nobody in |
 | `X509_REQUIRE_CERTIFICATE_MATCH` | `portal.x509.require-certificate-match` | `false` | Also require the presented certificate to be published in the user's `userCertificate` attribute |
-| `X509_AUTO_LOGIN` | `portal.x509.auto-login` | `false` | Sign users in automatically when their browser presents a valid certificate. After an explicit sign-out, automatic sign-in stays off until the user clicks **Sign in with certificate** |
+| `X509_AUTO_LOGIN` | `portal.x509.auto-login` | `false` | Sign users in automatically when their browser presents a valid certificate. After an explicit sign-out, automatic sign-in stays off until the user clicks **Sign in with certificate**. From v0.0.14 only the portal's own page signs in this way (its requests carry `X-DSP-Request`, or the browser says `Sec-Fetch-Site: same-origin`): another site's page can no longer start a session, which under `ENS_SESSION_MAX_PER_USER` could also end the user's own. A script that relied on it sends `X-DSP-Request: 1` |
 | `ENS_X509_ALLOWED_ISSUERS` | `ens.x509.allowed-issuers` | *(empty: any trusted issuer)* | Issuer DNs separated by `;`. Certificates from other issuers are refused, even if a trusted CA chains to them |
 
 Placeholders in `X509_USER_FILTER`. Each can be written `{{name}}` or, as in the other ENS
@@ -545,17 +697,22 @@ certificate sign-in.
 
 ### Revocation checking
 
-DISA STIG requires revocation checking for CAC/PIV sign-in. The default stays `off` so that
-upgrades don't change behaviour, but while certificate sign-in is enabled with revocation off, the
-API logs a warning at startup.
+DISA STIG requires revocation checking for CAC/PIV sign-in. With `ENS_X509_REVOCATION` and
+`ENS_X509_REVOCATION_FAIL` both unset, the API checks client certificates at sign-in with
+`ocsp-then-crl`, soft-fail: a certificate found revoked is refused, and one no OCSP responder or
+CRL answers for signs in with a warning. Set `ENS_X509_REVOCATION_FAIL=closed` to refuse those, as
+DISA STIG expects. The API logs a warning at startup while certificate sign-in is enabled with
+revocation `off`, soft-fail, or the default check without `X509_TRUSTED_CA_FILE` (then no
+certificate can be checked, and each signs in with a warning).
 
 | Variable | Property | Default | Description |
 |---|---|---|---|
-| `ENS_X509_REVOCATION` | `ens.x509.revocation` | `off` | `off`, `ocsp`, `crl` or `ocsp-then-crl` (CRLs when OCSP gives no answer). Needs `X509_TRUSTED_CA_FILE`: the API does not start without it |
+| `ENS_X509_REVOCATION` | `ens.x509.revocation` | *(empty: `ocsp-then-crl`, soft-fail)* | `off`, `ocsp`, `crl` or `ocsp-then-crl` (CRLs when OCSP gives no answer). A mode you set needs `X509_TRUSTED_CA_FILE`: the API does not start without it |
 | `ENS_X509_OCSP_RESPONDER_URL` | `ens.x509.ocsp-responder-url` | *(empty: the certificate's AIA responder)* | Ask this responder instead, for example a local OCSP relay on an air-gapped network |
 | `ENS_X509_CRL_DIR` | `ens.x509.crl-dir` | *(empty)* | A directory of CRL files (DER or PEM), read again when they change. The air-gapped option: with it set, CRL distribution points are **not** fetched |
-| `ENS_X509_REVOCATION_FAIL` | `ens.x509.revocation-fail` | `closed` | `closed`: when the status can't be determined, refuse the sign-in. `open`: allow it and log a warning |
-| `ENS_X509_REVOCATION_CACHE` | `ens.x509.revocation-cache` | `10m` | How long a good or revoked answer is kept, per issuer and serial |
+| `ENS_X509_REVOCATION_FAIL` | `ens.x509.revocation-fail` | *(empty: `open` while `ENS_X509_REVOCATION` is unset, otherwise `closed`)* | `closed`: when the status can't be determined, refuse the sign-in. `open`: allow it and log a warning |
+| `ENS_X509_REVOCATION_CACHE` | `ens.x509.revocation-cache` | `10m` | How long a good or revoked answer is kept, per issuer and serial. From v0.0.14 an undetermined answer is kept 60 seconds (or this, when shorter); `0` keeps none |
+| `ENS_X509_REVOCATION_ALLOWED_HOSTS` (v0.0.14) | `ens.x509.revocation-allowed-hosts` | *(empty)* | Host names (or IP addresses), separated by `;`, of certificates' OCSP responders and CRL distribution points that may be loopback addresses. `ENS_X509_OCSP_RESPONDER_URL` always may. Helm: `x509.revocation.allowedHosts` |
 
 How the checks work:
 
@@ -567,6 +724,16 @@ How the checks work:
   read, at most 3 redirects (to http or https only), OCSP responses up to 1 MB and CRLs up to 32 MB.
   It never connects to link-local, multicast or cloud-metadata addresses. LDAP distribution points
   are skipped. Fetched CRLs are reused until their next update, at most a day.
+- From v0.0.14 a host name is looked up once and the connection goes to the address checked, so
+  a second DNS answer can't send it elsewhere, and redirects stay on the same host. A certificate's
+  responder or distribution point may be a private address but not a loopback one, unless its host
+  is in `ENS_X509_REVOCATION_ALLOWED_HOSTS`. A check gives up after 15 seconds; sign-ins with the
+  same certificate wait for one check, and certificates with the same distribution point for one
+  download; at most 4 fetches run at once, and a responder or distribution point that did not
+  answer is not asked again for 30 seconds. A proxy the JVM is told about (`-Dhttp.proxyHost`,
+  `-Dhttps.proxyHost` in `JAVA_TOOL_OPTIONS`) is used, but **not a proxy that needs a password**:
+  up to v0.0.13 the JVM's own HTTP client fetched them, and a JVM-wide authenticator could answer
+  such a proxy.
 - A refusal is audited as an `auth.login` failure with the reason `certificate revoked` or
   `revocation unknown` (`details.reasonCode` `certificate_revoked` or `revocation_unknown`).
 - With the Helm chart and `networkPolicy.enabled`, the API's egress to OCSP responders and CRL
@@ -661,6 +828,7 @@ directives built from `WEB_TRUSTED_PROXIES` are substituted. The rendered files 
 | `MAX_BODY_SIZE` | `5m` | The largest request body (schema and entry imports), an nginx size such as `10m`. Raise it with the API's `IMPORT_MAX_BYTES`. The container exits if it is not a size |
 | `PUBLIC_HOST` | *(empty)* | The host[:port] users open (the host of `PORTAL_PUBLIC_URL`), sent to the API as `X-Forwarded-Host` instead of the browser's `Host`. Set it with single sign-on. The container exits if it is not a host name with an optional port |
 | `WEB_TRUSTED_PROXIES` (v0.0.9) | *(empty)* | Addresses or CIDRs, separated by commas or spaces, of the proxies **in front of the web tier** (an ingress controller's pod CIDR, a load balancer, a TLS proxy on the Docker host as the web container sees it) whose `X-Forwarded-For` names the client. nginx then takes the client's address from that header (`set_real_ip_from`, `real_ip_header X-Forwarded-For`, `real_ip_recursive on`), for its access log and for what it forwards to the API. See [Behind another proxy](#behind-another-proxy) |
+| `WEB_SIGN_IN_LIMIT_PER_MINUTE` (v0.0.14) | `60` | Sign-in requests (`/api/auth/login`, `/api/auth/x509`, `/api/auth/consent`) per client address a minute that nginx passes to the API, in a burst of as many (`limit_req`); over it, `429` with `"code": "rate_limited"` without reaching the API. `0`: no limit here. Keep it at least twice the API's `LOGIN_RATE_LIMIT_PER_MINUTE` (a sign-in is a consent and a login, which the API counts apart), so the API, which audits refusals, normally answers first. Helm: `web.signInLimitPerMinute`. The native package's nginx site has it fixed at 60 (edit its two `limit_req` lines to change it) |
 
 Behaviour of the bundled server configuration:
 
@@ -671,14 +839,17 @@ Behaviour of the bundled server configuration:
 | Header buffers | `large_client_header_buffers 4 32k` (matches the API's 32 KB) |
 | `/api/` proxy | `proxy_read_timeout 120s`; overwrites `X-Forwarded-For` with `$remote_addr` (the connecting peer, or behind a proxy listed in `WEB_TRUSTED_PROXIES` the client that proxy names), sets `X-Forwarded-Proto` and `X-Forwarded-Host`; sets `X-DSP-Proxy-Secret`. On plain HTTP, removes `X-SSL-Client-Cert` and `X509_HEADER` from client requests, unless `X509_EDGE_TERMINATION=true`. In the mTLS template, sets `X509_HEADER` to the verified certificate |
 | Security headers | The set in [Security headers](#security-headers). On `/api/` the API's copies are hidden, so each header appears once |
-| Caching | `/assets/` expires after 1 year; the app shell (`/`, every client route and `/index.html`) is sent with `Cache-Control: no-cache`, so a browser picks up a new version's files after an upgrade |
+| Sign-in limit (v0.0.14) | `limit_req` per client address on `/api/auth/login`, `/x509` and `/consent`, from `WEB_SIGN_IN_LIMIT_PER_MINUTE` |
+| Caching | `/assets/` (hashed file names) is cached for a year; from v0.0.14 with `Cache-Control: public, max-age=31536000, immutable`, so browsers don't revalidate the files on a reload, and only on successful answers, so a file missing after an upgrade (404) is not cached. The app shell (`/`, every client route and `/index.html`) is sent with `Cache-Control: no-cache`, so a browser picks up a new version's files after an upgrade |
+| Compression | gzip for CSS, JavaScript, JSON and SVG; from v0.0.14 at level 5 (was nginx's default, 1), with `Vary: Accept-Encoding` |
+| Stopping (v0.0.14) | The web image stops nginx with `SIGQUIT`, so requests in progress finish first (`docker stop`, a pod stopping during a rolling update) |
 | Logs | Access log to stdout, error log to stderr |
 
 The container exits at start with a `dsp-entrypoint:` error when the proxy secret contains other
 characters, `X509_PROXY_SECRET_FILE` cannot be read, `X509_HEADER` is not a header name,
 `X509_EDGE_TERMINATION` or `ENS_CSP_REPORT_ONLY` is neither `true` nor `false`, or
 `WEB_TRUSTED_PROXIES` holds something that is not an address or CIDR, or a catch-all such as
-`0.0.0.0/0`.
+`0.0.0.0/0`, or (v0.0.14) `WEB_SIGN_IN_LIMIT_PER_MINUTE` is not a whole number.
 
 !!! tip "Kubernetes"
     nginx doesn't apply DNS search domains, so give `API_URL` a fully qualified service name
@@ -724,7 +895,7 @@ Set `WEB_TRUSTED_PROXIES` to the addresses that proxy connects from, as the web 
 | `WEB_PORT` | `8080` | HTTP port (`docker-compose.yml`) |
 | `HTTPS_PORT` | `8443` | HTTPS port (mTLS overlay) |
 | `HTTPS_PORT_SUFFIX` | `:<HTTPS_PORT>`, empty for 443 | Port shown in redirects |
-| `API_MEMORY_LIMIT` | `1536m` | Memory limit of the API container. The JVM's heap is 75% of it (`-XX:MaxRAMPercentage=75.0`) |
+| `API_MEMORY_LIMIT` | `1536m` | Memory limit of the API container. The JVM's heap is 75% of it (`-XX:MaxRAMPercentage=75.0`). From v0.0.14, out of heap the API stops and Docker restarts it |
 | `WEB_MEMORY_LIMIT` | `256m` | Memory limit of the web container |
 | `JAVA_TOOL_OPTIONS` | *(empty)* | Extra JVM options for the API, for example the [trust store for LDAPS](#ldaps-with-a-private-ca) |
 | `WEB_TRUSTED_PROXIES` | *(empty)* | Proxies in front of the web tier whose `X-Forwarded-For` names the client; given to the web container and the API. See [Behind another proxy](#behind-another-proxy) |
@@ -741,8 +912,9 @@ From v0.0.9 `install.sh` also reads `WEB_TRUSTED_PROXIES` from `portal.env` and 
 site the same way.
 
 In the Docker package, the web container gets `ENS_CSP_REPORT_ONLY`, `WEB_TRUSTED_PROXIES`, `X509_PROXY_SECRET`,
-`X509_HEADER` and `X509_EDGE_TERMINATION` from `.env`; the mTLS overlay fixes the last two (`X-SSL-Client-Cert`,
-`false`).
+`X509_HEADER` and `X509_EDGE_TERMINATION` from `.env`, and from v0.0.14 `WEB_SIGN_IN_LIMIT_PER_MINUTE`
+(`60` when `.env` doesn't set it); the mTLS overlay fixes `X509_HEADER` and `X509_EDGE_TERMINATION`
+(`X-SSL-Client-Cert`, `false`).
 
 Both containers run with all capabilities dropped, `no-new-privileges`, a read-only root file
 system (with tmpfs for the paths they write) and the memory limits above. The Docker package does
@@ -761,14 +933,19 @@ the UI, and it is persisted as one JSON document: `$DATA_DIR/portal-config.json`
 | `schemaCache` | The last schema pulled from the (primary) directory |
 | `schemaCaches` | v0.0.6: the last schema pulled from each other directory, by id |
 | `forms` | Form definitions |
-| `definitions` | Directory definitions, each with its `directory` (v0.0.6) and, for a directory of groups, its [group access](admin-guide.md#group-access) settings (`groups`) |
+| `definitions` | Directory definitions, each with its `directory` (v0.0.6), for a directory of groups its [group access](admin-guide.md#group-access) settings (`groups`) and, from v0.0.13, its [entry expiry](#entry-expiry) settings (`expiry`) |
 | `grants` | Permission grants, each with the `directory` of its subject (v0.0.6) |
 | `dashboards` | Metric dashboards |
 | `analyses` | Saved analyses, including a summary of their last run |
 
 The API reads the file once, at startup, and keeps it in memory. Updates are serialized, applied to
-a copy, and written atomically (a temporary file plus rename). If the file can't be parsed at
-startup, the API fails with `Could not read .../portal-config.json`. Because the API never reads the
+a copy, and written atomically (a temporary file plus rename; from v0.0.14 forced to disk before
+the rename, and the directory after it). From v0.0.14 each save first keeps the previous version
+as `portal-config.json.bak`. A `portal-config.json` that can't be read at startup (a write cut
+short, a typo in a hand edit) is replaced by the backup, with a warning, and the unreadable file is
+kept as `portal-config.json.unreadable`; a start from the backup loses the last save. Without a
+readable backup the API still fails, naming the files; up to v0.0.13 it failed with
+`Could not read .../portal-config.json`. Because the API never reads the
 file again while it runs, only one API process may use a data directory. With a shared database
 (`DSP_DATABASE_URL`) the configuration is a versioned document in PostgreSQL instead: the first
 start imports this file, which is then no longer read or written. See
@@ -786,10 +963,21 @@ Other files in `DATA_DIR`:
 | `analysis-results/<analysis-id>.json` | Latest result of each saved analysis |
 | `group-access-requests.json` | [Group access](admin-guide.md#group-access) requests: open ones, and closed ones for a year (at most 5,000) |
 | `group-membership-expiries.json` | From v0.0.11: the end dates of the group memberships the portal granted for a limited time |
+| `portal-config.json.bak`, `portal-config.json.unreadable` | From v0.0.14: the configuration before the last save, and a configuration that could not be read at startup (see above) |
 
-With the shared database all of these are in the database instead (the group access requests as a
-shared document, the end dates in the table `dsp_group_membership_expiry`). The other files of the data
-directory are listed in [Operator guide → Data and backups](operator-guide.md#data-and-backups).
+With the shared database all of these are in the database instead (from v0.0.14 the group access
+requests in the table `dsp_access_request`, one row each; before, a shared document; the end dates
+in the table `dsp_group_membership_expiry`). A group access file found at the first start with the
+database is imported once and renamed `*.json.imported`. The other files of the data directory are
+listed in [Operator guide → Data and backups](operator-guide.md#data-and-backups).
+
+!!! note "A configuration saved by a newer release (v0.0.14)"
+    With the shared database, during a rolling upgrade, an instance still on the older release that
+    changes the configuration, API tokens, webhooks, access requests or audit API tokens keeps the
+    settings only the newer release knows: what it doesn't read is written back as it was. A
+    configuration stored by a newer release in a format the older one doesn't know is read but not
+    changed there: configuration changes on the older instances answer `409` with
+    `"code": "configuration_newer"` until they are upgraded.
 
 ## Complete example (`.env.example`)
 

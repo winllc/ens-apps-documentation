@@ -42,15 +42,17 @@ screens) see the [Admin guide](admin-guide.md); for symptoms and fixes see
 
 Shutdown is graceful (`server.shutdown: graceful`, 30s per phase): in-flight requests finish and
 the changelog connector stops between changes rather than mid-batch. In the container the JVM is
-PID 1 and receives `SIGTERM` directly.
+PID 1 and receives `SIGTERM` directly. From 0.0.9 the release package gives it 45 seconds
+(`stop_grace_period`) before Docker or Podman kills it, rather than their default 10, so a stop or
+an upgrade during a sweep lets it finish its page.
 
 ## Health checks
 
 | Endpoint | Access | Use |
 |---|---|---|
 | `/actuator/health/liveness`, or `/livez` | public | **Liveness probe**: the process alone (`livenessState`) |
-| `/actuator/health/readiness`, or `/readyz` | public | **Readiness probe**: the database (`db`) and a writable audit log (`auditLog`, the `ENS_AUDIT_FILE` output when it is set). Not the directory |
-| `/actuator/health` | public (details for admins only) | Aggregate, **includes the LDAP indicator**: `DOWN` when the directory is unreachable |
+| `/actuator/health/readiness`, or `/readyz` | public | **Readiness probe**: a writable audit log (`auditLog`, the `ENS_AUDIT_FILE` output when it is set). From 0.0.9 not the database (`db`), which 0.0.7 and 0.0.8 included; not the directory |
+| `/actuator/health` | public (details for admins only) | Aggregate, **includes the database and the LDAP indicator**: `DOWN` when either is unreachable. Its components are shown only to administrators; before 0.0.9, to anybody signed in |
 | `/actuator/info` | public | Application info |
 | `/actuator/metrics`, `/actuator/loggers` | `ROLE_ADMIN` | JVM / HTTP metrics; runtime log levels |
 | `/actuator/prometheus` | public, **management port only** | Prometheus metrics; see [Monitoring](#monitoring) |
@@ -61,8 +63,16 @@ where health and Prometheus are open without signing in. Never publish it beyond
 network.
 
 The directory is left out of readiness on purpose: everything is served from the cache, and
-certificates sign in from it. To make a directory outage take CertAlert out of service, set
-`MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE=readinessState,db,auditLog,ldap`.
+certificates sign in from it. From 0.0.9 so is the database: every replica shares it, so a slow
+database or a busy connection pool would fail every replica's probe at once and leave the load
+balancer with nothing to send to, where waiting a few seconds would have served the page. A
+database that is down is still `DOWN` in `/actuator/health`, for monitoring. To make either take
+CertAlert out of service, set
+`MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE=readinessState,auditLog,db,ldap` (or just one
+of the two).
+
+From 0.0.9 readiness also turns `DOWN` while the audit file cannot be written, for example a full
+volume or one with under a megabyte free, not only when its permissions forbid it.
 
 !!! warning "Probe liveness/readiness, not the aggregate"
     The aggregate `/actuator/health` turns `DOWN` whenever the directory is unreachable. That is
@@ -73,7 +83,10 @@ certificates sign in from it. To make a directory outage take CertAlert out of s
 
     - The release package's `docker-compose.yml` checks `/livez` on port 8080, over HTTP and
       then HTTPS, so it keeps working once TLS is on. `docker compose ps` shows the result. The
-      image's own `HEALTHCHECK` calls `/livez` too.
+      image's own `HEALTHCHECK` calls `/livez` too, and from 0.0.9 also tries HTTPS. From 0.0.9
+      both allow a start 10 minutes (before, the compose file allowed 2), for an upgrade's
+      migrations on a large database, and `install.sh` waits up to `CERT_ALERT_START_WAIT` (900
+      seconds) for it.
     - The Helm chart sets liveness, readiness and startup probes on the liveness and readiness
       endpoints, on the metrics port when `metrics.enabled` (the default) and otherwise on the
       application's port. Tune them with `livenessProbe.*`, `readinessProbe.*` and
@@ -143,6 +156,11 @@ Log lines worth knowing:
 | `Gave up on the <kind> email "..." to ... after N attempt(s) over 3d: ...` | A message reached `give-up-after` and will not be sent |
 | `Email is queued but no mail server is configured (spring.mail.host); it waits until one is` | Email is enabled without `SPRING_MAIL_HOST` |
 | `Removed N read notification(s)` | Notification retention ran |
+| `No allowed base DNs are set, so no notifications are sent to anybody. ...` | From 0.0.8, at startup and at every round-up: nobody is notified about anything until an administrator adds an allowed base DN. See [Admin guide → Allowed base DNs](admin-guide.md#allowed-base-dns) |
+| `Started the allowed base DN list from the configuration: N base DN(s)` | From 0.0.8: `cert-alert.notifications.allowed-base-dns` started an empty list |
+| `cert-alert.ldap.sync.enabled is false, so nothing is scheduled: the sweeps, and also ...` | From 0.0.8, at startup: the scheduler is off, and the line names every job that only runs when started through the API |
+| `The PostgreSQL session time zone is ..., not UTC: ...` | From 0.0.9: startup stopped. See [Configuration → Profiles](configuration.md#profiles) |
+| `Validate failed: ... Detected failed migration to version NN ...` | A migration that builds an index `CONCURRENTLY` (`V42`, `V43`, `V46`, `V49`) was interrupted. See [Upgrades](#upgrades) |
 | Alert summaries at `WARN` / `ERROR` | The logging alert channel (`ERROR` = critical severity) |
 
 ## Scheduled jobs
@@ -173,7 +191,17 @@ ran them all on one thread. See [Configuration → Scheduler threads](configurat
 !!! danger "`cert-alert.ldap.sync.enabled: false` stops everything"
     The single scheduler bean is conditional on `cert-alert.ldap.sync.enabled`. Setting it to
     `false` disables **all** scheduled jobs above (not just the sweeps), including revocation and
-    the round-up. Use it only when you intend to drive jobs through the API.
+    the round-up. Use it only when you intend to drive jobs through the API. From 0.0.8 a startup
+    warning names every job it turns off.
+
+**A job whose lock lapses stops.** A replica that dies holding a job's lock releases it after
+`cert-alert.cluster.lock-at-most-for` (10 minutes; renewed while the job runs). From 0.0.8 a job
+whose lock could not be renewed before it ran out (the database failed over, say) stops at its
+next page or batch and is recorded as failed, rather than carrying on beside another replica's
+run. From 0.0.9 the lock is renewed at a quarter of its length, a failed renewal is tried again
+within seconds, every statement on the lock table times out after at most 15 seconds, and a job
+also stops once its lock has run out by its own replica's clock. The changelog connector and the
+audit outputs, which ask for their lock every few seconds, log finding it taken at `DEBUG`.
 
 Every directory job run has a status: `RUNNING`, `COMPLETED`, `COMPLETED_WITH_ERRORS` or
 `FAILED`, with counts (entries seen/created, certificates cached/removed, alerts raised, entries
@@ -261,9 +289,31 @@ When `cert-alert.ldap.changelog.enabled: true`:
 - It re-reads each changed entry rather than replaying the LDIF; applying is idempotent.
 - Each poll takes a lock in the database, so with several replicas one polls at a time.
 - If the directory has trimmed changes past the stored position, it triggers a full sweep
-  (`full-sync-on-gap`) and counts it in `gapsDetected`.
-- Status: `GET /api/v1/changelog` (position, lag, counters, last error). Pages show a header
-  badge: **Live · change N**, **N changes behind**, or **Connector stopped**.
+  (`full-sync-on-gap`) and counts it in `gapsDetected`. From 0.0.9 the position moves only once
+  that sweep has finished, to the newest change the directory had recorded when it began, so a
+  sweep that fails, or a restart part-way through, leaves the gap for the next poll to recover.
+- From 0.0.9 a **reset** is handled the same way: where the stored position is past the
+  directory's `lastChangeNumber` (a changelog re-initialised or restored from a backup, or a
+  connection that moved to another server, whose changelog numbers its own changes), the
+  connector sweeps and follows that numbering from then on. Until it has, `lag` is negative.
+- From 0.0.9 a directory that publishes no `firstChangeNumber` and `lastChangeNumber`, or will not
+  show them to the service account, is followed without them, with one warning in the log; gaps
+  and resets cannot be detected then. A bounds read that fails because the directory cannot be
+  reached is a failed poll, retried with back-off.
+- From 0.0.8 a poll reads a bounded window of change numbers (the `{1}` in
+  [`filter`](configuration.md#changelog-connector-cert-alertldapchangelog)), and, where the
+  directory publishes `lastChangeNumber`, reads again by number any change the window did not
+  return. A change that fails because the directory or the database did is retried with back-off
+  rather than stepped over; one that fails for another reason, or five times in a row, is counted
+  as an error and stepped over. Entries are cached under the name a sweep gives them, not the
+  changelog's spelling of it, so no entry is cached twice.
+- From 0.0.8 its full sweeps take the same locks as the scheduled and manual sweeps and are
+  audited as jobs; where one is already running, the connector waits for it. From 0.0.9 every row
+  it deletes is recorded as `entry.removed`.
+- Status: `GET /api/v1/changelog` (position, lag, counters, last error). From 0.0.9 the header
+  badge, and its status request, appear only while the connector is switched on (and licensed):
+  **Live · change N**, **N changes behind**, **Ahead of the directory** (from 0.0.9: after a
+  reset, until the new numbering is followed) or **Connector stopped**.
 - The service account needs read access to `cn=changelog`, which is usually a separate grant from
   read access to the data tree.
 
@@ -279,6 +329,11 @@ exist **only** in CertAlert's database:
 | `user_email_alias` | Addresses added to people (personal and group) |
 | `project`, `project_user`, `project_server`, `project_admin` | Projects, membership, project administrators |
 | `notification`, `notification_setting` | Notifications and the round-up lead-days setting |
+| `allowed_base_dn` | From 0.0.8: the allowed base DNs notifications are sent about. Without them nobody is notified |
+| `email_template_version` | From 0.0.7: the email templates edited in the browser, every version |
+| `pqc_policy_setting`, `pqc_endpoint_test`, `pqc_snapshot` | From 0.0.7: the post-quantum framework and dates chosen, the TLS test results, and the daily counts behind the trend |
+| `api_token`, `webhook_endpoint`, `webhook_delivery` | API tokens (their hashes), webhooks and their delivery log. The webhooks' secrets and URLs need the webhook secret key to be read |
+| `saved_view`, `scheduled_report` | Saved views of the Certificates page, and scheduled reports |
 | `audit_event`, `audit_chain_head` | The audit trail (`ens-audit/1`, hash-chained) and the chain's newest sequence number and hash |
 | `audit_delivery`, `audit_api_token` | How far each audit output (Splunk HEC, syslog) has delivered; the pull API's tokens |
 | `outbound_email` | Email waiting to be sent, and what became of recent messages |
@@ -455,7 +510,15 @@ once that has committed. When the mail server is down:
 - after three days a message is given up on, with an error in the log;
 - the Notifications page says the round-up's messages "could not be sent and are queued to try
   again", with the reason, rather than reporting them as sent;
-- a notification is marked emailed only when its message actually goes.
+- a notification is marked emailed only when its message actually goes;
+- from 0.0.8 a background pass sends at most 50 messages and then asks for another, so a backlog
+  goes out a batch at a time, with a round-up's own messages let in between batches;
+- from 0.0.8 a message the mail server took but that could not be recorded as sent is tried three
+  times over a few seconds, and then logged at `ERROR`: it is sent again when its ten-minute claim
+  lapses;
+- from 0.0.9 a round-up run while another replica is sending leaves its messages to that replica's
+  pass and says so (*N message(s) queued; another replica is sending*), counting them as `deferred`
+  rather than `emailsSent`. Before 0.0.9 they were reported as emailed.
 
 Watch `ens_certalert_mail_outbox{state="pending"}` and `{state="failed"}`. The settings are in
 [Configuration → Mail outbox](configuration.md#mail-outbox-cert-alertmailoutbox).
@@ -491,10 +554,10 @@ and Tomcat metrics:
 | `ens_license_days_remaining` | gauge | Days until the license expires or its grace ends; NaN for a perpetual license |
 | `ens_audit_events_total{category,outcome}` | counter | Events written to the audit trail |
 | `ens_audit_forward_failures_total{output}` | counter | Failed attempts to forward them (`splunk`, `syslog`) |
-| `ens_auth_attempts_total{method,outcome}` | counter | Sign-ins and refusals: `x509` (once per session) or `ldap`; `success` or `failure` |
+| `ens_auth_attempts_total{method,outcome}` | counter | Sign-ins and refusals: `x509` (once per session; from 0.0.8, for requests without a session, once a minute per person and address) or `ldap`; `success` or `failure` |
 | `ens_certalert_certificates{status}` | gauge | Cached certificates by state: `none`, `valid`, `expiring_soon`, `expired` |
 | `ens_certalert_job_last_success_seconds{job}` | gauge | When each job last finished without failing (Unix time), since startup |
-| `ens_certalert_digest_truncated_total` | counter | Round-ups that stopped at `digest.scan-limit` |
+| `ens_certalert_digest_truncated_total` | counter | Round-ups that stopped at `digest.scan-limit`. From 0.0.9 dry runs are not counted (they still log the warning, marked `(dry run)`) |
 | `ens_certalert_revocation_unknown` | gauge | Cached certificates whose authority gave no revocation answer |
 | `ens_certalert_mail_outbox{state}` | gauge | Email `pending` in the outbox, and `failed` (given up on) |
 
@@ -546,8 +609,9 @@ The counts are read from the database at most once a minute.
    these from stored names). Run **Sync directory** after an upgrade to refresh them.
 
 Migrations shipped: `V1` (directory tables) through `V28`; `V29` from 0.0.3; `V30` to `V32`,
-`V37` and `V39` from 0.0.4 (the numbers between are not used); and `V40` and `V41` from 0.0.7.
-The later ones:
+`V37` and `V39` from 0.0.4 (the numbers between are not used); `V40` and `V41` from 0.0.7; `V42`
+to `V44` from 0.0.8; and `V45` to `V49` from 0.0.9. `V42`, `V43`, `V46` and `V49` are Java
+migrations that build indexes `CONCURRENTLY` on PostgreSQL. The later ones:
 
 | Migration | What it does |
 |---|---|
@@ -571,12 +635,49 @@ The later ones:
 | `V39__ens_license_latest_time_seen` (0.0.4) | `ens_license_installation.latest_seen_ms`: the latest time the installation has seen, so a clock set back does not bring an expired license back |
 | `V40__post_quantum_compliance` (0.0.7) | On `cached_certificate`, the key's and signature's OIDs and the post-quantum classification columns, with their indexes; and `pqc_policy_setting`, `pqc_endpoint_test` and `pqc_snapshot`. Nothing is backfilled in SQL: the application classifies what is cached once it has started, in pages, and certificates cached before have no OIDs until a sweep sees them again |
 | `V41__email_template_version` (0.0.7) | `email_template_version`: the email templates edited in the browser, every version kept |
+| `V42__Index_owner_columns_and_notification_lookups` (0.0.8) | Indexes on the owner of people's identifiers and servers' points of contact, and on notification lookups by address and kind. Built `CONCURRENTLY` on PostgreSQL |
+| `V43__Index_lowercase_dn` (0.0.8) | An index on `lower(dn)` for people and servers, for lookups whatever the DN's case. PostgreSQL only, `CONCURRENTLY` |
+| `V44__allowed_base_dn` (0.0.8) | `allowed_base_dn`: the [allowed base DNs](admin-guide.md#allowed-base-dns). **It starts empty, and nobody is notified about anything until one is added** |
+| `V45__lowercase_contact_values` (0.0.9) | Lower-cases the stored `serverPOC` values and added contacts' addresses written otherwise (the application always lower-cased them), so the contact filter can use its index. A row that would collide with one already lower-cased is left as it is |
+| `V46__Index_lowercase_algorithms` (0.0.9) | Indexes on the lower-cased key algorithm, hash algorithm and post-quantum key of `cached_certificate`, which the certificate filters compare. PostgreSQL only, `CONCURRENTLY` |
+| `V47__case_insensitive_names` (0.0.9) | A lower-cased key under a unique constraint for project names, attribute labels and managed attribute names, so two that differ only in case cannot both be made. Rows that already differ only in case keep their names: the first keeps the plain key, later ones get it with ` #<id>` after it. Drops the redundant `idx_project_name` |
+| `V48__pqc_endpoint_test_checks_room` (0.0.9) | Widens `pqc_endpoint_test.checks` to 100,000 characters: a post-quantum TLS test that quoted a long issuer name was cut to fit and read back as no checks at all |
+| `V49__Index_certificate_walks` (0.0.9) | A partial index of the certificates that are not expired, for the hourly refresh (PostgreSQL only), and one on `(not_after, id)` for exports and scheduled reports. `CONCURRENTLY` on PostgreSQL |
 
 Migrations are written **expand-only**: tables, nullable or defaulted columns and indexes are
 added in a release, and anything dropped, renamed or narrowed goes at least one release after the
 code stops using it. So with several replicas, the old pods keep serving on the migrated schema
-during a rolling update. `V21` to `V41` are all expand-only. `helm rollback` and starting an older
-release still do not undo a migration: the way back is the backup taken before the upgrade.
+during a rolling update. `V21` to `V46`, `V48` and `V49` are expand-only. `helm rollback` and
+starting an older release still do not undo a migration: the way back is the backup taken before
+the upgrade.
+
+!!! warning "`V47` and a rolling update from an earlier release"
+    `V47` adds its key columns as `NOT NULL`, filled in by the application. A 0.0.8 or older
+    replica still running beside an upgraded one writes no key, so its attempt to create a project,
+    or to define a managed attribute, fails until it has been replaced. Nothing else is affected.
+    To avoid it, make no such change while the update rolls, or stop every replica first.
+
+From 0.0.8 a migration on a table that grows with the directory or with time
+(`cached_certificate`, `directory_user_identifier`, `notification`, `audit_event`) builds its
+indexes `CONCURRENTLY` on PostgreSQL, so it does not block writes while it runs. Two older
+migrations do take a long exclusive lock on a large table: `V18` (`audit_event`) and `V40`
+(`cached_certificate`). Upgrading from a release before either of them on a large installation,
+stop every replica first (scale to zero, or the release package's `upgrade.sh`, which does), and
+allow for the migration in the Helm chart's startup probe (`startupProbe.failureThreshold`).
+
+**If a `CONCURRENTLY` migration is interrupted** (`V42`, `V43`, `V46` or `V49`: a lock timeout, a
+cancelled query, a pod killed while the index was building), Flyway records it as failed and from
+then on every replica refuses to start: *Validate failed: ... Detected failed migration to version
+42 ... Please remove any half-completed changes then run repair to fix the schema history.*
+Nothing needs removing by hand. Run `flyway repair` against the database, with the Flyway command
+line pointed at the same URL, user and schema as the application, then start CertAlert again: the
+migration runs again, drops any index the interrupted build left invalid, and builds it again.
+Without the Flyway command line, the same repair is `DELETE FROM flyway_schema_history WHERE
+success = false;` in `psql`, as the application's database user, once you have checked that the
+only failed row is that migration's.
+
+Version numbers `V33` to `V36` and `V38` were never used and stay unused: Flyway refuses a
+migration numbered below the latest one an installation has applied.
 
 ### Upgrading to the platform-baseline release
 
@@ -591,6 +692,67 @@ release still do not undo a migration: the way back is the backup taken before t
 
 Migrations are not undone. Going back to an older release means restoring the backup taken before
 the upgrade; see [Rolling back an upgrade](availability-and-sizing.md#rolling-back-an-upgrade).
+
+### Upgrading to 0.0.9
+
+0.0.9 fixes what a full review of 0.0.8, its code and its performance, found. This section also
+covers 0.0.8 (tagged 5 December 2026), which this site does not describe on its own: upgrading
+from 0.0.7, read all of it. Migrations `V42` to `V44` (0.0.8) and `V45` to `V49` (0.0.9) run on
+the first start; the list is under [Upgrades](#upgrades), with what to know about `V47` during a
+rolling update.
+
+**Check before you upgrade**
+
+| Since | Change | What to do |
+|---|---|---|
+| 0.0.8 | **Nobody is notified about anything until an allowed base DN is added.** Notifications (the round-up, alerts on the page, email to points of contact, revocations) go only about people and servers under an allowed base DN, and the list (`V44`) starts empty. The log warns at startup and at every round-up, and administrators see a notice on every page | Before upgrading, set `CERT_ALERT_NOTIFICATIONS_ALLOWED_BASE_DNS_0`, `_1`, ... (Helm `notifications.allowedBaseDns`) to the base of each part of the directory you are answerable for, for example `ou=servers,dc=example,dc=gov` and `ou=people,dc=example,dc=gov`; the list is started from them as it comes up. Or add them on the Notifications page straight after. Who is told about an allowed entry is unchanged; the operator alert channels and webhooks are not affected. See [Admin guide → Allowed base DNs](admin-guide.md#allowed-base-dns) |
+| 0.0.9 | **Certificate and single sign-on sign-ins ask the directory** whether the matched entry still exists and is not disabled or locked, and are refused while the directory cannot be read | The service account must read the lock attributes listed for [API tokens](api-reference.md#api-tokens). `CERT_ALERT_SIGN_IN_WHEN_UNREACHABLE=allow` signs people in from the cache during a directory outage, as before; `CERT_ALERT_SIGN_IN_CHECK_STANDING=false` turns the check off. See [Configuration → Standing in the directory](configuration.md#standing-in-the-directory-at-sign-in-cert-alertsecuritysign-in) |
+| 0.0.9 | **`/api/v1/admin/audit/export` is a `POST`**; a `GET` is `405` | A script with an API token changes its method; the filter fields are the same, as query or form fields |
+| 0.0.9 | **Two exports at a time per replica** (the inventory and the post-quantum CSV, Excel and PDF together); a third is answered `429` with `Retry-After: 30` | A script that starts several side by side waits and retries, or raise `CERT_ALERT_EXPORTS_MAX_CONCURRENT` (Helm: `extraEnv`) with `CERT_ALERT_DB_POOL_SIZE` |
+| 0.0.9 | **`JAVA_OPTS` default**: G1, the heap at 65% of the limit, metaspace and direct memory capped, a heap dump in `/tmp` | Where you set `JAVA_OPTS` (Helm `javaOpts`) yourself it replaces the default: carry the new options into it. Helm also gets `tmpSizeLimit` (`2Gi`) for the dump |
+| 0.0.9 | **The outbound trust store's password is no longer on the `java` command line** | Helm: nothing to do (`caTruststore.password` now goes in `CERT_ALERT_CA_TRUSTSTORE_PASSWORD`). Release package: move `-Djavax.net.ssl.trustStorePassword=...` out of `JAVA_OPTS` into `CERT_ALERT_CA_TRUSTSTORE_PASSWORD` in `.env`. One left in `JAVA_OPTS` still works, and wins |
+| 0.0.9 | **Release package: the container is limited to 2 GB** (`CERT_ALERT_MEMORY`), which the heap is sized from; before, it was sized from the whole host | Raise `CERT_ALERT_MEMORY` in `.env` if the host has room and you need more |
+| 0.0.9 | **Helm: the embedded database's password is generated only by `helm install` and `upgrade`** | Rendered without cluster access (`helm template`, `--dry-run=client`, Argo CD) with `database.embedded.enabled` and neither `database.password` nor `database.existingSecret`, the render now fails: give one. Before, every render made a new password, which the database refused, and every sync rolled the pods |
+| 0.0.9 | **Helm: `audit.file.persistence.enabled` with `replicaCount` above 1 is refused**: every pod wrote the same file on the one claim | Turn persistence off (each pod writes to its own `emptyDir`, for a forwarder to tail), or use stdout |
+| 0.0.9 | **The audit file's rotated copies stop at 800 MB in all** (`ENS_AUDIT_FILE_MAX_TOTAL`, Helm `audit.file.maxTotal`) | Raise it with the volume, keeping it below the volume's size |
+| 0.0.9 | **On PostgreSQL the application refuses to start when the session is not in UTC** | Only a deployment that points at PostgreSQL without the `postgres` profile, from a host in another zone, is affected. See [Configuration → Profiles](configuration.md#profiles) |
+| 0.0.8, 0.0.9 | **The endpoint probe refuses loopback, link-local and metadata addresses** (0.0.8: `cert-alert.probe.refused-networks`, the post-quantum test's list); from 0.0.9 the probe and the post-quantum test refuse link-local, the metadata addresses, unspecified, multicast and broadcast **whatever** `refused-networks` says, and IPv6 forms carrying them | A directory entry pointing at `localhost` is answered *refused*; set `refused-networks` without loopback to probe it. A deployment that removed a metadata or link-local range to probe it is refused from 0.0.9 |
+
+**Behaviour that changes without a setting**
+
+| Change | What to do |
+|---|---|
+| Readiness no longer includes the database (0.0.9) | Nothing. It is still in `/actuator/health`. See [Health checks](#health-checks) |
+| `/actuator/health` shows its components to administrators only (0.0.9) | A monitor that read them as an ordinary signed-in user sees the overall status only |
+| Slack and Teams webhook messages are escaped plain text on one line (0.0.9) | They read the same. A Teams workflow that reads the card's text itself sees backslashes before `\ [ ] ( ) * _`. CertAlert JSON is unchanged. See [Webhooks](webhooks.md#adding-a-webhook) |
+| The audit delivery API sends `"backlog": null` for stdout and the file (0.0.9) | The page shows *n/a*. Splunk and syslog still have a number |
+| The SIEM pull API adds `prunedThrough` (and `X-Audit-Pruned-Through` to NDJSON) (0.0.9) | Retention does not wait for pull readers: a reader whose `after` is below it has lost the events between. See [Audit logging](../audit-logging.md#the-pull-api) |
+| The audit log's free-text search needs a **From** date and covers at most 92 days, on the page, the events API and the export (0.0.9) | A search without one is `400`. The page fills **From** with 30 days ago as you type |
+| `/api/v1/pqc/entities` returns a page of each kind, 100 by default, with a `Link: <...>; rel="next"` header (0.0.9) | A client that read every entity in one call follows the `Link` header |
+| Scripts and stylesheets are linked at addresses that name their content, kept by the browser for a year, and sent gzipped (0.0.9) | Behind a proxy that already compresses, `CERT_ALERT_COMPRESSION=false`. During a rolling update a replica asked for the other release's address serves its own file rather than a 404 |
+| The bundled PostgreSQL is 17.12 (was 17.11), pinned by digest, the same image the Helm chart's embedded database runs (0.0.9) | Nothing: a minor release of the same major version, so the files are used as they are. An air-gapped mirror needs the image by its digest; see [Install → Air-gapped clusters](install.md#air-gapped-clusters) |
+| The jar no longer carries the `dev` profile; the default H2 URL opens no TCP listener (0.0.9) | Nothing for a release; `SPRING_PROFILES_ACTIVE=dev` now does nothing in one |
+| Post-quantum: the signature is held to the policy for every post-quantum key, a composite signature by its post-quantum half, and an unrecognised signature is never quantum-safe (0.0.9) | Every certificate is classified again in the background after the upgrade. A few that were *Quantum-safe* can become *Hybrid / transitional* or *Unknown*. See [Post-quantum compliance](post-quantum.md#where-every-certificate-stands) |
+| Project names, attribute labels and managed attribute names are unique whatever their case (`V47`, 0.0.9) | Making one that differs from another only in case is refused with `409`. Existing duplicates keep their names |
+| Attributes that hold certificates, contacts, identity or access control (`userCertificate`, `objectClass`, `cn`, `uid`, `member`, `aci`, `userPassword`, `serverPOC`, ...) cannot be defined as editable attributes (0.0.9) | A definition naming one is refused with `400` |
+| Email templates: an inline list (`{1, 2, 3}`) is refused, and a rendering is held to limits of work, output and time (0.0.8 and 0.0.9) | Check a template of your own with **Preview** if it uses an inline list. See [Admin guide → The sandbox](admin-guide.md#the-sandbox) |
+| Certificate clean-up deletes a revoked certificate only where the revocation is provably the authority's (OCSP, or a CRL whose signature checked out) (0.0.8) | Without `revocation.issuer-directory`, certificates revoked only by an unverified CRL stay in the directory until they have been expired for `expired-after`; the run counts them as `unverified` |
+| The revocation run stops after `max-run-time` (20 hours), leaves a responder that stops answering alone for five minutes, and holds parsed CRLs to a share of the heap (0.0.8 and 0.0.9) | Nothing. See [Configuration → Revocation](configuration.md#revocation-cert-alertrevocation) |
+| A certificate holder's session keeps its id; a certificate used without a session is recorded as signing in once a minute per person and address, not on every request (0.0.8) | Nothing. Password and single sign-on sign-ins still get a new session id |
+| The consent banner's limit per address is a setting, `ENS_CONSENT_BANNER_PER_ADDRESS` (10); the Helm chart makes it `600` behind an ingress or route while `x509.trustedProxies` is empty (0.0.8) | Better, list the proxy in `ENS_X509_TRUSTED_PROXIES` |
+| Auditors may download the post-quantum exports (0.0.8) | Nothing |
+| **Send now** on a scheduled report sends it in the background, once; `POST /api/v1/admin/reports/{id}/send` answers `202` with a run (0.0.8) | Only the page uses it |
+| **Verify integrity** runs one at a time across every replica; a request made while one runs is answered `503`, and the running one's result is recorded as `audit.verified` (0.0.8) | Try again once it has finished |
+| A page of the notifications or an entry's history that would start 10,000 records or more in is refused (`400`) (0.0.8) | Use the audit search table or the exports for the rest |
+| The search tables search and sort only by their own columns, and from 0.0.9 a draw is bounded (64 columns, 8 sorts, terms of 256 characters, a 30-second query timeout) and malformed input is `400` rather than `500` | Nothing for the pages |
+| The metrics, the post-quantum report and the search tables' totals are worked out at most once a minute (0.0.8 and 0.0.9) | Numbers can lag a sweep by up to a minute |
+| A request waiting for a database connection fails after 10 seconds rather than 30 (0.0.8) | Watch `hikaricp_connections_pending`; raise `CERT_ALERT_DB_POOL_SIZE` (Helm `database.poolSize`) if requests wait. `CERT_ALERT_DB_CONNECTION_TIMEOUT_MS` changes it |
+| New audit actions | 0.0.8: `allowed-base-dn.added`, `allowed-base-dn.removed`. 0.0.9: `entry.removed` (deleted, renamed away or no longer collected, as the changelog reported), `audit.delivery-skipped` (an event Splunk refused on its own, set aside), `license.install-requested` (before an uploaded license is stored) |
+| Fewer audit events from anonymous traffic (0.0.9) | Refusals for somebody not signed in are collapsed by address and reason whatever the path (`details.anyPath`); failed password and single sign-on sign-ins are collapsed by name, address and reason, the first, and the first `alert`, still written at once |
+| Migrations `V42` to `V49` | Run on the first start. Indexes on large tables are built `CONCURRENTLY` on PostgreSQL, so they block no writes, but take a while on a large database: the startup probe allows 10 minutes |
+
+After the upgrade, run **Sync directory** and look at the result, and check the Notifications page
+for the allowed base DNs.
 
 ### Upgrading to 0.0.7
 
@@ -736,8 +898,17 @@ inert until someone uses it.
   (`batch-size`), so memory does not grow with the directory. They have not been load-tested at
   100,000 certificates; see [Sizing](availability-and-sizing.md#sizing) for starting figures. Raise
   `search-timeout` if a single page search is slow.
-- **Memory**: the heap follows the container limit (`MaxRAMPercentage=75`).
-- **Database pool**: `CERT_ALERT_DB_POOL_SIZE` (default 10).
+- **Memory**: the heap follows the container limit: from 0.0.9 65% of it with G1
+  (`MaxRAMPercentage=65`; 75% before), and the release package's container is limited to
+  `CERT_ALERT_MEMORY` (2 GB). A heap that runs out leaves a dump in `/tmp` and the container
+  restarts.
+- **Database pool**: `CERT_ALERT_DB_POOL_SIZE` (default 10) per replica; a request waits at most
+  `CERT_ALERT_DB_CONNECTION_TIMEOUT_MS` (10 seconds, from 0.0.8) for a connection. Each export
+  holds one while it writes, and from 0.0.9 a replica writes at most
+  `cert-alert.exports.max-concurrent` (2) at once.
+- **Large directory search**: on PostgreSQL, `CERT_ALERT_SEARCH_TRIGRAM_INDEXES=true` (from 0.0.9)
+  makes the People and Servers search fast at a cost to every sweep; see
+  [Configuration → Faster search on a large directory](configuration.md#faster-search-on-a-large-directory-from-009).
 - **Scheduler threads**: `CERT_ALERT_SCHEDULER_THREADS` (default 8, from 0.0.4), per replica. More
   threads let more jobs run at once and draw on the same database pool.
 - **Revocation throughput**: `cert-alert.revocation.workers` (default 8) concurrent OCSP requests.

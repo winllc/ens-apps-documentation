@@ -43,16 +43,33 @@ unchanged or refused, with the field messages. **Import** then writes.
 
 - Existing entries get the values given; an empty cell leaves an attribute alone. Other entries are
   created. The import can be limited to only creating or only updating.
+- **Binary attributes** (`jpegPhoto`, `userCertificate`, `userSMIMECertificate`, `cACertificate`,
+  ...) are, from v0.0.14, read and written as base64 in CSV (as on forms) and as their bytes in LDIF;
+  a value that is not base64 is refused. Up to v0.0.13 a binary value saved through the portal
+  could reach the directory as its base64 text instead of its bytes. Values already stored that way
+  are not repaired: upload them again.
 - From v0.0.9 a row after which the entry would no longer match the directory's filter is refused,
   like the same change in the entry form (*... it would not match the directory's filter*).
 - Each entry is audited as `entry.create` or `entry.update`, and the import itself as `data.imported`.
+  From v0.0.14 each entry's event names the request the import came from (address, user agent,
+  request id and session), as the form's does, also when the import runs as a background task; and
+  an import with rows that failed is recorded with severity `warning` and the reason *N of M rows
+  failed* (its outcome stays success, since the other rows were written).
+- **File edge cases** (v0.0.14). In CSV, a quote inside an unquoted cell is part of the value, a
+  carriage return alone ends a line (old Mac files), and empty cells past the header (a trailing
+  comma) are no longer an error. In LDIF, an attribute with options other than `;binary`
+  (`cn;lang-fr`) is skipped and listed instead of overwriting the attribute, and in an entry whose
+  RDN has several values (`acmeDeviceSerial=SN-7101+cn=LT-7101`) each naming attribute gets its own
+  value from the RDN.
 - Limits: `IMPORT_MAX_BYTES` (5 MiB) and `IMPORT_MAX_ROWS` (5,000). Raise the web tier's
   `MAX_BODY_SIZE` together with `IMPORT_MAX_BYTES` (the native package's nginx site keeps
   `client_max_body_size 5m`; edit it there).
 - A long import runs as a [background task](user-guide.md#background-tasks). If the page loses
   contact with the server while it runs (v0.0.9: after ten failed status requests in a row), it
   says that the import may still be running or have finished; look at the task in the bell menu
-  before importing again.
+  before importing again. From v0.0.14, while a check or an import runs, the dialog can't be closed
+  (Escape, the backdrop or **Cancel**) and nothing can start another one; a file that can't be read
+  shows an error. Cancelling a queued import removes it, with its uploaded file, at once.
 
 In the API: `POST /api/directories/{id}/import?format=csv|ldif&mode=create|update|upsert&dryRun=true`
 with the file as the body (`text/csv`, `application/ldif` or `text/plain`). `mode` defaults to
@@ -92,4 +109,5 @@ Helm: `integrations.transfer.exportMaxEntries`, `.importMaxBytes` (the web tier'
 ## Not yet
 
 Import as an unattended scheduled job, LDIF modify and delete records, multi-select bulk edit and
-delete in the list, clearing attributes by import, and lifting the 1,000-entry cap of the list view.
+delete in the list, and clearing attributes by import. The 1,000-entry cap of the list view is
+lifted in v0.0.14 (see [Configuration → Sorting and paging the list view](configuration.md#list-view)).
