@@ -20,21 +20,28 @@ It has two parts:
     Everything in this section comes from the `ldap-sync-merge-view` source repository: the
     engine and console code, the packaging under `deploy/packaging/`, the container images and
     Helm chart under `deploy/container/` and `deploy/helm/`, and the repository's `docs/`. The
-    latest release is **0.9.4** (the tag `v0.9.4` at commit `d124a62`); before it come 0.9.3
-    (`v0.9.3`, `5379f8b`), 0.9.2 (`v0.9.2`, `fb61cab`), 0.9.1 (`v0.9.1`, `7919791`) and 0.9.0
-    (`v0.9.0`, `4a9a6ab`). What is new in 0.9.0 is marked as such, and the
-    [Master user record](master-user-record.md) is from 0.9.0. What 0.9.1, 0.9.2, 0.9.3 and
-    0.9.4 change is marked "from 0.9.1", "from 0.9.2" and so on. Where the code and a README
-    disagree, these pages follow the code and say so. Each page names the release it
-    describes. A few long pages (sizing and availability, reports) were not read through again
-    for 0.8.0 or later: the changes of 0.8.0 to 0.9.4 are noted where they apply.
+    latest release is **0.10.0** (the tag `v0.10.0` at commit `987581d`); before it come 0.9.4
+    (`v0.9.4`, `d124a62`), 0.9.3 (`v0.9.3`, `5379f8b`), 0.9.2 (`v0.9.2`, `fb61cab`), 0.9.1
+    (`v0.9.1`, `7919791`) and 0.9.0 (`v0.9.0`, `4a9a6ab`). What is new in 0.9.0 is marked as
+    such, and the [Master user record](master-user-record.md) is from 0.9.0. What 0.9.1, 0.9.2,
+    0.9.3, 0.9.4 and 0.10.0 change is marked "from 0.9.1", "from 0.9.2" and so on. Where the
+    code and a README disagree, these pages follow the code and say so. Each page names the
+    release it describes. A few long pages (sizing and availability, reports) were not read
+    through again for 0.8.0 or later: the changes of 0.8.0 to 0.10.0 are noted where they
+    apply.
 
 !!! info "Releases"
-    The latest release is **0.9.4** (tag `v0.9.4`, commit `d124a62`), published on 11 December
-    2026 (see [Getting the release](install.md#getting-the-release)). It is a stability and
-    throughput release, from a production-readiness review of the engine, its connectors and
-    the console (below); the store's format (2), the console's database schema (62) and the
-    configuration are unchanged; see
+    The latest release is **0.10.0** (tag `v0.10.0`, commit `987581d`), published on 13 December
+    2026 (see [Getting the release](install.md#getting-the-release)). It brings the fixes of a
+    full-stack audit of the engine, the console and its web UI, and of a follow-up review of the
+    console's governance scopes (below); the store's format stays 2, but going back to 0.9.4
+    takes the backup the upgrade made, and the console's database schema goes from 62 to 66;
+    see [Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100). Its bundles,
+    packages, SBOMs (the images' SPDX files included), images and chart 0.10.0 are published,
+    the images and chart signed with cosign.
+    0.9.4 (11 December 2026) is a stability and throughput release, from a production-readiness
+    review of the engine, its connectors and the console; the store's format (2), the console's
+    database schema (62) and the configuration are unchanged; see
     [Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094).
     0.9.3 (11 December 2026) is a security update, keeps the thresholds' count across a
     restart, and adds `syncd correlation rebuild`, `syncd discard --all` and Windows
@@ -75,8 +82,27 @@ It has two parts:
     repositories are not published yet: install from the files. See
     [Getting the release](install.md#getting-the-release).
 
+!!! tip "New in 0.10.0: the audit's fixes"
+    0.10.0, the latest release (13 December 2026), comes from a full-stack audit of the engine,
+    the console and its web UI, and a follow-up review of the governance scopes. Fixes that
+    protect data: a stop during a full read's deletes no longer commits its checkpoint with
+    deletes still to do, and a **group of over 1,000 members written in full** (a drift revert,
+    `syncd push`) is written by its changes, read from the directory, instead of a replace that
+    left it with its first 1,000 members until the last add. Fixes that protect access:
+    **single sign-on** names a console account only by a claim the identity provider vouches for
+    (`email` only when verified, no fallback to `sub`) and refuses a sign-in whose name changed;
+    **self-service password reset and unlock** need an administrator to confirm each account;
+    **four-eyes rules** compare people once an account is linked to its person; a governance
+    administrator on a scope can no longer name a workgroup owner; sign-ins, connections and slow
+    clients are bounded. Large groups are cheap to plan and record, full syncs and restarts are
+    faster, the web UI's first page is 0.28 MB compressed instead of 5.3 MB, and the engine and
+    the console gain metrics and alerts. Before upgrading: on Kubernetes the engine requests the
+    4Gi it is limited to; two streamed PostgreSQL objects may no longer share a replication slot;
+    single sign-on accounts may need an administrator. See
+    [Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100).
+
 !!! tip "New in 0.9.4: stability and throughput"
-    0.9.4, the latest release (11 December 2026), fixes two faults that corrupted or dropped
+    0.9.4 (11 December 2026) fixes two faults that corrupted or dropped
     data. A column added to, dropped from or moved in a table a **MySQL or SQL Server stream**
     follows made the source panic, or shifted every value by one column so that anchors took
     another column's values; the stream now checks each result's columns by name and, when they
@@ -260,7 +286,7 @@ It has two parts:
 | **Correlation and merge** | Join rules link the records from each source that describe one entity. Attribute precedence decides which source wins for each attribute, and the console's correlation review shows the links and the records left unjoined. From 0.9.0, a [master user record](master-user-record.md): identifiers looked up in a registry's SQL Server stored procedures, why each waiting record waits, an identity ledger per lifetime identifier, survivorship strategies per attribute with each value's provenance, four-eyes decisions, tickets for the records that wait, and a first-load dry run; from 0.9.1 a registry can be added to sources already loaded, with a rehearsal first; from 0.9.3 a view's correlation can be rebuilt from scratch after its join rules or resolvers changed. |
 | **Computed attributes** | Rules written in CEL, compiled to native code, with a function library, multi-step transforms, lookup tables, cross-entity references and computed groups. Effective dates, versioned rule packages shared between configurations, custom functions in WebAssembly, and data-quality checks. Each rule carries its own test cases, golden-file tests cover whole publications, and a configuration whose tests fail cannot be published. See [Computed attributes and rules](rules.md). |
 | **Publishing** | Publications write a view's entities to a target: DN templates, attribute mapping, renames and moves (including entries someone else moved or renamed in the target, found again by its own id), group membership with referential integrity, a staged leaver policy (disable, strip groups, move, delete, each after its own delay) with rehires restored, group lifecycle (manual members, owners, expiry), drift detection, reconciliation and write-back of changes made in the target, and from 0.9.2 a push that writes a publication's entries again to a target that lost its data. Target profiles for Active Directory, OpenLDAP, 389 Directory Server / Red Hat Directory Server and Ping / UnboundID. |
-| **Passwords** | Initial passwords set as accounts are created (on Active Directory with `unicodePwd`), people changing their own password on the console's self-service page, and password changes captured on OpenLDAP and 389 Directory Server by the `syncd-capture` agent and delivered to every linked target, encrypted end to end, with the engine's keys sealed at rest and rotated on demand. From 0.7.0 a forgotten password is reset, and a locked account unlocked, after a fresh single sign-on or with a link the person's manager sends. See [Password synchronisation](password-sync.md). |
+| **Passwords** | Initial passwords set as accounts are created (on Active Directory with `unicodePwd`), people changing their own password on the console's self-service page, and password changes captured on OpenLDAP and 389 Directory Server by the `syncd-capture` agent and delivered to every linked target, encrypted end to end, with the engine's keys sealed at rest and rotated on demand. From 0.7.0 a forgotten password is reset, and a locked account unlocked, after a fresh single sign-on or with a link the person's manager sends; from 0.10.0 only for a console account an administrator has confirmed as the person's directory login. See [Password synchronisation](password-sync.md). |
 | **Governance** | From 0.7.0: the entitlement catalog (accounts, groups and members read from each target, linked to people), assignments, access requests with approval workflows, certification campaigns, separation-of-duties and rule policies, roles with versions a second person approves, joiner, mover and leaver rules, manual systems with CSV imports and tickets (ServiceNow, Jira, a webhook), access history, risk scores and ten reports, delegated administration, a read-only SCIM interface, governance webhooks, and an import from IdentityIQ. Assignments reach the targets as grants the engine enforces and reports back. See [Governance](governance.md). |
 | **Change safety** | Per publication: change windows, deletion, modification and add thresholds, canary publishing, and a report mode that writes nothing. Changes that wait are held and re-planned, never replayed. See [Change safety and lifecycle](change-safety.md). |
 | **Safe configuration changes** | Every configuration is a version: compiled by the engine as you type, compared with any other version or with what the engine runs, previewed on sample records, simulated against a copy of the engine's store to show what each target would receive, optionally approved by a second person (four eyes), then published, optionally only with a change ticket or a change-management system's approval. Configuration as code: semantic diff, environments, Git sync and promotion between environments. A configuration that does not start rolls back by itself. See [Configuration as code](config-as-code.md). |
@@ -339,7 +365,7 @@ flowchart LR
 | Console UI | React 19, TypeScript, Vite, TanStack Router and Query, Tailwind CSS, Monaco editor |
 | Cryptography | rustls with aws-lc-rs; the AWS-LC FIPS module in a FIPS build |
 | JDBC bridge (optional) | Java 17+, run separately, with your databases' JDBC drivers |
-| Delivery | Bundles for x86_64 and aarch64, each also as a FIPS bundle, `.deb` and `.rpm` packages (RHEL 8 and 9+) and, once releases are signed, apt and dnf repositories, the `syncd-capture` agent package for directory servers, CycloneDX SBOMs, and `SHA256SUMS` (GPG-signed once the release key is set); systemd units `syncd` and `syncd-console`. arm64 builds need the release workflow's arm64 runners, on by default. Container images `ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console` (amd64 and arm64, with `-fips` variants; distroless, Trivy-scanned, cosign-signed with SPDX attestations) and the Helm chart `oci://ghcr.io/winllc/charts/syncd`. Published on a release tag: the files to the ENS licensing portal's release bucket, the images and chart to `ghcr.io`. From 0.5.4 the GitHub release carries the same files. The GPG signature and the apt and dnf repositories need the release key, which every release published so far (0.5.0 to 0.9.4) was built without. 0.7.0's chart was not published (above) |
+| Delivery | Bundles for x86_64 and aarch64, each also as a FIPS bundle, `.deb` and `.rpm` packages (RHEL 8 and 9+) and, once releases are signed, apt and dnf repositories, the `syncd-capture` agent package for directory servers, CycloneDX SBOMs, and `SHA256SUMS` (GPG-signed once the release key is set); systemd units `syncd` and `syncd-console`. arm64 builds need the release workflow's arm64 runners, on by default. Container images `ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console` (amd64 and arm64, with `-fips` variants; distroless, Trivy-scanned, cosign-signed with SPDX attestations) and the Helm chart `oci://ghcr.io/winllc/charts/syncd`. Published on a release tag: the files to the ENS licensing portal's release bucket, the images and chart to `ghcr.io`. From 0.5.4 the GitHub release carries the same files. The GPG signature and the apt and dnf repositories need the release key, which every release published so far (0.5.0 to 0.10.0) was built without. 0.7.0's chart was not published (above) |
 
 ## Roles
 

@@ -7,7 +7,8 @@ air gap, monitoring, certificates, the master key and the password keys. It desc
 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), marked "from 0.9.0",
 0.9.1 (tag `v0.9.1`, commit `7919791`), marked "from 0.9.1", 0.9.2 (tag `v0.9.2`, commit
 `fb61cab`), marked "from 0.9.2", 0.9.3 (tag `v0.9.3`, commit `5379f8b`), marked "from 0.9.3",
-and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release), marked "from 0.9.4".
+0.9.4 (tag `v0.9.4`, commit `d124a62`), marked "from 0.9.4", and 0.10.0 (tag `v0.10.0`, commit
+`987581d`, the latest release), marked "from 0.10.0".
 [Running on Kubernetes](#running-on-kubernetes) covers the same for the Helm chart.
 Installing and upgrading are in [Installation](install.md); the license is in
 [Licensing](licensing.md); what to do when something goes wrong is in
@@ -114,12 +115,23 @@ for a snapshot pull in flight ([High availability](#high-availability)); and the
 gRPC servers send HTTP/2 keepalives and allow at most 256 TLS handshakes in progress. The store's
 format, the console's database schema (62) and the configuration are unchanged.
 
+0.10.0 brings the fixes of a full-stack audit
+([Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100)). For an operator: new
+engine metrics and alerts for the run loop, the data directory's space and the store's health,
+and metrics of the console's own ([Monitoring](#monitoring)); `syncd lineage` and `syncd identity
+history` show a large group's change as "removed X, added Y" ([Commands](#commands)); a failing
+rule is logged a few times a minute rather than for every entity ([Logs](#logs)); the console's
+packaged unit sets `LimitNOFILE=8192`, `MemoryMax=2G` and `OOMScoreAdjust=500`
+([What runs where](#what-runs-where)); and on Kubernetes the engine requests the memory it is
+limited to ([Running on Kubernetes](#running-on-kubernetes)). The store keeps format 2, but going
+back to 0.9.4 takes the upgrade's backup; the console's database goes from schema 62 to 66.
+
 ## What runs where
 
 | Process | systemd unit | Runs as | Listens on |
 |---|---|---|---|
 | Engine (`syncd run`) | `syncd.service` | `syncd` | Control API (gRPC, mutual TLS): `127.0.0.1:7443`. The control socket `/run/syncd/control.sock`, when `api.control_socket` is set. Prometheus metrics, when `api.metrics_listen` is set (for example `127.0.0.1:9464`). The password agents' ingest listener, when `passwords.ingest` is set (for example `0.0.0.0:7445`; from 0.5.0 on both engines of a pair, the passive one forwarding to the active one). The listeners of any `debezium` connectors |
-| Console (`syncd-console serve`) | `syncd-console.service` | `syncd-console` | `127.0.0.1:8080` (`CONSOLE_LISTEN`): plain HTTP, or HTTPS when given `CONSOLE_TLS_CERT` and `CONSOLE_TLS_KEY` |
+| Console (`syncd-console serve`) | `syncd-console.service` | `syncd-console` | `127.0.0.1:8080` (`CONSOLE_LISTEN`): plain HTTP, or HTTPS when given `CONSOLE_TLS_CERT` and `CONSOLE_TLS_KEY`; from 0.10.0 its metrics on `CONSOLE_METRICS_LISTEN`, when set. From 0.10.0 the unit sets `LimitNOFILE=8192` (the console serves at most `CONSOLE_MAX_CONNECTIONS`, 512, connections), `MemoryMax=2G` and `OOMScoreAdjust=500`: past 2G the kernel ends the console and systemd starts it again, and when memory is short anyway the kernel ends the console before the engine |
 | nginx *(optional, you install it)* | `nginx.service` | nginx | 443 (HTTPS) and 80 (redirect), in front of the console |
 | PostgreSQL | your PostgreSQL service | postgres | The console's database, and the lease of an HA pair. On this host or elsewhere |
 | JDBC bridge, Debezium Server *(optional)* | yours | yours | See [Installation](install.md#the-jdbc-bridge) |
@@ -365,6 +377,7 @@ Useful engine log messages:
 | `the directory cannot be reached; starting with it down` | An LDAP or Active Directory target did not answer when the engine started or reloaded; it starts anyway and connects later (new in 0.5.1) |
 | `connected to the directory again` | It came back |
 | `exceeds the deletion threshold` | A deletion threshold holds deletes back |
+| A rule's failure (`export mapping failed; the exported value is kept`, `publication filter failed; the entry is left as it is`, `DN value failed`, a computed attribute's or a join rule's) | The entity keeps its previous values, and `syncd_rule_errors_total` counts it. From 0.10.0 each rule's first 10 failures a minute are warned of, and the next warning after those carries `not_logged`, how many were not; `RUST_LOG=info,syncd_engine=debug` logs every one. Up to 0.9.4 every failure was logged |
 | `thresholds: carrying on with the last run's window (an approval given in it is not kept)` (with `publication`, `deletes`, `modifications`, `adds`) | New in 0.9.3: a start carried on with the thresholds' counts of the last run, which changed less than an hour before (see [Start, stop and status](#start-stop-and-status)) |
 | `an entry missing from the target was added again` | New in 0.9.2: on an LDAP or Active Directory target, a modify, rename, enable or disable met an entry the target lost, and added it again whole. `a leaver's entry is not in the target; it is not added again` is the same for a leaver's entry deleted by hand |
 | `view rebuild: its correlation, identity ledger and registry answers are forgotten; ...` (with the counts), `view rebuild finished: every record was correlated again`, `view rebuild done: the engine opens again to start the view's identity ledger`, `the rebuild's deletion hold is let go of` | New in 0.9.3: `syncd correlation rebuild` (see [Rebuilding a view's correlation](master-user-record.md#rebuilding-a-views-correlation)) |
@@ -479,7 +492,7 @@ Running the engine:
 | `syncd held PUBLICATION [--kind K] [--reason R] [--limit N]` | Lists a publication's [held changes](#held-changes), one per line: entity id, reason, kinds of change, `since=`, DN and a summary without values. `--kind`: `add`, `modify`, `move`, `delete`, `disable`, `strip_groups`, `password`. `--reason`: `window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed`, `report`, `expired`. 100 by default. New in 0.4.0 | Yes |
 | `syncd approve "<scope>"` | Releases what waits for an approval, with the scope exactly as `syncd status` shows it. `syncd approve "publication people_out"` plans every held change of the publication again from the entity's current state and applies it once: changes held by a threshold, an overdue window or a failed canary, and deletes over the deletion threshold. Before 0.4.0 it let deletes through only. See [Approving](change-safety.md#approving) | Yes |
 | `syncd report [--publication P] [--format text\|csv\|json] [--out FILE]` | The reconciliation report: per publication, a summary (entities, exported, the last drift check, held changes by reason, dead letters, leavers, would-dos, groups), then one row per entry with a difference. Reads nothing from the targets. New in 0.4.0. See [syncd report](reports-and-data-quality.md#syncd-report) | Yes |
-| `syncd lineage VIEW ENTITY [--format text\|json] [--reveal] [--out FILE]` | From 0.9.0 also `syncd lineage VIEW --key KEY`, the entity of an identity key (a MUID), and each value's survivorship strategy. Everything the engine knows about one entity: each attribute with the source record and rule that produced it, its source records and joins, what each publication exported for it over time, its password events (times and outcomes) and its history. The entity id is 32 hex characters, as `syncd report` and the console's explorer show it. Sensitive values only with `--reveal`. New in 0.4.0. See [Lineage export](reports-and-data-quality.md#lineage-export) | Yes |
+| `syncd lineage VIEW ENTITY [--format text\|json] [--reveal] [--out FILE]` | From 0.9.0 also `syncd lineage VIEW --key KEY`, the entity of an identity key (a MUID), and each value's survivorship strategy. Everything the engine knows about one entity: each attribute with the source record and rule that produced it, its source records and joins, what each publication exported for it over time, its password events (times and outcomes) and its history. The entity id is 32 hex characters, as `syncd report` and the console's explorer show it. Sensitive values only with `--reveal`. New in 0.4.0. From 0.10.0 a history change recorded by its values (a large group's members) reads `member: removed <values>, added <values>`, and has `"partial": true` in the JSON. See [Lineage export](reports-and-data-quality.md#lineage-export) | Yes |
 | `syncd history prune --now` | Prunes entity history now, as the engine does every hour (see [Entity history](#entity-history)). New in 0.4.0 | Yes |
 | `syncd quality [VIEW] [--check C] [--list] [--limit N] [--after POSITION]` | Each data-quality check with how many entities fail it; with `--list`, the failing entities (ids and messages, never values), 1,000 by default. Exits 1 while a check of severity `error` fails. New in 0.4.0. From 0.9.4 a listing reads at most 20,000 entities per call, and one cut short ends `... more: --after <view>/<entity>`: run it again with that `--after` for the next page. See [Data-quality checks](reports-and-data-quality.md#data-quality-checks) | Yes |
 | `syncd group review PUBLICATION GROUP` | Reviews a computed group: its expiry and review clocks start again now, and an expired group comes back. New in 0.4.0. See [Group lifecycle](change-safety.md#group-lifecycle) | Yes |
@@ -884,6 +897,10 @@ explorer show. It prunes it an hour after it starts and every hour after that:
 - entries older than `engine.history.keep_days` (30) go, except the newest
   `engine.history.min_per_entity` (10, new in 0.4.0) of each entity;
 - then each entity keeps at most `engine.history.keep_per_entity` (100);
+- from 0.10.0 a multi-valued attribute that keeps more than 16 of its values (a large group's
+  members) is recorded by the values that went and came, not both whole lists: `syncd lineage`,
+  `syncd identity history` and the console show it as "removed X, added Y" (`partial` in their
+  JSON), and 0.9.4 cannot read such an entry;
 - an entity with an open held change or a dead letter keeps every entry, past both, until it
   clears. Before 0.4.1, `keep_per_entity` applied to those entities too.
 
@@ -1454,6 +1471,12 @@ stops the engine from starting. The passive engine of a pair serves its metrics 
 | `syncd_license_state{state,source}`, `syncd_license_managed_identities`, `syncd_license_managed_identities_limit`, `syncd_license_expiry_seconds`, `syncd_license_development_key` | The license: 0 licensed or evaluating, 1 warning, 2 grace period, 3 publishing blocked; the managed identities and the tier; seconds to expiry (negative after); 1 for a development key. New in 0.5.0. See [Licensing](licensing.md) |
 | `syncd_entra_skipped_synced_users{target}` | Exports to an Entra ID target refused because the user is synchronised from on-premises AD. New in 0.4.0 |
 | `syncd_engine_busy`, `syncd_engine_busy_seconds` | A long operation runs (full sync, reconciliation, reload), and for how long; commands are refused meanwhile |
+| `syncd_loop_last_turn_timestamp_seconds` | From 0.10.0. When the run loop last went round: at least every second while it waits for work; old while `syncd_engine_busy` is 0 means a stuck turn (alert `SyncdLoopStalled`). Absent from a passive engine |
+| `syncd_source_queue_events`, `syncd_source_queue_capacity` | From 0.10.0. The sources' changes read and waiting for the run loop, and how many fit (10,000); full means the loop does not keep up and the sources wait |
+| `syncd_data_dir_free_bytes`, `syncd_data_dir_size_bytes` | From 0.10.0. Space free for the engine, and in all, on the file system of `engine.data_dir`; sampled every 15 seconds |
+| `syncd_store_sst_bytes`, `syncd_store_live_data_bytes`, `syncd_store_pending_compaction_bytes`, `syncd_store_memtable_bytes` | From 0.10.0. The store's files, what of them is current, what compaction has yet to rewrite, and writes not yet flushed |
+| `syncd_store_background_errors`, `syncd_store_write_stopped`, `syncd_store_delayed_write_rate_bytes` | From 0.10.0. Failed flushes and compactions (after one RocksDB may refuse writes), and whether RocksDB stops or slows writes |
+| `syncd_store_block_cache_usage_bytes`, `syncd_store_block_cache_pinned_bytes`, `syncd_store_block_cache_capacity_bytes` | From 0.10.0. The block cache (`engine.cache_mb`) and the index and filter blocks pinned in it |
 | `syncd_view_quarantined{view}` | Entities whose exports a failing rule holds back, per view (0 for a view with none) |
 | `process_resident_memory_bytes`, `syncd_memory_limit_bytes` | Resident memory, and the cgroup's limit (`MemoryMax`, or a container's memory limit) when one is set |
 | `process_cpu_seconds_total`, `process_threads`, `process_open_fds` | CPU time used, user and system (its rate is the CPUs in use), threads and open files |
@@ -1470,8 +1493,17 @@ scrape_configs:
       - targets: ["127.0.0.1:9464"]
 ```
 
-The console has no metrics endpoint; watch it with `/healthz`, which from 0.5.5 answers 503
-naming a background task that cannot work. It shows the engine's CPU and
+Up to 0.9.4 the console had no metrics endpoint; watch it with `/healthz`, which from 0.5.5
+answers 503 naming a background task that cannot work. **From 0.10.0**, with
+`CONSOLE_METRICS_LISTEN` (an address of its own, not the engine's `api.metrics_listen` when both
+run on one host), the console serves `/metrics` there, in plain HTTP and Prometheus' text format:
+`syncd_console_http_request_duration_seconds` (requests by route template, method and status, and
+their time to the response's headers), `syncd_console_db_connections{state}` and
+`syncd_console_db_max_connections` (the database pool, `CONSOLE_DB_MAX_CONNECTIONS`; requests the
+pool cannot serve wait 15 s and are answered 503, so `in_use` at the maximum is the sign), and
+`syncd_console_task_up` and `syncd_console_task_restarts_total` (the background tasks `/healthz`
+reports). Every response carries `x-request-id`, which each log line of the request names, and
+`CONSOLE_ACCESS_LOG=true` logs every request. The console shows the engine's CPU and
 memory live, from the engine's status: on each engine's card on the engines dashboard, with a
 sparkline of the last minute (amber at 90% of the CPUs the engine may use, or of its memory
 limit), and in the **Engine process** section of the live metrics page, charted over 1, 5 or 15
@@ -1512,8 +1544,12 @@ other rules select on the engine's own metrics.
 | `SyncdRegistryHeldNotAsked` | warning | A view has had records waiting with the reason `registry` for 15 minutes while no record waits for a resolver, no resolver is failing and no source's staged records are being looked through, for 5 minutes: nothing asks the registry about them. `syncd resolver ask <connector/object>` (new in 0.9.1) |
 | `SyncdQualityErrors` | warning | A data-quality check of severity `error` has failed for an hour (new in 0.4.0) |
 | `SyncdQuarantined` | warning | A view has had quarantined entities for 30 minutes |
-| `SyncdRuleErrors` | warning | Rules failed in the last 30 minutes |
+| `SyncdRuleErrors` | warning | Rules failed in the last 30 minutes. From 0.10.0 the log names a rule's first 10 failures a minute, then how many more there were |
 | `SyncdEngineBusy` | warning | One long operation has run for over an hour |
+| `SyncdLoopStalled` | warning | The run loop has not gone round for 10 minutes while no long operation is under way, for 5 minutes: it is stuck in one turn, or one turn's exports are very slow (new in 0.10.0; see [Troubleshooting](troubleshooting.md#the-engine-at-work)) |
+| `SyncdDiskSpaceLow`, `SyncdDiskSpaceCritical` | warning, critical | The file system of `engine.data_dir` has had less than 15 % free for 15 minutes, or less than 5 % for 5 (new in 0.10.0) |
+| `SyncdStoreBackgroundErrors` | critical | A flush or compaction of the store failed (a full disk, usually); RocksDB may refuse writes until the engine restarts (new in 0.10.0) |
+| `SyncdStoreWritesSlowed` | warning | RocksDB has slowed or stopped writes for 15 minutes: compaction is behind (new in 0.10.0) |
 | `SyncdBackupStale` | warning | No scheduled backup (`engine.backup`) has succeeded for two intervals, or none yet, for 30 minutes (new in 0.4.0) |
 | `SyncdHaNoActive` | critical | Neither engine of an HA pair has held the lease for 2 minutes: nothing is exported (new in 0.4.0) |
 | `SyncdHaSnapshotStale` | warning | An HA engine's newest store snapshot (taken when active, received when passive) is older than three intervals, for 15 minutes (new in 0.4.0) |
@@ -1530,7 +1566,7 @@ other rules select on the engine's own metrics.
 | `SyncdLicenseDevelopmentKey` | warning | The build accepts the development license key, or the license was signed with it, for an hour (new in 0.5.0) |
 
 The file holds 30 rules up to 0.8.1, and 38 from 0.9.0, which adds the eight marked
-0.9.0 for the [master user record](master-user-record.md#metrics-and-alerts); 0.9.1's file holds 39, with `SyncdRegistryHeldNotAsked`; 0.9.2, 0.9.3 and 0.9.4 change no rule. 0.4.0 added the
+0.9.0 for the [master user record](master-user-record.md#metrics-and-alerts); 0.9.1's file holds 39, with `SyncdRegistryHeldNotAsked`; 0.9.2, 0.9.3 and 0.9.4 change no rule; 0.10.0's holds 44, with the five marked 0.10.0. 0.4.0 added the
 eight rules marked 0.4.0 (its release notes said seven; 0.4.1's correct it), 0.4.1 the two
 password rules, and 0.5.0 the nine marked 0.5.0: copy the file again after upgrading, or upgrade
 the chart with the PrometheusRule on. The file and the chart's
@@ -1898,7 +1934,12 @@ engine:
 
 The pod's memory limit (`engine.resources.limits.memory`, 4Gi by default) is the engine's
 `syncd_memory_limit_bytes`, so `SyncdMemoryNearLimit` works as on a host, and a CPU limit, if you
-set one, caps the CPUs the console shows the engine may use.
+set one, caps the CPUs the console shows the engine may use. From chart 0.10.0 the engine also
+requests that memory (512Mi before), so it is scheduled only where the memory is; `values.yaml`
+sizes it by entity count (see [Sizing on Kubernetes](availability-and-sizing.md#sizing-on-kubernetes)).
+The console's own metrics (from 0.10.0) are off in the chart unless `console.env` sets
+`CONSOLE_METRICS_LISTEN` (`0.0.0.0:9464` in the pod, scraped by a job of your own); the chart
+makes no ServiceMonitor for them.
 
 ### Upgrades
 
@@ -1929,8 +1970,10 @@ run published is in [Getting the release](install.md#getting-the-release). Where
     0.7.0`). CI has not run that combination: its kind tests install the chart from the checkout.
 
 Back up first: the chart takes no backup. The engine migrates its store when it starts, if the new
-release changed its format (0.7.0 to 0.8.0 do not), and the console migrates its database (0.7.0:
-schema 33 to 52; 0.8.0: 52 to 58), which an older console refuses. `helm rollback` restores no data
+release changed its format (0.7.0 to 0.10.0 do not), and the console migrates its database (0.7.0:
+schema 33 to 52; 0.8.0: 52 to 58; 0.10.0: 62 to 66), which an older console refuses. From chart
+0.10.0 the console has a startup probe (`console.startupProbe`, an hour), since it listens only
+once its database is migrated. `helm rollback` restores no data
 (see [Rollback](install.md#on-kubernetes)).
 
 ### Certificates on Kubernetes
@@ -2082,6 +2125,13 @@ configuration in the console by importing the running one, which copies them.
 - **Once, when upgrading to 0.9.4:** change scripts that read `syncd quality --list` to follow
   `... more: --after <position>`; change a SQL Server keytab with a restart, not a publish
   ([Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094)).
+- **Once, when upgrading to 0.10.0:** give each streamed PostgreSQL object its own `cdc.slot`;
+  load the new alert rules (44 in all); on Kubernetes, make room for the engine's 4Gi memory
+  request; confirm single sign-on accounts for self-service and link extra accounts to their
+  person on **Users**; change SIEM rules for `governance.system.created` to
+  `governance.system.updated`; update scripts that read entity history's `before` and `after` to
+  honour `partial`; and keep the store's pre-upgrade backup until you are sure you will not go
+  back to 0.9.4 ([Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100)).
 - **Once, after upgrading from 0.6.1:** change scripts that match the evaluation's whole
   `license:` line (it now ends with `governance`); before using **My password** or reset links,
   list the console's certificate under `api.access.passwords` on the self-service engine's host

@@ -20,10 +20,10 @@ change nothing here (see
 [Governance across the gap](#governance-across-the-gap)). 0.9.2 (tag `v0.9.2`, commit `fb61cab`)
 adds `syncd push`, which a `dsml` target refuses (see [Recovery](#recovery)); 0.9.3 (tag
 `v0.9.3`, commit `5379f8b`) moves the SSH library's `p521` to 0.14.1 for RUSTSEC-2026-0662, which
-concerns the SFTP client (see [Security](#security)); and 0.9.4 (tag `v0.9.4`, commit `d124a62`,
-the latest release) only makes the far side's imports lighter (files are read and hashed off the
-engine's async workers, and renames are no longer matched against every entry). No setting or
-file format changes. The source repository's own guide is `docs/connectors/dsml.md`, with
+concerns the SFTP client (see [Security](#security)); 0.9.4 (tag `v0.9.4`, commit `d124a62`)
+only makes the far side's imports lighter (files are read and hashed off the engine's async
+workers, and renames are no longer matched against every entry); and 0.10.0 (tag `v0.10.0`,
+commit `987581d`, the latest release) changes nothing here. No setting or file format changes. The source repository's own guide is `docs/connectors/dsml.md`, with
 `examples/airgap-export.yaml` and `examples/airgap-import.yaml`.
 
 !!! note "What has been tested, and what has not"

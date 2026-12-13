@@ -17,9 +17,10 @@ promotion, not only the editor), `syncd config promote` prints each engine's dif
 
 This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing on it, nor does 0.9.1 (tag `v0.9.1`, commit
-`7919791`). 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and
-0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release) change what a configuration may
-hold and how it is published, listed after 0.7.0's changes below. From 0.9.0 the semantic diff covers the
+`7919791`). 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`),
+0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`, the latest
+release) change what a configuration may hold and how it is published, listed after 0.7.0's
+changes below. From 0.9.0 the semantic diff covers the
 [master user record](master-user-record.md)'s settings (resolvers, `resolve`, `must_agree`,
 `require`, `duplicates`, `identity`, survivorship, the new `correlation` settings, `hash_keys`,
 `adopt.key`) and warns when a hash key's secret reference changed or a hash key was removed
@@ -121,6 +122,22 @@ of working:
 - **From 0.9.4 a publish that changes the keytab is refused** (another keytab, a first one, or
   none where one was named): `the Kerberos keytab can only be changed with a restart`. The
   keytab is set for the engine's process when it starts.
+
+0.10.0 changes three more:
+
+- **`syncd validate`** refuses two streamed PostgreSQL objects that name the same `cdc.slot` on
+  one database (see [Configuration](configuration.md#validation-rules)): check a pipeline's
+  configurations with the 0.10.0 binary before the upgrade.
+- **Git sync with several console replicas.** One replica at a time takes commits in, under a
+  lease: before, replicas that passed over the same commits at once each saved (and could
+  publish) a version per engine, and an older commit's could come after a newer one's.
+  **Sync now** on a replica while another holds the lease says `another console is taking the
+  repository's commits in now; try again shortly`. A transfer gives up on a server that stops
+  answering (see [Credentials and the `git` program](#credentials-and-the-git-program)).
+- **Four eyes between people.** The person accountable for a version from Git (the account
+  named by the commit's author) is compared as a person: accounts an administrator linked to the
+  same person on **Users** cannot approve it either
+  ([Admin guide](admin-guide.md#configuration-approval-four-eyes)).
 
 Rule packages, functions and lookup tables shared between configurations, fit the same way of
 working; see [Rule packages](#rule-packages) below and [Computed attributes and rules](rules.md).
@@ -470,6 +487,13 @@ configuration in a home directory of git's own under the clone. Nothing from the
 run; files are read with `git show`.
 
 `file://` repositories work on a host but not in the container image, which has no shell.
+
+From 0.10.0 a transfer that stops gives up by itself: over SSH, the connection is given 30
+seconds and ends after a minute without an answer from the server (`ConnectTimeout 30`,
+`ServerAliveInterval 15`, `ServerAliveCountMax 4` in that ssh configuration), and over HTTPS
+after a minute below 1,000 bytes a second. Before, the console's timeout ended `git` but not the
+`ssh` it had started, which went on holding its socket; the container image now also runs the
+console under `tini`, which reaps such leftovers.
 
 On Kubernetes, mount the deploy key and known hosts from a Secret with `console.extraVolumes`, and
 set the variables with `console.env`. See [Install](install.md).

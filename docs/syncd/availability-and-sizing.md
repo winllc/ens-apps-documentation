@@ -25,8 +25,8 @@ Neither changes the store's format or the console's schema.
 
 0.8.0, 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), 0.9.1
 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`,
-commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release) are noted where
-they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
+commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit
+`987581d`, the latest release) are noted where they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
 under load at governance's scale (a first projection pass that grew with the square of the people,
 saves waiting on it): see [Sizing the console for governance](#sizing-the-console-for-governance).
 0.9.0 adds the [master user record](master-user-record.md): the registry's calls, the identity
@@ -45,6 +45,14 @@ passive engine of a pair does between snapshots and what a takeover waits for
 ([The active/passive pair](#the-activepassive-pair)), and cuts the engine's and the console's work
 per record and per request; it published no new measurements. None of the three changes the
 store's format (2) or the console's schema (62) ([Rolling back an upgrade](#rolling-back-an-upgrade)).
+0.10.0 pins the store's filter and index blocks in the block cache, records a large group's
+change in history by the values that went and came, and makes large groups, full syncs and
+restarts faster, with measurements ([Starting figures](#starting-figures)); on Kubernetes the
+engine requests the memory it is limited to and the console's limit is 1Gi
+([Sizing on Kubernetes](#sizing-on-kubernetes)); the engine reports its disk space and the
+store's health ([The memory limit](#the-memory-limit)); the store keeps format 2 but a rollback to 0.9.4
+takes the upgrade's backup, and the console's schema goes from 62 to 66
+([Rolling back an upgrade](#rolling-back-an-upgrade)).
 
 ## Sizing
 
@@ -75,9 +83,9 @@ store's format (2) or the console's schema (62) ([Rolling back an upgrade](#roll
 |---|---|---|
 | Entities and source records | Each entity and source record is held in the engine's in-memory hash and link index and its join index. Memory grows with them: about 1.2 GiB per million entities with two source records each | |
 | The first full load | Builds the indexes and writes every entity: about twice the steady memory while it runs | |
-| Store block cache | Caches the store's decompressed blocks. It matters little while the operating system's page cache holds the store, so leave RAM free for that rather than raising it | `engine.cache_mb` (256; at most 32 768; takes effect when syncd restarts) |
+| Store block cache | Caches the store's decompressed blocks. It matters little while the operating system's page cache holds the store, so leave RAM free for that rather than raising it. From 0.10.0 it is RocksDB's hyper clock cache, and the filter and index blocks of the store's files stay pinned in it and count in it: about 24 MiB per million entities (6 MiB at 200,000, 24 MiB at 1 million, two source records each). If they outgrow `cache_mb`, the cache holds them anyway and grows past it by the difference | `engine.cache_mb` (256; at most 32 768; takes effect when syncd restarts) |
 | Store write buffers | Up to 256 MiB in all, whatever the number of views and publications. Flushed to disk as they fill, and on a clean stop | |
-| Entity history | An entry per change, a few hundred bytes each: a full load writes one per entity, and a stream of changes one per changed entity. From 0.4.0 each entity keeps a floor of entries past the age cut (see [Entity history](#entity-history)) | `engine.history.keep_days` (30; 0 records none), `keep_per_entity` (100), `min_per_entity` (10) |
+| Entity history | An entry per change, a few hundred bytes each: a full load writes one per entity, and a stream of changes one per changed entity. From 0.10.0 a multi-valued attribute that keeps more than 16 of its values (a large group's members) is recorded by the values that went and came, so one member added to a group of 100,000 is an entry of a few hundred bytes too (0.9.4 and older cannot read such an entry). From 0.4.0 each entity keeps a floor of entries past the age cut (see [Entity history](#entity-history)) | `engine.history.keep_days` (30; 0 records none), `keep_per_entity` (100), `min_per_entity` (10) |
 | Held changes | One entry in the store per held entity and publication, replaced as the plan changes. From 0.5.0 they are kept in the store and only counted in memory: 40 MiB less at 475,000 held changes, with passes over such a publication 18 to 35 % slower (debug build). A change window that holds a day's changes, or a threshold that holds a mass change, holds one per changed entity | Change windows, thresholds, canaries (see [Change safety and lifecycle](change-safety.md)) |
 | Report mode | Every change a publication in report mode would make is held as a would-do, in the store and in memory, as above. A report-mode publication over a view not yet in its target holds one per entity in scope: allow memory in proportion for a very large view | `mode: report` |
 | Persisted timers | In the store, keyed by due time: one per entity with an effective date or a leaver stage ahead, and a few per publication. Their count is kept in memory, not the timers | |
@@ -123,6 +131,24 @@ store):
 
 These times were measured with releases before 0.5.0; at 100,000 people with debug builds, 0.5.0
 changed them little (a reconciliation 3.6 s before, 3.9 s after; a reload 27.4 s and 27.5 s).
+
+**0.10.0's measurements** (its notes, from the audit's reports in the source repository's
+`docs/audit/`), on the audit's 4-vCPU VM with release builds; a single figure is a median of
+three runs, a range the lowest and highest:
+
+- **200,000 people, 0.9.4 against 0.10.0:** full sync 192,187 → 244,240 entities/s; streaming
+  end to end 31,370 → 36,459 changes/s; export planning 78,049 → 86,358. This workload has no
+  groups, no console and no real targets.
+- **A reopened store's full sync at 200,000** (as the daemon runs one after a restart or a
+  reload): 39,546 → 49,772 entities/s when every entity changes, 73,624 → 116,007 when nothing
+  does.
+- **A group of 100,000 members:** a full plan 20.48 s → 0.109 to 0.124 s; one member added
+  22,572 ms → 215.5 to 223.6 ms, then 141.4 to 146.7 ms with the join index moving only the
+  keys that changed and history recording the values that went and came, with peak memory
+  544–546 → 440–445 MiB. One member leaving a group of 400,000 that keeps manual members:
+  0.31 to 0.35 s → 0.04 s.
+- **A restart at 3 million people:** 10.17 to 10.48 s → 9.77 to 9.92 s, and 15.00 to 15.61 s of
+  CPU rather than 16.05 to 16.89.
 
 From 0.9.1 a restart of a single engine with an `engine.yaml` that computes
 differently from the one it last ran with runs a full sync before the sources start, so such a
@@ -352,7 +378,15 @@ How to check and adjust:
   files are `process_threads` and `process_open_fds`. A full sync uses every core for its
   recompute; a CPU limit lengthens it.
 - **Disk.** The size of `/var/lib/syncd/engine` as entities and history grow; lower
-  `engine.history.keep_days` or `min_per_entity` if history dominates.
+  `engine.history.keep_days` or `min_per_entity` if history dominates. From 0.10.0 the engine
+  reports the free and total space of its file system (`syncd_data_dir_free_bytes`,
+  `syncd_data_dir_size_bytes`) and the store's files and health (`syncd_store_*`), and the
+  shipped rules alert at 15 % and 5 % free (`SyncdDiskSpaceLow`, `SyncdDiskSpaceCritical`), on a
+  failed flush or compaction (`SyncdStoreBackgroundErrors`) and on writes RocksDB slows or stops
+  (`SyncdStoreWritesSlowed`); see [Troubleshooting](troubleshooting.md).
+- **A stuck run loop.** From 0.10.0 `syncd_loop_last_turn_timestamp_seconds` and the alert
+  `SyncdLoopStalled`; `syncd_source_queue_events` against `syncd_source_queue_capacity` shows
+  the sources' changes piling up behind it.
 - **Long operations.** `syncd_engine_busy_seconds`; `SyncdEngineBusy` fires after an hour.
 - **Sources keeping up.** `SyncdSourceStalled`, and for PostgreSQL sources the replication slot's
   retained WAL (`pg_replication_slots`), so the database's disk doesn't fill.
@@ -422,12 +456,13 @@ The [Helm chart](install.md#install-with-helm) gives the engine's pod:
 
 | Value | Default | Size it as |
 |---|---|---|
-| `engine.resources.limits.memory` | `4Gi` | The memory limit above: at least the initial-load peak, about 2.3 GiB per million entities, plus room for simulations. 4Gi covers about 1.5 million entities |
-| `engine.resources.requests` | 250m CPU, `512Mi` | Raise the memory request towards the steady figure, so the scheduler places the pod where that memory is |
-| `engine.persistence.size` | `10Gi` | The store and its history; the volume also holds the configuration file. Allow about half the store's size again for a simulation's copy. For a pair, each engine has a volume of this size, and needs room for snapshots as well: about the store's size again on the passive one |
+| `engine.resources.limits.memory` | `4Gi` | The memory limit above: at least the initial-load peak, about 2.3 GiB per million entities, plus room for simulations. 4Gi covers about 1.5 million entities. From chart 0.10.0 `values.yaml` gives a table, about 1.2 GiB per million entities, twice that during the first load, plus `engine.cache_mb` and 256 MiB of write buffers: 3Gi for 1 million, 4Gi for 1.4 million, 8Gi for 3 million, 25Gi for 10 million. Too low a limit gets the engine killed during the first load, and again after each restart, since the load starts over |
+| `engine.resources.requests` | 250m CPU, `4Gi` (from chart 0.10.0; `512Mi` before) | From chart 0.10.0 the memory request equals the limit, so the scheduler places the pod only where that memory is and it is not the first evicted. An upgrade from chart 0.9.4 may leave the engine pending on a node with less than 4Gi free: give it such a node, or set `requests.memory` lower, knowing it may then be evicted first under memory pressure. The chart sets no CPU limit: the engine then sizes its worker threads by the node's CPUs, not its request; on a large shared node set `engine.shards`, or a CPU limit in whole cores, which the engine then counts |
+| `engine.persistence.size` | `10Gi` | The store and its history; the volume also holds the configuration file. Per million people about 250 MB of store and 3 GB (a quiet directory) to 30 GB (a busy one) of history, so 10Gi is for a quiet directory of up to about two million; from 0.10.0 the engine reports the space left (`syncd_data_dir_free_bytes`) and the shipped rules alert below 15 % and 5 % free. Allow about half the store's size again for a simulation's copy. For a pair, each engine has a volume of this size, and needs room for snapshots as well: about the store's size again on the passive one |
 | `engine.startupProbe` | `periodSeconds: 5`, `failureThreshold: 120` | New in chart 0.5.5: how long the engine may take to start (10 minutes by default) before Kubernetes restarts it. The control API listens once the store is open, and after a release that changes the store's format, once it is migrated: raise `failureThreshold` for such an upgrade of a large store |
 | `engine.minReadySeconds` | `0` | New in chart 0.5.5: how long a new engine pod must stay ready before it counts as available. A rollout of a pair moves on to the other pod only then |
-| `console.resources` | 100m CPU, `128Mi` requested; `512Mi` limit | Enough for the console alone without governance; with it, not measured (see [Sizing the console for governance](#sizing-the-console-for-governance)): watch the pod's memory against the limit |
+| `console.resources` | 100m CPU, `128Mi` requested; `1Gi` limit (`512Mi` before chart 0.10.0) | Enough for the console alone without governance; with it, not measured (see [Sizing the console for governance](#sizing-the-console-for-governance)): watch the pod's memory against the limit. A governance import of the largest file accepted takes about 700 MiB above the console's idle size while it is read |
+| `console.startupProbe` | `periodSeconds: 10`, `failureThreshold: 360` | New in chart 0.10.0: how long the console may take to start (an hour) before Kubernetes restarts it. It listens once its database is migrated |
 
 The memory limit acts as `MemoryMax` does on a host: past it the kernel stops the engine, and
 Kubernetes restarts the pod from its last commit. The engine reports the limit as
@@ -984,6 +1019,14 @@ sudo syncdctl rollback
   console files in beside the live ones, and restores the data before it switches the programs
   back, so a rollback whose restore fails can be run again. The automatic rollback of a failed
   upgrade removes the failed release's store first, and needs no more room than the backup took.
+
+**From 0.10.0 to 0.9.4**, the console's schema changed (62 to 66), so the rollback restores the
+console's database from the backup taken before the upgrade, and the store from the same
+backup: the store's format is still 2, but a history entry 0.10.0 wrote for a large group's
+change carries a list 0.9.4 refuses ("trailing bytes"), and nothing records it as a feature
+that `--keep-data` would check. Use `syncdctl rollback` (on a package install, `syncdctl
+restore` the upgrade's backup), not a package downgrade or `helm rollback` alone with the store
+kept. See [Rolling back 0.10.0 to 0.9.4](install.md#rolling-back-0100-to-094).
 
 **From 0.9.4 to 0.9.3, 0.9.3 to 0.9.2, 0.9.2 to 0.9.1, and 0.9.1 to 0.9.0**, neither the
 store's format (2) nor the console's schema (62) changed, so the console's database is kept, and

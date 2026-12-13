@@ -30,8 +30,13 @@ longer collects every orphan to list unjoined records and their candidates. 0.9.
 `v0.9.3`, commit `5379f8b`) adds `syncd discard --all` for the dead letters a report lists,
 and `syncd correlation rebuild`, which forgets a view's quality findings and waiting records
 with its correlation ([The unmatched queue](#the-unmatched-queue)). 0.9.4 (tag `v0.9.4`, commit
-`d124a62`, the latest release) lists the entities failing a quality check a page at a time
-([Where failures show](#where-failures-show)).
+`d124a62`) lists the entities failing a quality check a page at a time
+([Where failures show](#where-failures-show)). 0.10.0 (tag `v0.10.0`, commit `987581d`, the
+latest release) records a large group's change in history by the values that went and came,
+which lineage shows as "removed X, added Y" ([Lineage export](#lineage-export),
+[History retention](#history-retention)), builds the leavers report through an index of its
+own, and builds at most two governance reports at once for a request
+([Governance reports](#governance-reports)).
 
 - **Reconciliation reports**: what each publication holds, what the last drift check found, what
   is held or dead-lettered, and (from 0.5.0) the target's unmanaged entries, as text, CSV, JSON,
@@ -260,7 +265,13 @@ governance administrators and auditors (and `governance:read` tokens). Each down
 recorded as `governance.report.exported`, before the file leaves; one that cannot be
 recorded is refused. A file holds at most `CONSOLE_REPORTS_MAX_ROWS` rows and says so when
 cut (`X-Syncd-Truncated: true` on a download). The reports read across everyone, so a
-governance administrator limited to a governance scope cannot download them (`403`).
+governance administrator limited to a governance scope cannot download them (`403`). From
+0.10.0 at most two are built at once for people and API calls: a third is answered `503` ("2
+governance reports are being built; try again in a moment"), and one whose statement runs past
+`CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS` (60 s) is answered `503` too. A scheduled report has a
+limit of its own, longer than a request's. **Leavers with access** reads, from 0.10.0, through
+an index on the leave events (`0066_leave_events`): 7,119 ms before, 15 to 17 ms after, for 50
+leavers over 200,000 people with 4 million events, in the audit's measurement.
 `campaign` (an id) limits `certification_status` to one campaign, and `days` (1 to 3660)
 limits `certification_status`, `request_history` and `provisioning_history` to campaigns
 started, requests made or grants instructed in the last so many days.
@@ -349,7 +360,12 @@ and it is computed on request from the running engine (no metric or alert). See
 ## History retention
 
 Entity history records what changed, what caused it, and what was exported. Lineage, the
-explorer's history and the reconciliation report's `since` times are built from it.
+explorer's history and the reconciliation report's `since` times are built from it. From 0.10.0
+a multi-valued attribute that keeps more than 16 of its values (a large group's members) is
+recorded by the values that went and came, not both whole lists, so one member added to a group
+of 100,000 is an entry of a few hundred bytes; lineage, `syncd lineage`, `syncd identity
+history` and the console show it as "removed X, added Y" (`partial` in JSON). 0.9.4 and older
+cannot read such an entry.
 
 ```yaml
 engine:

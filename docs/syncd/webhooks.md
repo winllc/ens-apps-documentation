@@ -10,8 +10,8 @@ and seeing them `auditor` (or `admin`) on everything. They are for people with a
 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`).
 0.7.1,
 0.8.0, 0.8.1, 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`),
-0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest
-release) add no event and change no event's data; from 0.9.2 a push (`syncd push`, **Push** on
+0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag
+`v0.10.0`, commit `987581d`, the latest release) add no event and change no event's data; from 0.9.2 a push (`syncd push`, **Push** on
 an engine's page) is a run, which ends with `run.completed` or `run.failed` as a reconciliation
 does. 0.9.0 adds five events from the
 [identity ledger](master-user-record.md#events-for-other-systems) (`identity.created`,

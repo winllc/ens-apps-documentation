@@ -14,14 +14,23 @@ access** are here.
 It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`), whose new screens are marked "from 0.9.0" (both described below); 0.9.1 (tag
 `v0.9.1`, commit `7919791`) changes no console page. 0.9.2 (tag `v0.9.2`, commit `fb61cab`),
-0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest
-release) add a few controls, marked "from 0.9.2", "from 0.9.3" and "from 0.9.4" below: **Push**
+0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`) add a few
+controls, marked "from 0.9.2", "from 0.9.3" and "from 0.9.4" below: **Push**
 and **Push all** on [an engine's page](#run-operators) and the order of sources per attribute
 in a view's **Precedence** ([Visual: forms](#visual-forms)) in 0.9.2; **Rebuild view** on
 [Correlation review](#correlation-review-enginesidcorrelation), **Discard all** on
 [Dead letters](#dead-letters-enginesiddead-letters), and **Sign-in** and **Keytab** for a SQL
 Server connector in 0.9.3; and **More** under a check's failing entities on
-[Data quality](#data-quality-enginesidquality) in 0.9.4. New screens since 0.4.1 are
+[Data quality](#data-quality-enginesidquality) in 0.9.4. 0.10.0 (tag `v0.10.0`, commit
+`987581d`, the latest release), marked "from 0.10.0", comes from an audit of the web UI among
+the rest: the first page loads 0.28 MB of JavaScript, compressed, instead of 5.3 MB, and the code
+editor loads only on the pages that use it; a page that fails says why inside the layout
+([The page layout](#the-page-layout)); the explorer's way back from an entity keeps your search,
+and a large group's change in history reads "removed X, added Y"
+([The object explorer](#the-object-explorer-enginesidexplore)); the Studio's preview no longer
+sends the version's packages with each keystroke ([The Computed Attribute Studio](#the-computed-attribute-studio));
+**My password** says when an administrator has not confirmed your account
+([My password](#my-password-mypassword)); and lists refresh only what changed. New screens since 0.4.1 are
 [Unmanaged entries](#unmanaged-entries-enginesidunmanaged),
 [Custom functions](#custom-functions-enginesidfunctions), the **Promote** dialog and the
 **License** page; 0.5.0 also added a message of the day and your previous sign-in on the
@@ -209,6 +218,11 @@ in every directory your password is delivered to.
    and shows for each **Directory**, **Account** and **Outcome** (`unlocked`, `not locked`, `not
    supported`, or the error).
 
+From 0.10.0 an administrator must first confirm that your console account is your own directory
+login (your account's user name comes from the identity provider). Until then the page says
+"An administrator has not yet confirmed that your console account is your own directory login,
+which a reset or an unlock here needs. Ask your service desk." and offers neither.
+
 "Password reset is not available here. Ask your service desk." means it is not set up. If the
 identity provider does not prove it asked you again, the sign-in is refused with the reason (see
 [Troubleshooting](troubleshooting.md#passwords)). Without single sign-on or a certificate, ask
@@ -244,6 +258,14 @@ a page that needs no console account.
   press **Escape, then Tab**, to leave the editor, as the hint under each editor says.
 - A page you are not allowed to open says so (for example "Only administrators manage accounts").
   An address that does not exist shows **Page not found** with a link back to the engines.
+- **A page that fails** (from 0.10.0) says so in its own place, with the header, the navigation
+  and the banners kept: **Not available to you** for a refusal (403), **Not found** for 404, each
+  with **Back to the start page**, and otherwise **This page could not be shown** with the reason
+  and **Try again**.
+- **Lists** (from 0.10.0) refresh only what a change touched: after a change on **Users** only
+  that row is read again, every poll is a background read, which does not count as activity
+  for your session, an engine's status is followed live only on the pages that show it, a click
+  makes one change, and an item moved or removed in an editor's list keeps its state with it.
 
 ## Engines (`/`)
 
@@ -1039,7 +1061,10 @@ and designers can edit.
   version. A check added here only reports; quarantine and skipping publications are set in the
   YAML.
 
-The preview uses the engine's own rules crate, so it computes what the engine would. **Save as new
+The preview uses the engine's own rules crate, so it computes what the engine would. From 0.10.0
+the Studio sends only the rule and its inputs: the console reads the version's packages (their
+WebAssembly modules included) itself and keeps them a minute, rather than the page sending them
+with every preview (`POST /api/v1/engines/{id}/configs/{version}/rules/preview`). **Save as new
 version** (designers) asks for a comment and saves the result as a new version, written into the
 YAML without disturbing the rest; review and publish it from the configuration page. Since 0.5.1,
 as in the editor, the save is refused when someone saved a newer version since the Studio opened:
@@ -1078,7 +1103,9 @@ open the entity:
 - **Targets**: for each publication, the DN it has in the target and what was exported, or **Not
   exported**, and the error if its export failed;
 - **History**: what happened to the entity, newest first: created, changed (each attribute before
-  and after), deleted, joined, unjoined, exported, export failed, drift, password delivered, and
+  and after; from 0.10.0 a multi-valued attribute that kept more than 16 of its values, such as a
+  large group's members, as **removed** and **added**: only the values that went and came),
+  deleted, joined, unjoined, exported, export failed, drift, password delivered, and
   what caused it. It is kept after the entity is deleted, for as long as the engine's history
   settings say; the newest entries of each entity are always kept, and so is all of the history of
   an entity with a held change or a dead letter. **Older** loads earlier entries.
@@ -1090,6 +1117,10 @@ and to which target, never a value) and its history. Sensitive values are left o
 revealed them on the page, in which case the download includes them and the reveal is recorded.
 Each download is recorded in the audit trail. See
 [Reports, lineage and data quality](reports-and-data-quality.md#lineage-export).
+
+From 0.10.0 the link back to the explorer from an entity returns to the search you opened it
+from, with its text, rather than to an empty search, and searching again for the same text reads
+the results again from the first page.
 
 Operators can **Unjoin** a source record from an entity that has more than one: the record leaves
 the entity and never joins it again by itself. It then correlates anew: it may join another entity,
@@ -1236,7 +1267,8 @@ MUID, such as `M1042`) and open it:
 - **Ledger**: its **Source records** over time, with since and until, and the **Keys merged in**;
   a note when the ledger dropped its oldest events or spans to stay bounded;
 - **Timeline**: the ledger's events and the entity history's value changes, newest first, across
-  the keys merged into it (each change with its **Before** and **After**);
+  the keys merged into it (each change with its **Before** and **After**; from 0.10.0 a large
+  group's change as **removed** and **added**);
 - **At a point in time**: choose a date and time to see the identity's records and values then,
   rebuilt from the entity history (a note says when history was pruned before then);
 - links to the entity in the explorer and to its lineage export. "No entity holds this key now."

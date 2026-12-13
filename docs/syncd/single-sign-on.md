@@ -21,6 +21,14 @@ token's `auth_time` or the assertion's `AuthnInstant` (see
 is for people in a browser: other systems call the API with
 [API tokens](#api-tokens-and-single-sign-on).
 
+**0.10.0** (tag `v0.10.0`, commit `987581d`, the latest release) changes who a sign-in signs in
+(SEC-001 in its audit): an OpenID Connect account is named only by a claim the provider vouches
+for (`email` only when `email_verified` is true, no fallback to `sub`), and a sign-in by any
+method whose name no longer matches the account's is refused. Accounts can be linked to the
+person they belong to, for four-eyes rules, and need an administrator's confirmation before
+their person resets a directory password from the console. See
+[Who a sign-in signs in](#who-a-sign-in-signs-in).
+
 !!! warning "What SAML and certificate sign-in were tested with"
     SAML was tested against **Keycloak only** (26.4.2) and against responses signed by an
     independent implementation; not against AD FS, Entra ID, Okta, Shibboleth or a government
@@ -83,12 +91,28 @@ use the access token, so the role claim must be in the ID token.
   creates the account. It has no console password, and its role assignments are set from the
   provider at every sign-in: what the role map gives for the groups in that sign-in's token, and
   nothing kept from before.
-- **The username** is the `CONSOLE_OIDC_USERNAME_CLAIM` claim (default `preferred_username`),
-  else `email`, else `sub`. It is fixed when the account is created: a later change at the
-  provider does not rename the account, because the subject identifies it.
+- **The username** is the `CONSOLE_OIDC_USERNAME_CLAIM` claim (default `preferred_username`).
+  From 0.10.0 `email`, as the claim or in its place, counts only when the token's
+  `email_verified` is true: with `CONSOLE_OIDC_EMAIL_FALLBACK=true` (off by default) a token
+  without the claim is named by its verified email; otherwise, and with no verified email, the
+  sign-in is refused ("the identity provider's token has no ..., which the console names
+  accounts by"). There is no fallback to `sub`. Choose a claim the provider controls and does
+  not reuse: the username decides whose governance records the account sees and whose
+  directory password a self-service reset sets. Up to 0.9.4 the claim fell back to `email`,
+  verified or not, then to `sub`.
+- **The username is checked at every sign-in** (from 0.10.0, for OpenID Connect, SAML and
+  certificates alike). The account is bound to the subject, and its name is the one of its first
+  sign-in. When a later sign-in of the same subject brings another name (other than in letter
+  case: a renamed person, a login given to someone else), it is refused, naming both ("the
+  identity provider now names this person ... instead of ...: the console does not rename
+  accounts ..."), and an administrator must remove the account for the next sign-in to create it
+  under the new name. Up to 0.9.4 the first name was kept whatever later tokens said. The
+  console has no page, API call or command that removes an account at 0.10.0 (the **Users**
+  page disables one), so plan for renames at the provider before they happen.
 - **The display name** comes from the `name` claim, refreshed at each sign-in.
 - **A local account with the same username is never taken over.** The sign-in is refused
-  ("a console account named ... already exists and is not linked to this identity"). The API
+  ("a console account named ... already exists and is not linked to this identity"); from 0.10.0
+  a name that differs only in letter case counts as the same. The API
   has no way to rename or delete an account, so either pick a username claim that does not
   collide (`email`, for example) or keep such names apart from the start.
 - **A disabled account stays out**, whatever the provider says.
@@ -184,7 +208,8 @@ command-line flag (`syncd-console --help`).
 | `CONSOLE_OIDC_ROLE_CLAIM` | `groups` | The ID token claim with the user's groups or roles: a string or an array of strings |
 | `CONSOLE_OIDC_ROLE_MAP` | empty | Claim values to console roles, each with a scope if wanted: `syncd-admins=admin,syncd-ops=operator@prod`. See [Roles](#roles) |
 | `CONSOLE_OIDC_DEFAULT_ROLE` | unset | The role for users no entry matches, with a scope if wanted (`viewer@test`). Unset: they are refused |
-| `CONSOLE_OIDC_USERNAME_CLAIM` | `preferred_username` | The claim used as the console username; `email`, then `sub`, when it is missing |
+| `CONSOLE_OIDC_USERNAME_CLAIM` | `preferred_username` | The claim used as the console username. From 0.10.0 a token without it is refused, and `email` counts only when `email_verified` is true; up to 0.9.4 `email`, then `sub`, stood in when it was missing |
+| `CONSOLE_OIDC_EMAIL_FALLBACK` | `false` | New in 0.10.0. `true`: a token without the username claim is named by its `email`, when the provider marks it verified (`email_verified`) |
 | `CONSOLE_OIDC_LABEL` | `single sign-on` | The button says "Sign in with &lt;label&gt;" |
 | `CONSOLE_OIDC_CA_FILE` | | PEM CA certificates for a provider whose certificate is not from a public CA |
 
@@ -415,7 +440,8 @@ government ones). It sends an `AuthnRequest` by redirect and takes the provider'
 
 - Accounts work as with OpenID Connect: created at the first sign-in, bound to the provider and
   the `NameID` (not the username), no console password, role assignments read from the assertion
-  again at every sign-in, and a local account's name is never taken over.
+  again at every sign-in, a local account's name is never taken over, and from 0.10.0 a sign-in
+  whose username changed is refused.
 - Attributes are matched by `Name`, exactly; `FriendlyName` is not used.
 - The provider's certificates are trusted because they are in the metadata you configured: their
   own expiry and issuer are not checked (the usual SAML model). A metadata file is as trusted as
@@ -485,8 +511,9 @@ Either way the console checks the certificate itself, at the sign-in endpoint:
    certificate known to be revoked is refused either way.
 3. **The account**: a name from the certificate becomes the console username, and the role map
    gives the role assignments. The account is created at the first sign-in like a single sign-on
-   account: no console password, the roles read from the certificate at every sign-in, and a local
-   account's name is never taken over.
+   account: no console password, the roles read from the certificate at every sign-in, a local
+   account's name is never taken over, and from 0.10.0 a sign-in whose username changed is
+   refused.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -549,6 +576,12 @@ says so:
   local password proves nothing here (`403`).
 - **Sessions from before the upgrade to 0.7.0 carry no such proof**: the person signs in
   again from the page first.
+- **From 0.10.0 the account must be confirmed first.** An administrator confirms, on **Users**
+  (the account's **Self-service** box), that its username is the person's directory login;
+  until then **My password** says so and a reset or an unlock is refused (403). Accounts from
+  0.9.4 and earlier start unconfirmed. The username comes from the provider, and some
+  providers let people choose the claim's value: the confirmation is what ties the account to
+  the directory account the reset changes.
 
 Check the provider before relying on it: OpenID Connect Core requires `auth_time` when
 `max_age` is asked for, and a SAML provider should honour `ForceAuthn`, but one that leaves the

@@ -399,8 +399,10 @@ directory is fixed whatever a configuration says.
   [database connection](#database-connections-postgres-mysql-sql_server), and renames or
   removes nothing; 0.9.2 refuses a configuration that uses them, so before rolling back to
   0.9.2 with the store kept, publish a configuration without them (SQL Server connections
-  signing in with a SQL Server login). 0.9.4 adds no settings: a configuration 0.9.4 accepts
-  works on 0.9.3. 0.9.2 adds none either, and only refuses more (marked "from 0.9.2" in
+  signing in with a SQL Server login). 0.10.0 adds no engine settings, and refuses one thing
+  0.9.4 accepted (two streamed PostgreSQL objects naming one replication slot on one database;
+  see [Validation rules](#validation-rules)): a configuration 0.10.0 accepts works on 0.9.4.
+  0.9.4 adds no settings: a configuration 0.9.4 accepts works on 0.9.3. 0.9.2 adds none either, and only refuses more (marked "from 0.9.2" in
   [Validation rules](#validation-rules)): a configuration 0.9.2 accepts works on 0.9.1.
   0.7.0 adds settings and renames or removes nothing: `grants` on a
   publication (see [Grants](#grants-grants)) and the `grants()` and `granted()` rule
@@ -444,7 +446,7 @@ Settings that take a span of time as text (`soak`, `max_delay`, the leaver stage
 | `history.keep_days` | integer | `30` | Days of entity history to keep: what changed, what caused it, what was exported. `0` records no history. |
 | `history.keep_per_entity` | integer | `100` | History entries kept per entity (the newest). |
 | `history.min_per_entity` | integer | `10` | The newest entries of each entity kept past `keep_days`, so no entity's story is empty. See [History retention](reports-and-data-quality.md#history-retention). |
-| `cache_mb` | integer | `256` | MiB of memory caching the store's decompressed blocks. At most `32768`. Takes effect when syncd restarts. See [Availability and sizing](availability-and-sizing.md). |
+| `cache_mb` | integer | `256` | MiB of memory caching the store's decompressed blocks. At most `32768`. Takes effect when syncd restarts. From 0.10.0 the filter and index blocks of the store's files are pinned in it and count in it (about 24 MiB per million entities); if they outgrow it, the cache grows past it by the difference. See [Availability and sizing](availability-and-sizing.md). |
 | `backup` | map | unset | Scheduled backups of the running engine; [below](#scheduled-backups-enginebackup). |
 | `ha` | map | unset | An active/passive pair; [below](#high-availability-engineha). Host-only. |
 | `require_signed_config` | boolean | `false` | Since 0.5.0. Apply a configuration through the control API only when the console signed exactly that configuration for this engine (an ECDSA P-256 signature bound to the engine's current challenge); anything else, `syncd apply-config` included, is refused. Needs `config_signing_keys`. Host-only. |
@@ -1209,7 +1211,7 @@ How each type reads, and what it needs on the source side, is in
 
 | Key | Database | Default | What |
 |---|---|---|---|
-| `slot` | PostgreSQL (required) | | The logical replication slot, created if missing. |
+| `slot` | PostgreSQL (required) | | The logical replication slot, created if missing. From 0.10.0 two streamed objects (of one connector or of two) that name the same slot on one database (the same host, in any case, port and database name) are refused: each needs a slot of its own. |
 | `publication` | PostgreSQL (required) | | The PostgreSQL publication, created if missing. Tables the object follows that an existing publication lacks are added to it, or the stream fails naming them. |
 | `server_id` | MySQL (required) | | The replica id this stream uses, unique among the server's replicas and other binlog readers. |
 | `poll_ms` | SQL Server | `1000` | How often the change tables are read, in milliseconds. At least `1`. |
@@ -2161,6 +2163,11 @@ DN. Beyond the per-key rules above, a configuration is refused when:
   `mode: delta`; a `rest` block is on another type of connector;
 - a streamed database `table` or `query` object has no `cdc`, or a streamed `query`
   object has no `cdc.watch`;
+- from 0.10.0, two streamed PostgreSQL objects name the same `cdc.slot` on one database (told
+  apart by host, in any case, port and database name): `connector <a>: object <o>: cdc.slot
+  <slot> is also connector <b>'s object <p>'s, on the same database: each streamed object needs
+  a replication slot of its own`. The second stream was refused while the first held the slot,
+  or, taking turns, each resumed where the other confirmed and skipped changes;
 - a delta database or MongoDB object has no `watermark`; `watermark` or
   `full_interval_secs` is set on an object that is not `delta`; `interval_secs` is set on
   a stream; an interval is `0`;
@@ -2393,13 +2400,19 @@ The console reads its settings from environment variables, or from the matching 
 | `CONSOLE_LISTEN` | `--listen` | `127.0.0.1:8080` | Where the console listens. It serves plain HTTP unless `CONSOLE_TLS_CERT` is set. For access from other machines it needs HTTPS: its own, or a TLS reverse proxy in front of it. |
 | `CONSOLE_TLS_CERT` | `--tls-cert` | unset | Serve HTTPS with this certificate: a PEM file, the certificate followed by its chain. Needs `CONSOLE_TLS_KEY`. Readable by `syncd-console`. |
 | `CONSOLE_TLS_KEY` | `--tls-key` | unset | The certificate's private key, PEM. Needs `CONSOLE_TLS_CERT`. |
+| `CONSOLE_MAX_CONNECTIONS` | `--max-connections` | `512` | New in 0.10.0. Connections the console serves at once, over HTTP or HTTPS; the next is accepted once one closes. Each holds a file descriptor: keep it well below the process's open-file limit (the packaged unit sets `LimitNOFILE=8192`). At least 1. |
+| `CONSOLE_CLIENT_TIMEOUT_SECONDS` | `--client-timeout-seconds` *(hidden)* | `30` | New in 0.10.0. How long a client may take to send a request's headers, or the next part of a request body, before its connection is closed. At least 1. |
+| `CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS` | `--db-statement-timeout-seconds` | `60` | New in 0.10.0. The longest one statement of the console's database may run for a request, in seconds; `0`: no limit. A request whose statement runs longer is answered `503` and the database stops working on it. Scheduled reports, migrations, the governance passes and the administrative commands have longer limits of their own, or none. |
+| `CONSOLE_DB_MAX_CONNECTIONS` | `--db-max-connections` | `16` | New in 0.10.0 (16 was fixed before). Database connections the console opens at most, for its requests and its background tasks. A request that finds them all in use waits 15 s, then is answered `503`. Across consoles, keep the sum under the database's `max_connections`; watch `syncd_console_db_connections` before raising it. |
+| `CONSOLE_METRICS_LISTEN` | `--metrics-listen` | unset | New in 0.10.0. Serve the console's metrics (`/metrics`, Prometheus' text format) on this address, plain HTTP, apart from the console's own listener: requests by route, method and status with their time, the database pool, the background tasks. Keep it off networks that should not read them. |
+| `CONSOLE_ACCESS_LOG` | `--access-log` | off | New in 0.10.0. Log one `info` line per request: its route, method, status, time taken and request id. |
 | `CONSOLE_DATA_DIR` | `--data-dir` | `./console-data`; the unit sets `/var/lib/syncd/console` | Local files: the master key, the initial admin password, and with Git sync the clone (`git/`). |
 | `CONSOLE_UI_DIR` | `--ui-dir` | unset; the unit sets `/opt/syncd/current/share/console-ui` | The built web UI, served at `/`. Without it only the API is served. |
 | `CONSOLE_MASTER_KEY` | `--master-key` | read from, or created in, `<data dir>/master.key` | Master key for stored secrets (base64, 32 bytes). Back it up: stored secrets cannot be decrypted without it. The console refuses to start when the key does not open the secrets the database holds, or when `master.key` is missing while the database holds secrets. Since 0.5.0 the check tries one sealed secret of each kind (an engine's client key, a webhook's URL and signing secret, a secret environment value, the configuration signing key), not only the first one found, so a database with secrets sealed under two keys may now refuse to start, naming what the key does not open. |
 | `CONSOLE_MASTER_KEY_KMS` | `--master-key-kms` | unset | Since 0.5.0. The KMS key that wraps the master key (`awskms:...`, `azurekv:...` or `vaulttransit:<mount>/<key>`): `master.key` then holds the wrapped key (`syncd-console admin wrap-master-key` wraps a plain one in place), the console asks the KMS to unwrap it at every start, and does not start when the KMS cannot be asked. |
 | `CONSOLE_LICENSE_FILE` | `--license-file` | unset | Since 0.5.0. The license as a file instead of an upload on the License page (an air-gapped host, a Kubernetes Secret); read every few minutes, so a new file needs no restart. `sudo syncdctl license install FILE` sets it. See [Licensing](licensing.md). |
 | `CONSOLE_NEW_MASTER_KEY` | `--new-master-key` | off | Set to `true` to start anyway when the master key does not open the stored secrets, creating a new key if there is none. Those secrets are lost: every engine registered with mutual TLS must be registered again (`syncd-console admin register-engine --update`), webhooks need their URL and secret again, and secret environment values must be entered again. Only for starting over on purpose; restore `master.key` instead when you can. |
-| `CONSOLE_ADMIN_PASSWORD` | `--admin-password` | generated | Initial admin password for a production install. `admin` and empty passwords are refused. |
+| `CONSOLE_ADMIN_PASSWORD` | `--admin-password` | generated | Initial admin password for a production install. `admin` and empty passwords are refused. From 0.10.0 a generated one is written to `<data dir>/initial-admin-password` only (the log names the file) and is refused if not changed within 7 days; a supplied one has no such end. |
 | `CONSOLE_ADMIN_PASSWORD_FILE` | `--admin-password-file` | unset | A file holding the initial admin password, instead. |
 | `CONSOLE_SESSION_IDLE_MINUTES` | `--session-idle-minutes` | `30` | Minutes a session stays valid without activity. |
 | `CONSOLE_SESSION_MAX_HOURS` | `--session-max-hours` | `12` | Hours a session stays valid at most. |
@@ -2451,7 +2464,8 @@ beside it or instead of it. See [Single sign-on](single-sign-on.md) for setting 
 | `CONSOLE_OIDC_ROLE_CLAIM` | `--oidc-role-claim` | `groups` | The ID token claim holding the user's groups or roles (a string or a list). |
 | `CONSOLE_OIDC_ROLE_MAP` | `--oidc-role-map` | empty | Claim values to console roles: `syncd-admins=admin,syncd-designers=designer`. **Since 0.5.0 every entry that matches adds its role** (in 0.4.1 the first match won), and a role can carry a scope: an environment (`syncd-prod-ops=operator@prod`) or engines (`hr-team=designer@engine:hr-1,hr-2`); without one it is on everything. Separate entries with `;` when values contain commas (group DNs). An entry that cannot be read stops the console at start. |
 | `CONSOLE_OIDC_DEFAULT_ROLE` | `--oidc-default-role` | unset | Role for users no mapping matches, with a scope if wanted (`viewer@test`); unset, they are refused. |
-| `CONSOLE_OIDC_USERNAME_CLAIM` | `--oidc-username-claim` | `preferred_username` | The claim used as the console username; `email`, then `sub`, when it is missing. |
+| `CONSOLE_OIDC_USERNAME_CLAIM` | `--oidc-username-claim` | `preferred_username` | The claim used as the console username. Choose one the provider controls and does not reuse. From 0.10.0 a token without it is refused, and `email` (as the claim, or with the fallback below) is taken only when `email_verified` is true; up to 0.9.4, `email`, then `sub`, stood in when it was missing. |
+| `CONSOLE_OIDC_EMAIL_FALLBACK` | `--oidc-email-fallback` | off | New in 0.10.0. A token without the username claim is named by its `email`, when the provider marks it verified (`email_verified`). |
 | `CONSOLE_OIDC_LABEL` | `--oidc-label` | `single sign-on` | The sign-in button says "Sign in with <label>". |
 | `CONSOLE_OIDC_CA_FILE` | `--oidc-ca-file` | unset | PEM CA certificates for a provider without a public certificate. |
 
@@ -2732,6 +2746,23 @@ CONSOLE_LISTEN=@LISTEN@
 # than the proxy's. Only list proxies you run: anyone else could claim any address.
 #CONSOLE_TRUSTED_PROXIES=127.0.0.1
 
+# Longest one statement of the console's database may run, in seconds (0: no limit). A
+# request whose read runs longer is answered 503 and the database stops working on it.
+# Scheduled reports and the governance passes have longer limits of their own.
+#CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS=60
+# Database connections the console opens at most, for its requests and its background
+# tasks (default 16). A request that finds them all in use is answered 503 after 15 s;
+# watch syncd_console_db_connections before raising it, and keep the sum over consoles
+# under the database's max_connections.
+#CONSOLE_DB_MAX_CONNECTIONS=16
+
+# The console's metrics (requests by route, method and status with their latency, the
+# database pool, the background tasks) in Prometheus' text format at /metrics, on an
+# address of their own (plain HTTP). Off unless set.
+#CONSOLE_METRICS_LISTEN=127.0.0.1:9464
+# One line per request (route, method, status, time taken, request id) at info.
+#CONSOLE_ACCESS_LOG=true
+
 # Single sign-on (OpenID Connect); see INSTALL.md.
 #CONSOLE_OIDC_ISSUER=https://login.example.com/realms/corp
 #CONSOLE_OIDC_CLIENT_ID=syncd-console
@@ -2740,6 +2771,10 @@ CONSOLE_LISTEN=@LISTEN@
 # environment (operator@prod) or to engines (designer@engine:hr-1,hr-2); see
 # console/README.md, "Roles and scopes".
 #CONSOLE_OIDC_ROLE_MAP=syncd-admins=admin,syncd-operators=operator,syncd-prod-ops=operator@prod
+# The claim that names console accounts (default preferred_username). A token without
+# it is refused, unless the fallback is on and the provider marks the email verified.
+#CONSOLE_OIDC_USERNAME_CLAIM=preferred_username
+#CONSOLE_OIDC_EMAIL_FALLBACK=false
 
 # Single sign-on (SAML 2.0), beside OpenID Connect or instead of it; see
 # console/README.md, "SAML sign-in". Needs CONSOLE_PUBLIC_URL. Register the console at
@@ -2945,9 +2980,9 @@ The images (`ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console`) and the H
 (`oci://ghcr.io/winllc/charts/syncd`) run the same two programs with the settings on this
 page. This section is a reference for what differs; [Install](install.md) has the
 procedure. They are pushed to GHCR, signed, when a `v*` tag is built in the repository's
-`release` environment. The latest published images and chart are 0.9.4's
-(`ghcr.io/winllc/syncd:0.9.4`, `ghcr.io/winllc/syncd-console:0.9.4` and their `-fips`
-variants, for amd64 and arm64, and chart 0.9.4), signed with cosign, the images with SBOM
+`release` environment. The latest published images and chart are 0.10.0's
+(`ghcr.io/winllc/syncd:0.10.0`, `ghcr.io/winllc/syncd-console:0.10.0` and their `-fips`
+variants, for amd64 and arm64, and chart 0.10.0), signed with cosign, the images with SBOM
 attestations. Not every release published both: the 0.7.0 chart was not published (an
 artifact upload in the push-and-sign job failed on GitHub Actions' storage quota, just before
 the chart step), and neither were the 0.6.1 images and chart (that tag's `Container` run
@@ -3044,17 +3079,21 @@ container. The image serves plain HTTP unless given `CONSOLE_TLS_CERT` and
 probes follow. Since 0.5.5 the chart's probes ask `/livez`, which answers while the console
 serves; `/healthz` answers 503 naming a background task that keeps stopping or cannot work.
 The image includes `git` and `ssh` for Git sync: `https://` and `ssh://` repositories work,
-`file://` ones do not (there is no shell in the image).
+`file://` ones do not (there is no shell in the image). From 0.10.0 its entrypoint is `tini`,
+which starts the console and reaps an `ssh` or `git-remote-https` that a `git` ended at its
+timeout leaves behind.
 
 Both images run as uid and gid `65532`, need no root and work with a read-only root file
 system. Their base images are pinned by digest.
 
 ### Helm chart values
 
-The chart's `values.yaml`, by key. The chart's version is the release's; `0.9.4` is the latest
+The chart's `values.yaml`, by key. The chart's version is the release's; `0.10.0` is the latest
 published. 0.5.5 adds `engine.startupProbe` and `engine.minReadySeconds`, and points the
 console's probes at `/livez`; 0.6.0 to 0.9.4 add no values and change no templates, and
-neither did 0.5.2 or 0.5.4.
+neither did 0.5.2 or 0.5.4. 0.10.0 adds `console.startupProbe` (and the console's startup probe
+in its template), raises the engine's memory request to its limit (`4Gi`, from `512Mi`) and the
+console's memory limit to `1Gi` (from `512Mi`), and ships five more alert rules.
 
 | Key | Default | What |
 |---|---|---|
@@ -3076,7 +3115,7 @@ neither did 0.5.2 or 0.5.4.
 | `engine.persistence.size` | `10Gi` | The store's volume; size it as [Availability and sizing](availability-and-sizing.md) says. A StatefulSet's volume claims cannot be changed by `helm upgrade`: growing the volume later is done on the claims (the source repository's `docs/KUBERNETES.md`, "Growing the engine's volume"). |
 | `engine.persistence.storageClass` | the cluster's default | |
 | `engine.persistence.accessModes` | `[ReadWriteOnce]` | |
-| `engine.resources` | requests `250m` CPU, `512Mi`; limit `4Gi` | |
+| `engine.resources` | requests `250m` CPU, `4Gi`; limit `4Gi` | From 0.10.0 the memory request equals the limit (`512Mi` before), so the engine is scheduled only where its memory is and is not the first pod evicted. `values.yaml` sizes both by the entities the engine holds (two source records each): `3Gi` for 1 million, `4Gi` for 1.4 million, `8Gi` for 3 million, `25Gi` for 10 million. Without a CPU limit, the engine's worker threads follow the node's CPU count; `engine.shards` in the configuration sets its planning workers. |
 | `engine.terminationGracePeriodSeconds` | `90` | Time to finish the batch and stop. |
 | `engine.startupProbe.periodSeconds`, `failureThreshold` | `5`, `120` | Since 0.5.5. How long the engine may take to start before Kubernetes restarts it: the control API's port is checked every `periodSeconds`, `failureThreshold` times (10 minutes). The port opens once the store is open, and after an upgrade that changes the store's format, once it is migrated: raise `failureThreshold` for such an upgrade of a large store. |
 | `engine.minReadySeconds` | `0` | Since 0.5.5. Seconds a new engine pod must stay ready before it counts as available; a rollout of an HA pair moves on to the other pod only then. `0`: as soon as it is ready. |
@@ -3112,7 +3151,8 @@ neither did 0.5.2 or 0.5.4.
 | `console.oidc.ca.configMap`, `ca.secret`, `ca.key` | empty, empty, `ca.crt` | CA certificates for the provider, from one key of a ConfigMap or a Secret (`CONSOLE_OIDC_CA_FILE`). |
 | `console.tls.existingSecret` | empty | A `kubernetes.io/tls` Secret: the console serves HTTPS itself, and the probes, the Service's port name and the Ingress backend follow. Set the controller's backend-protocol annotation on the ingress. |
 | `console.extraVolumes`, `console.extraVolumeMounts` | `[]` | More volumes on the console's pod: a hook secret, a Git deploy key. |
-| `console.resources` | requests `100m` CPU, `128Mi`; limit `512Mi` | |
+| `console.resources` | requests `100m` CPU, `128Mi`; limit `1Gi` | `512Mi` before 0.10.0. A governance import of the largest file accepted (200,000 rows of 20 columns) takes about 700 MiB above the console's idle size while it is read. |
+| `console.startupProbe.periodSeconds`, `failureThreshold` | `10`, `360` | New in 0.10.0. How long the console may take to start before Kubernetes restarts it: `/livez` is checked every `periodSeconds`, `failureThreshold` times (an hour). The console listens once its database is migrated, and a pod restarted during a migration starts it again. |
 | `console.service.type`, `port` | `ClusterIP`, `8080` | |
 | `console.ingress.enabled` | `false` | An Ingress for the console, with `className`, `annotations`, `host` (`syncd.example.com`) and `tls`. |
 | `console.nodeSelector`, `tolerations`, `affinity`, `podAnnotations` | empty | |

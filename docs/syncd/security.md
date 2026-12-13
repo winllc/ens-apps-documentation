@@ -63,12 +63,39 @@ fail the others as a naming collision. 0.9.3 (tag `v0.9.3`, commit `5379f8b`) is
 update: `p521` 0.14.1 for RUSTSEC-2026-0662 ([Supply chain](#supply-chain)). It also adds
 Windows authentication (Kerberos) for SQL Server connections, which links the system's Kerberos
 library and is refused in FIPS mode (see [Connections](#connections)). 0.9.4 (tag `v0.9.4`,
-commit `d124a62`, the latest release) changes no security control. Among its fixes from a
+commit `d124a62`) changes no security control. Among its fixes from a
 production-readiness review: the control API's gRPC servers send HTTP/2 keepalives and limit TLS
 handshakes in progress to 256 ([The engine control API](#the-engine-control-api)), REST and
 Entra ID response bodies are capped at 64 MiB, a secret store that cannot be read no longer
 holds up every read ([Engine secrets](#engine-secrets)), a reload refuses a changed Kerberos
 keytab, and rotating the agent CA no longer stalls agents' handshakes.
+
+0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release) brings the fixes of a full-stack
+audit, and of a follow-up review of the governance scope filters; the source repository's
+`docs/audit/SECURITY_REPORT.md` has each finding (SEC-001 to SEC-013), its fix and its test.
+The controls it changes:
+
+- **Single sign-on names an account only by a claim the provider vouches for** (SEC-001): `email`
+  only when `email_verified` is true, and as a fallback only with `CONSOLE_OIDC_EMAIL_FALLBACK`;
+  no fallback to `sub`; a sign-in whose name no longer matches the account's is refused; and
+  self-service reset and unlock need an administrator's confirmation of each account
+  ([Authentication](#authentication), [Password reset and unlock](#password-reset-and-unlock)).
+  Before, a name a person could choose at some providers was fixed at the first sign-in and
+  reached that name's governance records and directory password.
+- **Four eyes between people** (SEC-005): accounts an administrator links to the same person are
+  one person to every approval rule ([Configuration approval](#configuration-approval-four-eyes)).
+- **Clients that never sign in are bounded** (ASY-001, SEC-004): at most four password checks at
+  once, connections and slow clients limited; the sign-in limiter, once full, shares entries by
+  network rather than with everyone (SEC-003); an RSA portal event is taken once by what it
+  signs (SEC-006); and the generated `admin` password is one-time and no longer in the log
+  (SEC-007).
+- **Governance scopes** (SEC-008 to SEC-013): a scoped administrator can no longer name a
+  workgroup owner, learn whether a login outside the scope exists, or see an out-of-scope
+  entitlement named in a refusal; a system's settings change and a manual inventory run are
+  audited as such ([Authorization](#authorization), [Audit trail](#audit-trail)). SEC-011 is
+  accepted: the separation-of-duties check counts access in every system.
+- **Supply chain**: each accepted risk carries an end date that CI checks
+  ([Supply chain](#supply-chain)).
 
 The source repository's `SECURITY.md` says how to report a vulnerability (GitHub's private
 vulnerability reporting) and that fixes go to the latest minor version only; its
@@ -124,16 +151,18 @@ lockout, the password rules and session limits are settings (the
 
 | Control | Implementation |
 |---|---|
-| First sign-in | The first start creates `admin` with a random 24-character password, printed once and written to `$CONSOLE_DATA_DIR/initial-admin-password` (mode 0600). An installer can supply one with `CONSOLE_ADMIN_PASSWORD` or `CONSOLE_ADMIN_PASSWORD_FILE`; `admin`, empty, and passwords failing the policy are refused at startup. The first sign-in must set a new password, and the file is then deleted |
+| First sign-in | The first start creates `admin` with a random 24-character password, written to `$CONSOLE_DATA_DIR/initial-admin-password` (mode 0600); up to 0.9.4 it was also printed once to the log, and from 0.10.0 the start-up banner names only the file (SEC-007), since the log goes on to log stores that keep it long after it is changed. An installer can supply one with `CONSOLE_ADMIN_PASSWORD` or `CONSOLE_ADMIN_PASSWORD_FILE`; `admin`, empty, and passwords failing the policy are refused at startup. The first sign-in must set a new password, and the file is then deleted. From 0.10.0 a generated password is one-time: refused if not changed within 7 days |
 | Notice and consent | With `ENS_CONSENT_BANNER_ENABLED=true` (from 0.5.0) every sign-in method refuses until the browser has acknowledged the notice (`POST /api/v1/auth/consent`) in the last 15 minutes; the server enforces it, not the page. See [Sign-in baseline](#sign-in-baseline) |
-| Forced password change | An account with a one-time password can call nothing but `POST /api/v1/auth/password` (and `GET /api/v1/auth/me` and sign-out) until it sets a new one; 0.5.0's message of the day and previous sign-in (`/api/v1/auth/message-of-the-day`, `/api/v1/auth/session`) answered it too, 0.5.1's do not. Every other call answers 403 `password_change_required`. From 0.5.0 an account whose password is older than `ENS_PASSWORD_MAX_AGE_DAYS` is held to the same (`user.password_expired` in the trail). From 0.5.5 a one-time password an administrator issues (a new account, a reset on **Users** or on the host) is good for 7 days: past that, a sign-in with it is refused with 403, saying so, once the password has been checked, and an administrator issues a new one. The first admin's initial password has no such end |
+| Forced password change | An account with a one-time password can call nothing but `POST /api/v1/auth/password` (and `GET /api/v1/auth/me` and sign-out) until it sets a new one; 0.5.0's message of the day and previous sign-in (`/api/v1/auth/message-of-the-day`, `/api/v1/auth/session`) answered it too, 0.5.1's do not. Every other call answers 403 `password_change_required`. From 0.5.0 an account whose password is older than `ENS_PASSWORD_MAX_AGE_DAYS` is held to the same (`user.password_expired` in the trail). From 0.5.5 a one-time password an administrator issues (a new account, a reset on **Users** or on the host) is good for 7 days: past that, a sign-in with it is refused with 403, saying so, once the password has been checked, and an administrator issues a new one. The first admin's initial password had no such end up to 0.9.4; from 0.10.0 a generated one has (a supplied one still has none) |
 | Password policy | By default at least 12 characters; not the username and not `admin` (case-insensitive); not the current password. From 0.5.0 `ENS_PASSWORD_MIN_LENGTH`, the minimum of each character class, `ENS_PASSWORD_HISTORY`, `ENS_PASSWORD_MAX_AGE_DAYS` and `ENS_PASSWORD_REJECT_USERNAME` add to it. There is no minimum password lifetime |
 | Password hashing | Argon2id (the `argon2` crate's defaults), or PBKDF2-HMAC-SHA512 with 210 000 iterations and a 16-byte salt in FIPS mode, stored as PHC strings. Salts and generated passwords come from aws-lc-rs. In FIPS mode Argon2id hashes are not accepted, so those accounts need a reset |
-| Per-address throttle | 20 sign-in attempts per client address in 5 minutes, then 429 `too_many_requests`, audited as `auth.login` denied (`rate limited`). From 0.5.1 an IPv6 client counts by its /64, and changing the current password (`POST /api/v1/auth/password`) is held to the same limit. From 0.5.5 the OpenID Connect callback and the SAML assertion consumer service are held to it too, refusals past the limit are recorded once a minute per address, and a user name longer than 256 characters is refused, so callers without an account cannot fill the audit trail. The counters are in memory, bounded in size, and reset when the console restarts. Not a setting |
+| Password checks at once | From 0.10.0 at most four password hashes or verifications run at once (an Argon2id call holds about 19 MiB for its whole run); a check that gets no turn within 2 seconds is refused as busy (503), before the account is looked at, so the lockout does not count it. A turn is held until the work ends, even when its request was dropped. 100 sign-ins at once stayed within 26 MiB of the console's memory before them, in the audit's measurement (ASY-001) |
+| Connections and slow clients | From 0.10.0 the console serves at most `CONSOLE_MAX_CONNECTIONS` (512) connections, and closes one whose headers, or the next part of whose body, do not arrive within `CONSOLE_CLIENT_TIMEOUT_SECONDS` (30); the packaged unit's `LimitNOFILE=8192` leaves room above that (SEC-004). While every slot is held by clients that do not finish their requests, a new connection can wait up to the timeout: limit connections per address in the proxy in front |
+| Per-address throttle | 20 sign-in attempts per client address in 5 minutes, then 429 `too_many_requests`, audited as `auth.login` denied (`rate limited`). From 0.5.1 an IPv6 client counts by its /64, and changing the current password (`POST /api/v1/auth/password`) is held to the same limit. From 0.5.5 the OpenID Connect callback and the SAML assertion consumer service are held to it too, refusals past the limit are recorded once a minute per address, and a user name longer than 256 characters is refused, so callers without an account cannot fill the audit trail. The counters are in memory, bounded in size, and reset when the console restarts. From 0.10.0, once the table is full, a new address shares an entry with the others of its network (an IPv4 /24, an IPv6 /48) rather than one with every client (SEC-003). Not a setting |
 | Account lockout | By default 5 failed password sign-ins lock a local account for 15 minutes, audited with `"locked": true` (an `alert` in the trail); a successful sign-in resets the count. From 0.5.0 `ENS_LOCKOUT_ATTEMPTS`, `ENS_LOCKOUT_WINDOW` and `ENS_LOCKOUT_DURATION` set them (`0` duration: until an administrator unlocks the account on **Users**, or resets its password). From 0.5.1 a wrong current password on the password change counts toward the lock too, and an account's password checks take turns, each taking one of its attempts before the password is checked: attempts made at the same time, through several consoles too, check no more passwords than the lockout allows, and a right password no longer lifts a lock set meanwhile |
 | Uniform refusals | Every failed sign-in gets the same 401 `sign_in_failed`, whether the account is unknown, disabled, locked, has no local password, or is outside break-glass. An unknown account spends as long as a real password check. The audit trail records the real reason |
 | Account recovery | `syncd-console admin reset-password [--user NAME]` on the host issues a one-time password. It needs the console's database settings (`console.env`). It refuses an account that signs in with single sign-on, as the **Users** page does, since a password would let it sign in without the identity provider (and its MFA). `--allow-single-sign-on` gives it one anyway, for recovery while the provider is down; the audit entry (`user.password_reset`) then records `"single_sign_on": true`. From 0.5.5 a reset, here or on **Users**, also signs the account out and revokes the API tokens it created (the **Users** reset lists them in its audit entry, `tokens_revoked`), and the one-time password lasts 7 days |
-| Single sign-on | OpenID Connect authorization code flow with PKCE, state and nonce; ID token signature (asymmetric algorithms only), issuer, audience and expiry checked. From 0.5.0, SAML 2.0 (the Web Browser SSO profile; signed responses only, with defences against signature wrapping, comment injection, DTDs and replay; tested against Keycloak only). Accounts are bound to the provider's subject or `NameID`, never taken over by username. Role assignments come from a claim or attribute at every sign-in. See [Single sign-on](single-sign-on.md) |
+| Single sign-on | OpenID Connect authorization code flow with PKCE, state and nonce; ID token signature (asymmetric algorithms only), issuer, audience and expiry checked. From 0.5.0, SAML 2.0 (the Web Browser SSO profile; signed responses only, with defences against signature wrapping, comment injection, DTDs and replay; tested against Keycloak only). Accounts are bound to the provider's subject or `NameID`, never taken over by username (from 0.10.0 in any letter case). Role assignments come from a claim or attribute at every sign-in. From 0.10.0 (SEC-001) an OpenID Connect account is named only by `CONSOLE_OIDC_USERNAME_CLAIM`, or by an `email` the token marks verified (`email_verified`), with no fallback to `sub`; a token without the claim is refused; and a sign-in, by any method, whose name differs from the account's is refused until an administrator removes the account, since the name decides whose governance records and directory password the account reaches. See [Single sign-on](single-sign-on.md) |
 | Certificate sign-in | From 0.5.0, an X.509 client certificate (a CAC or PIV card) on the console's own HTTPS or through a trusted proxy's header: path validation to `ENS_X509_CA_FILE`, then OCSP and the CRL in the configured order, **failing closed** when the status cannot be learned. Tested with test PKIs only, never a real card or the DoD PKI. See [Single sign-on](single-sign-on.md#certificate-sign-in-cacpiv) |
 | Break-glass | With OpenID Connect, SAML or certificate sign-in configured, an admin can limit local sign-in to accounts marked break-glass (**Users** → Local sign-in). At least one enabled break-glass console administrator with a password must remain; switching signs out the local accounts that can no longer sign in, and from 0.5.1 so does unmarking one account while the limit is on |
 | Previous sign-in | From 0.5.0 the dashboard tells each account its sign-in before the current one (when, how, from which address) and how many password sign-in attempts on it were refused since (a wrong password, or the account locked or disabled), as a warning. **Users** lists each account's last sign-in. Every sign-in method records it; an account's newest session at the upgrade to 0.5.0 stands for its last sign-in until the next |
@@ -169,6 +198,12 @@ An admin can require it (**Users** → Configuration approval). A version is the
 after a designer or admin other than its author approves it. The database enforces it: a
 constraint refuses an approval by the author, and a trigger refuses any change to an approval
 once given.
+
+From 0.10.0 the rule compares people, not accounts (SEC-005): an account is a person of its own,
+named by its username, until an administrator links it to a person (the directory login) on
+**Users**; accounts linked to the same login, or an account linked to another account's
+username, are one person to configuration versions, custom function modules, role versions,
+correlation proposals and request overrides. Nothing changes until accounts are linked.
 
 From 0.5.1 the author is the person accountable for the version (`accountable` in the versions
 list), not only the name it was saved under: who saved it, the creator of the API token that saved
@@ -323,6 +358,30 @@ From 0.8.0 a scope is its people and its systems together: what is about a perso
 needs both in one and the same scope, so two scopes do not combine into one scope's people in
 the other's systems, and a person named by login outside the scope is answered as a login
 nobody has.
+
+0.10.0 fixes what a follow-up review of the scope filters found (SEC-008 to SEC-013; the review
+found no way for a scoped administrator to read or change a person's access outside the scope
+directly):
+
+- **Workgroup owners** (SEC-008, medium): a scoped administrator could make any workgroup the
+  owner of a system or entitlement in their scope, and its members, who could be anyone, then
+  approved and fulfilled access there. Only an administrator on everything names a workgroup
+  owner now (`403` otherwise); naming a person was already held to the scope.
+- **Logins outside the scope** (SEC-009): a requester named by login (`on_behalf_of`) outside the
+  scope is answered as a login nobody has, also when the beneficiary is named by id; before,
+  the different answer showed whether the login existed.
+- **Remediation** (SEC-010): the entitlements named in a remediation are checked against the
+  scope before a refusal names any of them; before, an out-of-scope entitlement's name came back
+  in the `403`.
+- **Separation of duties** (SEC-011, accepted): the preventive check counts what a person holds
+  in every system, so its `409` ("it would violate the policy ...") can tell a scoped
+  administrator that one of their people holds, or is being given, the other side of a policy
+  in a system outside the scope. Narrowing it to the scope would let a conflict through; the
+  governance threat model records it (AC9).
+- **Audit** (SEC-012, SEC-013): a system's settings change is recorded as
+  `governance.system.updated`, not `governance.system.created`, and a manual inventory run
+  records `governance.inventory.requested` with who asked, before the run, whose own events stay
+  the system actor's.
 
 Four eyes in governance: a role version is approved by someone other than the person who
 proposed it (and, from 0.8.0, other than a reviewer whose decision narrowed it); the requester,
@@ -485,7 +544,8 @@ on the process's TLS provider (the FIPS module in a FIPS build) and without a ve
   because a connection made with it failed is read for real, and the store's error shows.
 - From 0.9.4 a read that fails while a store is out is not tried again for 30 seconds, and
   concurrent reads of one key share one request; before, every read waited out the network
-  timeout.
+  timeout. From 0.10.0 secrets are fetched off the runtime's workers, so a slow store holds up no
+  other work.
 - An engine that cannot read a reference at start does not start. Values are never logged.
 - **Tested against doubles of Vault, AWS and Azure only**, never against the services
   themselves. Google Secret Manager is not built; Vault's dynamic secrets and certificate auth
@@ -946,6 +1006,12 @@ without the current password, after proving who they are another way. See
   than the console's request. A provider that sends neither is refused, with the reason. A
   session started with a password is refused (`403`, audited), and sessions from before the
   upgrade to 0.7.0 must sign in again before a reset. The account reset is the session's own.
+  **From 0.10.0 an administrator must first confirm the account** (SEC-001): that its console
+  username, which comes from the identity provider's claim and which some providers let people
+  choose, is the person's directory login (**Users**, the **Self-service** column;
+  `self_service_confirmed` on `PATCH /api/v1/users/{id}`, recorded with who confirmed it and
+  when, and audited in `user.update`). Until then a reset or an unlock is refused (`403`).
+  Accounts from 0.9.4 and earlier start unconfirmed.
 - **A link.** The person's manager, or a holder of `reset_passwords` (admins and governance
   administrators), never for themselves, can have the console mail a link to the address in
   the projected attribute `gov_settings.reset_mail_attribute`, within the allowed recipient
@@ -1036,7 +1102,7 @@ is `false`. The post goes to the address that was checked (no DNS rebinding), th
 | CSV sources | Files on the engine's host or a mounted share; nothing on the network |
 | DSML files (from 0.6.0) | A directory on the engine's host or a mounted share, or an SFTP server trusted by its pinned host key only, signed in to with a password or an Ed25519 or ECDSA key; SFTP is refused in FIPS mode. See [DSML files across an air gap](#dsml-files-across-an-air-gap) |
 | JDBC bridge | A token (`--token-file` on the bridge) is required unless the bridge is on loopback; beyond loopback it must be `https://` |
-| Debezium Server sidecar | The engine listens for its HTTP sink. Beyond loopback a token, which the sink puts in its URL path, is required |
+| Debezium Server sidecar | The engine listens for its HTTP sink. Beyond loopback a token, which the sink puts in its URL path, is required. From 0.10.0 the token is checked before any of a request's body is read, at most 4 requests are read and handled at once (the rest wait before their bodies are read), a body may take at most 120 seconds to arrive, and a request may be up to 64 MiB (an event with a large column was refused at 2 MiB, and the sink retried it for ever) |
 | Password ingest listener | Mutual TLS with the engine's agent CA (see [Password synchronisation](#password-synchronisation)) |
 | HA lease and snapshots | The lease's PostgreSQL connection with TLS (`tls_verify`, `ca_file`) when the URL asks for it, or from 0.5.0 a Kubernetes Lease through the API server with the engine's service account token (met only a fake API server so far); snapshots, the password queue and forwarded agent calls over the control API, mTLS |
 | S3 backups | HTTPS with SigV4 signing on the process provider; `--s3-ca` or `engine.backup.ca_file` for a private CA |
@@ -1326,6 +1392,7 @@ Both units (`syncd.service`, `syncd-console.service`) run as their own system ac
 | `SystemCallArchitectures=native`, `SystemCallFilter=@system-service ~@privileged` | A system call allow-list |
 | `UMask=0027` (engine), `UMask=0077` (console) | Files the services create are not world-readable |
 | `MemoryMax=80%` (engine) | The kernel stops the engine, and systemd restarts it from its last commit, before the host runs out of memory |
+| `MemoryMax=2G`, `OOMScoreAdjust=500`, `LimitNOFILE=8192` (console, from 0.10.0) | Past 2G the kernel ends the console and systemd starts it again; when memory is short anyway, the console is ended before the engine; open files allow the console's 512 connections and its database connections |
 
 `/etc/syncd/console.env` and `/etc/syncd/engine.env` are readable by root and the service's group
 only. Backups under `/var/lib/syncd/backups` are readable by root only.
@@ -1337,7 +1404,7 @@ The engine and console images (`deploy/container/Dockerfile`) and the Helm chart
 
 | Control | Implementation |
 |---|---|
-| Base | `gcr.io/distroless/cc-debian12:nonroot`, pinned by digest: glibc and the C++ runtime, no shell, no package manager. The console's image adds Debian's `git` and `ssh` for Git sync. From 0.9.3 the engine's image adds the system's Kerberos libraries (`libgssapi_krb5` and the five libraries it needs, taken from Debian 12, where the engine is built), for SQL Server's Windows authentication. The binaries are stripped |
+| Base | `gcr.io/distroless/cc-debian12:nonroot`, pinned by digest: glibc and the C++ runtime, no shell, no package manager. The console's image adds Debian's `git` and `ssh` for Git sync. From 0.9.3 the engine's image adds the system's Kerberos libraries (`libgssapi_krb5` and the five libraries it needs, taken from Debian 12, where the engine is built), for SQL Server's Windows authentication. The binaries are stripped up to 0.9.4; from 0.10.0 only their debug information is, and they keep their symbols, so a backtrace or a profile names its functions. From 0.10.0 the console's image runs the console under `tini` (PID 1), which reaps an `ssh` or `git-remote-https` that a `git` ended at its timeout leaves behind |
 | User | uid and gid 65532, set in the images (`USER 65532:65532`); CI checks it. The chart also sets `runAsNonRoot`, `runAsUser`/`runAsGroup`/`fsGroup` 65532 |
 | File system | `readOnlyRootFilesystem: true` in the chart. Writes go only to volumes: the engine's store and configuration (`/var/lib/syncd`), its control socket (`/run/syncd`, in memory), and `/tmp`; the console's data directory and `/tmp` (`emptyDir`) |
 | Privileges | `allowPrivilegeEscalation: false`, all capabilities dropped, seccomp `RuntimeDefault`, no service account token mounted (`automountServiceAccountToken: false`), except the engine's when an HA pair's lease is a Kubernetes Lease (from chart 0.5.0; its Role reaches that one Lease). From chart 0.5.0 `engine.serviceAccount` and `console.serviceAccount` name accounts of the chart's own, for a vault role or a workload identity to be bound to |
@@ -1382,7 +1449,21 @@ the sign-in limit see client addresses.
       them), for SQL Server's Kerberos sign-in, which link the system's `libgssapi_krb5` (the
       `.deb` depends on `libgssapi-krb5-2`, the `.rpm` on `krb5-libs`, and the engine image
       carries it). 0.9.2 moved `ecdsa` from 0.17.0, which was yanked upstream, to 0.17.1, and 0.9.4 moves
-      no dependency.
+      no dependency;
+    - 0.10.0 moves `rustix` from 1.1.5 to 1.1.6, for RUSTSEC-2026-0486 (rustix's xattr functions,
+      reached through `tempfile` and the backups' `tar`, which never calls them), and
+      `monaco-editor`, the console's code editor, to 0.58.0. It accepts `lru` 0.16's
+      RUSTSEC-2026-0253 (`LruCache::pop` is not panic-safe) until 2027-03-31, with its reason in
+      `deny.toml`: only `mysql_async`'s prepared-statement cache uses it, with `u32` keys whose
+      `Drop` cannot panic, and the fix is in `lru` 0.18, which `mysql_async` does not accept yet.
+      It drops three `zstd` advisory ignores (RUSTSEC-2026-0391, -0398, -0403) that no longer
+      matched: the locked `zstd` 0.13.4 and `zstd-safe` 7.4.0 are listed as patched. `npm audit`
+      reports two DOMPurify advisories for its `SAFE_FOR_TEMPLATES` mode, which the code editor
+      does not use; no editor release ships the fixed version yet.
+    - **Accepted risks have an end date** from 0.10.0: every entry of `.trivyignore`, and every
+      ignore in `deny.toml` or `.cargo/audit.toml` written "until" a date, carries one, and
+      `scripts/check-accepted-risks.sh`, run by the advisories workflow and by the container
+      workflow's image job, fails once a date has passed.
 
   From 0.6.0 the SFTP client of the `dsml` connector (`russh`) is built without RSA, so the `rsa`
   crate, whose timing advisory (RUSTSEC-2023-0071) has no fixed release, stays out of the build;
@@ -1426,8 +1507,8 @@ the sign-in limit see client addresses.
     the pinned nfpm and check its SHA-256.
 - **Container images and chart.** A `v*` tag also pushes `ghcr.io/winllc/syncd:<version>`,
   `ghcr.io/winllc/syncd-console:<version>`, their `<version>-fips` variants and the chart
-  (`oci://ghcr.io/winllc/charts/syncd`). The newest published images and chart are **0.9.4's**
-  (the images also as `0.9.4-fips`), signed with cosign, the images with their SBOM
+  (`oci://ghcr.io/winllc/charts/syncd`). The newest published images and chart are **0.10.0's**
+  (the images also as `0.10.0-fips`), signed with cosign, the images with their SBOM
   attestations. 0.6.1's images and chart were not published: the tag's Container workflow failed
   building the amd64 binaries, so its push-and-sign job was skipped (0.6.1 changes only the host
   installer). 0.7.0's push-and-sign job pushed and signed the images, then failed uploading a
@@ -1452,7 +1533,9 @@ the sign-in limit see client addresses.
       second: CVE-2026-136270 (glibc passes `OUTPUT_CHARSET` on to setuid programs, in the
       base's `libc6`; the images hold no setuid program, have no shell and run as uid 65532),
       published on 2026-12-08 and accepted until 2027-01-08. 0.9.2, 0.9.3 and 0.9.4 change
-      neither entry.
+      neither entry. 0.10.0 renews the first until 2027-01-13: the images' pinned base has not
+      moved, so the fix is not in them yet. The accepted-risk check (above) fails CI once either
+      date has passed.
     - **Pinned:** the base images are referenced by digest, and Dependabot proposes updates.
 
     CI also checks that the images run as uid 65532 and that only the FIPS images accept

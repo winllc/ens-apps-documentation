@@ -2,7 +2,8 @@
 
 This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`), with what 0.8.1 (tag `v0.8.1`,
 commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), 0.9.2 (tag `v0.9.2`, commit
-`fb61cab`) and 0.9.4 (tag `v0.9.4`, commit `d124a62`, the latest release) change noted below;
+`fb61cab`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`,
+the latest release) change noted below;
 0.9.1 (tag `v0.9.1`, commit `7919791`) and 0.9.3 (tag `v0.9.3`, commit `5379f8b`) change
 nothing on it.
 The governance layer is
@@ -93,6 +94,50 @@ systems yet is listed under [Tested, and not yet](#tested-and-not-yet).
       progress, rather than keeping a database connection for good.
 
     The schema stays at 62.
+
+!!! note "What 0.10.0 changes"
+    **0.10.0** brings the fixes of a full-stack audit and of a follow-up review of the
+    governance scope filters (SEC-008 to SEC-013 in the source repository's
+    `docs/audit/SECURITY_REPORT.md`). The review found no way for a scoped administrator to read
+    or change a person's access outside their scope directly. What changes:
+
+    - **A governance administrator on a scope cannot name a workgroup an owner** (403, SEC-008):
+      its members, who could be anyone, then approved and fulfilled access in that scope. Only
+      an administrator on everything names a workgroup the owner of a system, an entitlement, a
+      role or a policy; the owner forms offer a scoped administrator no workgroup, and show one
+      that already owns something read-only ([Delegated administration](#delegated-administration)).
+    - **A scoped administrator learns nothing more outside the scope**: a requester named by
+      login outside the scope is answered as a login nobody has, also when the person the
+      access is for is named by id (SEC-009), and a refused remediation names no entitlement
+      outside the scope (SEC-010). The separation-of-duties check still counts access in every
+      system, so its refusal can reflect access outside a scope: accepted and documented
+      (SEC-011, [Delegated administration](#delegated-administration)).
+    - **Audit** ([Audit](#audit)): a system's settings change is recorded as
+      `governance.system.updated`, not `governance.system.created` (SEC-012); SIEM rules or saved
+      filters for it need the new action. A manual inventory run records
+      `governance.inventory.requested` with who asked, before the run (SEC-013).
+    - **Four eyes between people.** "Not your own" rules, the request overrides and the role
+      versions compare people once an administrator links an account to its person on
+      **Users**, and **My access** finds the person by the linked login
+      ([Admin guide](admin-guide.md#configuration-approval-four-eyes)).
+    - **Lists sorted on the server**: the people of **People and assignments** and the
+      **Catalog**'s entitlements are sorted by a column over the whole list, not only the rows loaded (`sort` and `order` on
+      `GET /api/v1/governance/identities` and `/entitlements`; a cursor from another order is
+      refused, 400).
+    - **A manual system's CSV import** is read a record at a time, and a file over 1,000
+      columns, a row with more fields than the header, or more than 4,000,000 attribute values
+      and entitlements in all is refused (400, naming the line); such files were accepted before
+      ([Importing accounts](#importing-accounts)).
+    - **Reports and limits**: at most two governance reports are built at once for a request (a
+      third is answered 503, "try again in a moment"), a request's database statement may run 60
+      seconds (`CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS`), and the long passes (scoring, scheduled
+      reports) have limits of their own. The leavers report reads through an index of its own
+      (7 seconds to 15 to 17 ms for 50 leavers over 200,000 people, in the audit's
+      measurement).
+    - **Grants** are delivered to the engines in parallel, in a bounded pass.
+
+    The schema goes from 62 to 66 (see
+    [Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100)).
 
 !!! note "Changed by the review before 0.7.0"
     This page was first written from the development branch. The review before 0.7.0 changed
@@ -1076,7 +1121,13 @@ An import is an inventory run: what is in the file is upserted, and accounts, en
 and holdings that are not are marked gone, unless the file has far fewer accounts than are
 known (more than the system's limit, 10 % by default, would go), in which case nothing is
 swept and the run is `suspect`. Files up to 64 MiB and 200,000 rows; the API takes the file
-as a `text/csv` body, so a script or a scheduled job can send it. An import that fails while
+as a `text/csv` body, so a script or a scheduled job can send it. From 0.10.0 the file is read a
+record at a time, and is refused (400, naming the line) past 1,000 columns, at a row with more
+fields than the header, or past 4,000,000 attribute values and entitlements held in all; the
+largest file accepted takes about 700 MiB of the console's memory while it is read. Behind
+nginx, the shipped file takes such an import up to 64 MiB from 0.10.0 (see
+[nginx in front of the console](install.md#nginx-in-front-of-the-console)); behind
+ingress-nginx, set `proxy-body-size` (see [Reaching the console](install.md#5-reaching-the-console)). An import that fails while
 the catalog is written leaves it as it was.
 
 From 0.8.0 the **Import into <system>** dialog reads the file first and imports nothing until
@@ -1197,7 +1248,9 @@ account and given an owner (`PATCH /api/v1/governance/accounts/{acid}`), which t
 accounts report lists.
 
 **Reports.** Ten reports of the catalog, as CSV, Excel or PDF, from the **Governance
-reports** page (`/governance/reports`) or on a schedule from the **Reports** page. Each
+reports** page (`/governance/reports`) or on a schedule from the **Reports** page. From 0.10.0
+at most two are built at once for people asking on the page or the API: a third is answered
+503 ("2 governance reports are being built; try again in a moment"). Each
 download is recorded as `governance.report.exported`, and holds at most
 `CONSOLE_EXPORTS_MAX_ROWS` rows (200,000 by default; a capped file carries
 `X-Syncd-Truncated: true`). The certification status report takes `campaign` (one
@@ -1270,7 +1323,10 @@ An [emergency termination](#emergency-termination) does not start it.
 **Workgroups** (`/governance/workgroups`) are teams. A workgroup can own a system, an
 entitlement, a role or a policy in place of a person (**Change the owner**, or
 `POST /api/v1/governance/owner`); a person named the owner later, on any page, takes it over
-from the workgroup. From 0.8.0 **Workgroups** shows what each workgroup owns. A step that asks
+from the workgroup. From 0.10.0 only an administrator on everything names a workgroup the owner:
+a governance administrator on a scope is refused (403), and the owner forms offer them no
+workgroup and show one that already owns something read-only. Naming a person was already held
+to the scope. From 0.8.0 **Workgroups** shows what each workgroup owns. A step that asks
 the owner then asks the team, as does a step whose approver is a workgroup: every member sees
 the approval, the first to decide settles it and is recorded as the approver, and a member who
 asked for the access, submitted the request, or whom it is for, is refused (403) whether they
@@ -1310,7 +1366,14 @@ route:
   tasks, violations, role members, the list of portals reporting changes, lifecycle runs, the
   access search, the parallel run and the dashboard's riskiest people. An owner or a person
   named in a change who is outside the scope answers 404 too, and a person named by login who
-  is outside it is answered as a login nobody has.
+  is outside it is answered as a login nobody has; from 0.10.0 also a requester named by login
+  (`on_behalf_of`) when the person the access is for is named by id. From 0.10.0 a remediation
+  refused because an entitlement is outside the scope does not name it.
+- **What the scope does not hide** (accepted in 0.10.0, SEC-011): the separation-of-duties
+  check counts what a person holds in every system, so its refusal (409, "it would violate the
+  policy ...", on an assignment, a role given or a request's approval) can tell a scoped
+  administrator that one of their people holds, or is being given, the other side of a policy
+  in a system outside the scope. Narrowing the check to the scope would let a conflict through.
 - **403, whatever the scope**: what has no scope of its own or reaches everyone. Campaigns
   and changes to campaign definitions (campaigns' reads included), the administrators'
   tasks, changes to roles (versions, rule simulations, role mining), policies (simulations
@@ -1339,9 +1402,9 @@ own; one person in two sources is two people. What happens when a source changes
 | `POST /api/v1/governance/settings/check` | admins | New in 0.7.1. Check identity-source settings against the engine and preview five people: `findings` (`field`, `level`, `message`) and `sample`. Nothing is saved |
 | `GET /api/v1/governance/engines/{id}/schema` | governance administrators, `governance:write`; not one scoped to part of the people (403) | New in 0.7.1. What the engine's running configuration offers: its views and their attributes (`origin`, `sources`, `sensitive`, `multi_valued`, `reference`), and its publications (`target`, `target_type`, `attributes`, `grants`). Names only, never a value; 503 when the engine cannot be reached or runs no configuration |
 | `GET /api/v1/governance/engines` | governance administrators on everything, `governance:write` | New in 0.8.0. The registered engines, ids and names only, to register a system or an identity source for |
-| `GET /api/v1/governance/identities`, `/identities/{gid}` | governance readers | People (`q`: the start of a login, name or mail; `status`, `min_risk`, `after`: the opaque `next_after` of the page before, `limit` up to 500), with their risk score and its parts |
+| `GET /api/v1/governance/identities`, `/identities/{gid}` | governance readers | People (`q`: the start of a login, name or mail; `status`, `min_risk`, `after`: the opaque `next_after` of the page before, `limit` up to 500), with their risk score and its parts. From 0.10.0 `sort` (`login`, the default, `name`, `manager` or `risk`) and `order` (`asc`, the default, or `desc`) order the whole list; `after` must come from a request with the same `sort` and `order` (400, "after: not a cursor this API gave", otherwise) |
 | `GET`, `POST /api/v1/governance/systems` | readers; writers, `governance:write` | Systems; from 0.8.0 with `owner_name` and `workflow_id` |
-| `GET`, `POST /api/v1/governance/entitlements` | readers; writers | Entitlements. `GET` answers a page, `{entitlements, next_after}` (`system`, `q`, `ids` up to 500, `requestable`, from 0.8.0 `workflow` and `privileged`, `after`, `limit` 1 to 500, 100 by default), not a list; from 0.8.0 each with `owner` (a person's or a workgroup's name) and `owner_workgroup_id` |
+| `GET`, `POST /api/v1/governance/entitlements` | readers; writers | Entitlements. `GET` answers a page, `{entitlements, next_after}` (`system`, `q`, `ids` up to 500, `requestable`, from 0.8.0 `workflow` and `privileged`, `after`, `limit` 1 to 500, 100 by default), not a list; from 0.8.0 each with `owner` (a person's or a workgroup's name) and `owner_workgroup_id`. From 0.10.0 `sort` (`system`, the default, `name`, `owner`, `requests` or `risk`) and `order` (`asc` or `desc`), with `after` from a request with the same two |
 | `GET`, `POST /api/v1/governance/assignments` | readers; writers | Assignments (`identity`, `open`, from 0.8.0 `entitlement`); from 0.8.0 with `ended_at`, `ended_by`, `end_reason` and `origin_name`. Creating one for a terminated person is 409 |
 | `POST /api/v1/governance/assignments/{aid}/end` | writers | End one, with a reason. From 0.8.0, 409 for an emergency termination's own assignment ("Reinstate the person instead") |
 | `GET /api/v1/governance/accounts` | readers | Accounts found (`system`, `identity`, `link`, `kind`, `gone`, `after`, `limit`; `q`: the start of the account's name or of its DN's first value, any part of the name with `identity`) |
@@ -1355,7 +1418,7 @@ own; one person in two sources is two people. What happens when a source changes
 | `GET /api/v1/governance/reports`; `GET .../reports/{report}?format=csv\|xlsx\|pdf` (`campaign`, `days`) | readers | The governance report set, and one report as a file |
 | `GET /api/v1/governance/entitlements/{eid}/members` | readers | Who holds it, explained or not |
 | `GET /api/v1/governance/identities/{gid}/access` | readers | What a person holds everywhere |
-| `POST /api/v1/governance/systems/{sid}/inventory` | writers | Run a system's inventory now |
+| `POST /api/v1/governance/systems/{sid}/inventory` | writers | Run a system's inventory now. From 0.10.0 recorded first as `governance.inventory.requested`, with the caller |
 | `GET /api/v1/governance/inventory-runs` | readers | Inventory runs, newest first |
 | `POST /api/v1/governance/assignments/adopt` | writers | Adopt up to 1,000 holdings found in place |
 | `POST /api/v1/governance/assignments/adopt-all` | writers | Adopt every unexplained holding a filter selects (`system_id`, `identity_id`, `entitlement_id`, with a `reason`) |
@@ -1386,7 +1449,7 @@ own; one person in two sources is two people. What happens when a source changes
 | `GET /api/v1/governance/unsourced` | readers on everything | New in 0.8.0. The people no enabled identity source reads any more, and the changes that left them so |
 | `POST /api/v1/governance/identity-sources/{isid}/relink-preview`, `.../relink` | writers on everything | New in 0.8.0. Who of them would be relinked to the source, changing nothing; then relink the `identity_ids` previewed (409 for someone who no longer matches, or comes from another engine) |
 | `POST /api/v1/governance/identities/{gid}/mark-gone` | writers | New in 0.8.0. Mark a person without a source gone, with a reason; the leaver rules act. 409 for a person a source reads |
-| `POST /api/v1/governance/systems/{sid}/import` | writers | A manual system's CSV (`text/csv`) |
+| `POST /api/v1/governance/systems/{sid}/import` | writers | A manual system's CSV (`text/csv`). From 0.10.0 refused (400, naming the line) past 64 MiB, 200,000 rows, 1,000 columns, a row with more fields than the header, or 4,000,000 attribute values and entitlements in all |
 | `GET`, `POST /api/v1/governance/ticket-adapters`; `PUT`, `DELETE .../{aid}` | readers; writers | Ticket systems. From 0.8.0 a change of address or kind without the credentials is 400 |
 | `GET /api/v1/governance/fulfilment-tasks`; `POST .../{tid}/complete` | readers; writers | Tasks of manual systems (`state`, `system_id`) |
 | `GET /api/v1/my/tasks`; `POST .../{tid}/complete` | the system's owner | Their tasks |
@@ -1399,7 +1462,7 @@ own; one person in two sources is two people. What happens when a source changes
 | `GET /api/v1/my/password`; `POST /api/v1/my/password/reset`, `/my/account/unlock` | every signed-in role, within five minutes of a sign-in the identity provider proves fresh (`auth_time`, `AuthnInstant`) or a client certificate | Reset one's password, unlock one's account ([Password synchronisation](password-sync.md#forgotten-passwords-and-locked-accounts)) |
 | `POST /api/v1/governance/identities/{gid}/password-reset-link` | the person's manager, or `reset_passwords` | Mail the person a single-use reset link |
 | `POST /api/v1/password-reset/check`, `/password-reset` | anyone with the link | The public reset page |
-| `GET`, `POST /api/v1/governance/workgroups`; `PUT`, `DELETE .../{wid}`; `POST /api/v1/governance/owner` | readers; writers on everything | Workgroups (from 0.8.0 with `owner_name` and `owns`), and who owns a system, an entitlement, a role or a policy. From 0.8.0 deleting a workgroup with approvals waiting and no fallback approver is 409 |
+| `GET`, `POST /api/v1/governance/workgroups`; `PUT`, `DELETE .../{wid}`; `POST /api/v1/governance/owner` | readers; writers on everything | Workgroups (from 0.8.0 with `owner_name` and `owns`), and who owns a system, an entitlement, a role or a policy. From 0.8.0 deleting a workgroup with approvals waiting and no fallback approver is 409. From 0.10.0 `owner_workgroup_id` on `POST /api/v1/governance/owner` from a governance administrator on a scope is 403 |
 | `GET`, `POST /api/v1/governance/scopes`; `POST .../preview`; `PUT`, `DELETE .../{sid}` | readers; writers on everything | Governance scopes, and how many people a filter selects |
 | `GET`, `POST /api/v1/governance/identity-sources`; `PUT`, `DELETE .../{isid}` | readers; admins | Identity sources other than the settings' own |
 | `GET`, `POST /api/v1/governance/products`; `PUT`, `DELETE .../{pid}`; `POST .../{pid}/test` | readers; writers | Connected products (the RSA portal, CertAlert). From 0.8.0 a change of address or kind without the token is 400 |
@@ -1420,7 +1483,7 @@ a license lapses.
 | Action | Category |
 |---|---|
 | `governance.settings.changed` | configuration |
-| `governance.system.created`, `governance.entitlement.created` | configuration |
+| `governance.system.created`, `governance.entitlement.created` | configuration. Up to 0.9.4 a change of a system's settings was recorded as `governance.system.created` too; from 0.10.0 it is `governance.system.updated` |
 | `governance.assignment.granted`, `governance.assignment.revoked` | authorization |
 | `governance.entitlement.updated`, `governance.account.linked`, `governance.account.unlinked` | configuration |
 | `governance.campaign_definition.saved`, `governance.campaign_definition.deleted` | configuration |
@@ -1444,6 +1507,7 @@ a license lapses.
 | `governance.identity.marked_gone` (from 0.8.0) | authorization |
 | `governance.fulfilment.ticket_opened` | system |
 | `governance.projection.halted`, `governance.inventory.completed`, `governance.inventory.suspect` | system |
+| `governance.inventory.requested` (from 0.10.0: a manual inventory run, with who asked; the run's own events stay the system actor's) | data |
 | `governance.risk.scored` | system |
 | `governance.risk.settings_changed`, `governance.entitlements.imported`, `governance.account.updated` | configuration |
 | `governance.report.exported` (each download of a governance report, the campaign report too) | data |
