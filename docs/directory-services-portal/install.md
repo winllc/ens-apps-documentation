@@ -306,6 +306,11 @@ reused. To go back, run `./portal.sh up` in the old directory and, if needed,
     - **Revocation.** An `.env` from an earlier package sets `ENS_X509_REVOCATION=off` and
       `ENS_X509_REVOCATION_FAIL=closed`, which keep revocation checking off; the installer says
       so. Empty both for the default live, soft-fail check.
+    - **v0.0.14 settings** (`LIST_SERVER_SORT`, `LIST_SORT_MAX_ENTRIES`, `LOGIN_RATE_LIMIT_PER_MINUTE`,
+      `WEB_SIGN_IN_LIMIT_PER_MINUTE`, `DSP_DATABASE_STATEMENT_TIMEOUT`, `ENS_LICENSE_RECHECK`,
+      `ENS_X509_REVOCATION_ALLOWED_HOSTS`, `GOVERNANCE_ALLOW_HTTP`) are not added to an existing
+      `.env`; their defaults apply. An `.env` that sets an http `GOVERNANCE_URL` needs https, or
+      `GOVERNANCE_ALLOW_HTTP=true`, before the API starts again.
 
 ### Podman: rootless and boot
 
@@ -372,8 +377,8 @@ The installer verifies `SHA256SUMS`, creates the system user `dsp` and installs:
 | `/etc/directory-services-portal/nginx-proxy-secret.conf` | The copy of the proxy secret that nginx includes (mode `600`, `root`), rewritten from `proxy-secret` on every run |
 | `/var/lib/directory-services-portal` | Data: configuration, audit log, analysis results (back this up) |
 | `/var/lib/ens/directory-portal` | The ENS license and this installation's id; keep it |
-| `/etc/systemd/system/directory-services-portal.service` | The systemd unit, hardened: `ProtectSystem=strict` with `ReadWritePaths` limited to the data and license directories, no capabilities, a system-call filter, `UMask=0077` and more (see [Security](security.md#network-exposure)) |
-| `/etc/nginx/conf.d/directory-services-portal.conf` (or `sites-enabled/`) | Serves the client on port 8080 and proxies `/api` to `127.0.0.1:3001` (only when nginx is installed). From v0.0.4 it listens on `NGINX_LISTEN` from `portal.env`: see below |
+| `/etc/systemd/system/directory-services-portal.service` | The systemd unit, hardened: `ProtectSystem=strict` with `ReadWritePaths` limited to the data and license directories, no capabilities, a system-call filter, `UMask=0077` and more (see [Security](security.md#network-exposure)). From v0.0.14 Java runs with `-XX:+ExitOnOutOfMemoryError` (out of heap, the API stops and systemd starts it again after 5 s) and the service is capped at 90% of the host's memory (`MemoryMax=90%`); change these with a drop-in (`systemctl edit directory-services-portal`) |
+| `/etc/nginx/conf.d/directory-services-portal.conf` (or `sites-enabled/`) | Serves the client on port 8080 and proxies `/api` to `127.0.0.1:3001` (only when nginx is installed). From v0.0.4 it listens on `NGINX_LISTEN` from `portal.env`: see below. From v0.0.14 it passes at most 60 sign-in requests a minute per client address to the API (`limit_req`; edit its two `limit_req` lines to change that) |
 
 !!! info "nginx listens on this host only by default (from v0.0.4)"
     A new `portal.env` sets `NGINX_LISTEN=127.0.0.1:8080`, and `install.sh` writes it into the
@@ -499,6 +504,13 @@ same version. The chart's README lists every value. Run
 | `networkPolicy.*` | Optional NetworkPolicies for both workloads; required for edge-terminated X.509 sign-in |
 | `web.trustedProxies` (v0.0.9) | `[]`. The addresses or CIDRs the ingress controller or load balancer connects to the web pods from (for example the pod CIDR), whose `X-Forwarded-For` names the client (`WEB_TRUSTED_PROXIES`, given to the web pods and the API). Empty: every user has the ingress controller's address. A `/0` entry is refused. See [Ingress, OpenShift and HTTPS](#5-ingress-openshift-and-https) |
 | `sso.saml.metadataRefresh` (v0.0.9) | `1h`: how long the identity provider's SAML metadata is used before it is read again (`SSO_SAML_METADATA_REFRESH`; `0`: once) |
+| `integrations.governance.*` (v0.0.13) | `url`, `portalUrl`, `systems` (a map), `token` and, from v0.0.14, `allowHttp`: [governed mode](configuration.md#governed-mode) |
+| `ldap.listServerSort`, `ldap.listSortMaxEntries` (v0.0.14) | `true`, `10000`: how the list view sorts and pages (`LIST_SERVER_SORT`, `LIST_SORT_MAX_ENTRIES`; see [Configuration](configuration.md#list-view)) |
+| `server.login.rateLimitPerMinute`, `web.signInLimitPerMinute` (v0.0.14) | `30`, `60`: sign-in attempts per client address a minute, in the API and in the web tier (`LOGIN_RATE_LIMIT_PER_MINUTE`, `WEB_SIGN_IN_LIMIT_PER_MINUTE`; `0`: no limit). Keep the web tier's at least twice the API's |
+| `database.statementTimeout` (v0.0.14) | `30s`: the longest a database statement may run (`DSP_DATABASE_STATEMENT_TIMEOUT`; `0`: no limits) |
+| `x509.revocation.allowedHosts` (v0.0.14) | `[]`: hosts of certificates' OCSP responders and CRL distribution points that may be loopback addresses (`ENS_X509_REVOCATION_ALLOWED_HOSTS`) |
+| `api.preStopDelaySeconds`, `web.preStopDelaySeconds`, `api.terminationGracePeriodSeconds`, `web.terminationGracePeriodSeconds` (v0.0.14) | `5`, `5`, `45`, `40`: a stopping pod goes on serving for the delay while the Service's endpoints and the ingress controller stop sending it requests, then finishes the requests in progress. The grace period must be longer than the delay; `0` turns the delay off |
+| `api.javaOpts` | `-XX:MaxRAMPercentage=75.0` (`JAVA_OPTS`). From v0.0.14 the chart adds `-XX:+ExitOnOutOfMemoryError` (a JVM out of heap stops and the pod restarts) unless the options mention `OutOfMemoryError` themselves (`-XX:-ExitOnOutOfMemoryError` turns it off) |
 | `api.*`, `web.*` | Images, resources, probes, scheduling, `extraEnv`, `extraEnvFrom` |
 | `global.imageRegistry`, `imagePullSecrets` | Registry mirror and pull secrets |
 
@@ -809,6 +821,26 @@ and restarts both workloads. Before upgrading an edge-terminated setup (`x509.en
     - **Group access** (v0.0.11): nothing to set in the chart. The new settings are per directory
       definition, in the administration pages, and off until set.
 
+!!! note "v0.0.12 to v0.0.14"
+    - **Nothing to set for v0.0.12 and v0.0.13.** Owners of organizational units (v0.0.12) and entry
+      expiry (v0.0.13) are set per directory definition; entry expiry's mail settings (`SMTP_*`,
+      `MAIL_FROM`) go in `api.extraEnv`. Governed mode (v0.0.13) is off until
+      `integrations.governance.url` and the token are set.
+    - **`integrations.governance.url` must be https** from v0.0.14 (or `allowHttp: true`): the API
+      refuses to start with an http address other than loopback.
+    - **New values with defaults** (v0.0.14): `ldap.listServerSort`, `ldap.listSortMaxEntries`,
+      `server.login.rateLimitPerMinute`, `web.signInLimitPerMinute`, `database.statementTimeout`,
+      `x509.revocation.allowedHosts`, and the pre-stop delays and grace periods above. Behind an
+      ingress controller, set `web.trustedProxies`, or every user shares the controller's sign-in
+      limit.
+    - **An audit file on a shared volume** (`audit.file.persistence` with more than one replica or a
+      rolling update) needs `{host}` in `audit.file.path` from v0.0.14, for example
+      `/var/log/ens/directory-portal/audit-{host}.jsonl`; the chart refuses to render otherwise.
+    - **With `database.url`**: the first start of v0.0.14 runs Flyway V14 to V16 and moves the group
+      access requests into their own table. Back up the database before upgrading, and see
+      [Operator guide → Upgrading to v0.0.12, v0.0.13 and v0.0.14](operator-guide.md#upgrading-to-v0012-v0013-and-v0014)
+      for what pods of the previous release see during the rolling upgrade.
+
 ### 8. Uninstall
 
 ```bash
@@ -951,8 +983,9 @@ directories in one portal (v0.0.6, license feature `multi-directory`) are config
 `ldap.truststore` in Helm. All settings are described in [Configuration](configuration.md).
 
 The portal needs no database (a shared PostgreSQL only for
-[several API replicas](#several-api-replicas)) and sends no email. Audit events can also go to
-Splunk or syslog; see [Audit logging](../audit-logging.md).
+[several API replicas](#several-api-replicas)). It sends mail only for
+[entry expiry](configuration.md#entry-expiry) (from v0.0.13), and only once `SMTP_HOST` is set.
+Audit events can also go to Splunk or syslog; see [Audit logging](../audit-logging.md).
 
 ## First start checklist
 

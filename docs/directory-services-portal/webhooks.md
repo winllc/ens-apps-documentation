@@ -14,7 +14,7 @@ until one exists.
 | `entry.changed` | An entry was created, updated (or renamed) or deleted (`data.operation`, the changed attribute names) |
 | `group.membership_changed` | `member`, `uniqueMember` or `memberUid` values were added or removed (`data.added`, `data.removed`) |
 | `form.submitted` | An entry form was saved: create, update, or a user's own profile (`self_update`) |
-| `entry.expiring` | (next release) An entry of a definition with [entry expiry](configuration.md#entry-expiry) ends within its days of warning: sent daily until it is extended or ends (`data.dn`, `name`, `endDate`, `daysLeft`, `sponsors`) |
+| `entry.expiring` | (v0.0.13) An entry of a definition with [entry expiry](configuration.md#entry-expiry) ends within its days of warning: sent daily until it is extended or ends (`data.definitionId`, `dn`, `name`, `endDate`, `daysLeft`, `sponsors`) |
 
 A webhook can be limited to some directories. **Send test event** queues a `ping`.
 
@@ -25,7 +25,9 @@ group and the removal of a member whose end date has passed. That removal is mad
 itself, not by a person: its `actor` has `username` and `authMethod` set to `null`, so receivers
 must not rely on a user name there. An owner changing a group's owners sends `entry.changed` (the
 owner attribute is not a member attribute). End dates themselves are not in the payload; setting or
-changing one sends no event.
+changing one sends no event. From v0.0.12 a group created or deleted by an owner of its
+organizational unit sends `entry.changed`, as an editor's create or delete does. From v0.0.13 a
+sponsor's renewal of an entry's end date is an update like any other.
 
 From v0.0.6 every event's `data` also has `directory`, the id of the LDAP directory the
 entry is in (`default` with one directory; see
@@ -75,11 +77,17 @@ def verify(secret: str, header: str, body: bytes) -> bool:
 Delivery is **at least once**: an attempt whose answer was lost is made again with the same
 `X-DSP-Event-Id`, so receivers should drop events they have already handled.
 
+**Order is not guaranteed**, not even per webhook: deliveries go out oldest first, but one being
+retried arrives after newer ones, and with several API instances two of them may send at the same
+time. A receiver that needs the latest state should compare the events' times, or read the entry.
+
 ## Delivery
 
 - A **2xx** answer delivers. Anything else, including a redirect (never followed), is retried after
   30 s, 2 min, 10 min, 30 min, 1 h, 3 h and 6 h, up to `WEBHOOK_MAX_ATTEMPTS` (8); then the delivery
-  fails and `webhook.delivery-failed` is audited.
+  fails and `webhook.delivery-failed` is audited. From v0.0.14 each wait is that step plus up to a
+  fifth of it at random, so deliveries that failed together (a receiver down, an instance
+  restarted) are not all retried in the same second.
 - Each attempt has an overall deadline, `WEBHOOK_SEND_TIMEOUT` (20 s: name lookup, connect, TLS,
   request and answer together), within `WEBHOOK_CONNECT_TIMEOUT` (5 s) and `WEBHOOK_READ_TIMEOUT`
   (10 s).
@@ -87,9 +95,12 @@ Delivery is **at least once**: an attempt whose answer was lost is made again wi
   within the deadline, or its address refused by the guard below) is backed off as a whole: all of
   that webhook's due deliveries wait as long as the one just tried. A receiver that answers with an
   error status is retried per delivery.
-- Deliveries go out every couple of seconds, oldest first, at most 20 attempts per run. One webhook
-  gets at most 10 attempts and 20 s of a run, and no attempt starts after `WEBHOOK_RUN_BUDGET`
-  (40 s).
+- Deliveries go out oldest first, in runs of at most 20 attempts. Up to v0.0.13 a run started every
+  couple of seconds; from v0.0.14, while deliveries are due, one run follows another, and up to 4
+  webhooks are sent to at once, each one request at a time. One webhook gets at most 10 attempts and
+  20 s of a run, and no attempt starts after `WEBHOOK_RUN_BUDGET` (40 s). From v0.0.14 an
+  unexpected error while sending or recording an attempt counts as a failed attempt of that
+  delivery, and the run goes on.
 - The delivery log (per webhook, with each payload) keeps finished deliveries for
   `WEBHOOK_LOG_RETENTION` (30 days; without the shared database, also at most the last 2,000).
 - Webhooks connect directly: no HTTP proxy is used.
@@ -103,8 +114,12 @@ Delivery is **at least once**: an attempt whose answer was lost is made again wi
   delivery.
 - The delivery connects to exactly the address it checked, so changing DNS answers can't redirect it.
 - `WEBHOOK_ALLOWED_HOSTS` (host names or `*.example.com`, `;`-separated) lets named hosts reach
-  internal addresses. Cloud metadata addresses (169.254.169.254, fd00:ec2::254, 169.254.170.2,
-  100.100.100.200, 192.0.0.192) are refused regardless.
+  internal addresses. Cloud metadata addresses are refused regardless: up to v0.0.13
+  169.254.169.254, fd00:ec2::254, 169.254.170.2, 100.100.100.200 and 192.0.0.192; from v0.0.14
+  169.254.169.254, all of 169.254.170.0/24, 100.100.100.200, 192.0.0.192, 168.63.129.16,
+  fd00:ec2::/32 and fd20:ce::/32, also as IPv4-mapped or NAT64 addresses.
+- From v0.0.14 saving a webhook waits at most 5 seconds for its host name to resolve (400 after
+  that).
 - A NetworkPolicy or firewall must let the API reach the receivers on 443 (the Helm chart's
   `networkPolicy.egress.webhooks`).
 
@@ -113,8 +128,10 @@ Delivery is **at least once**: an attempt whose answer was lost is made again wi
 - **Without the shared database**: `DATA_DIR/webhooks.json` and `webhook-deliveries.json`, both
   readable only by the portal's user. Pending deliveries survive a restart. The outbox file is
   written every couple of seconds, not per change, so a crash loses at most the deliveries queued in
-  those seconds; it holds at most 10,000 waiting deliveries, beyond which new ones are dropped,
-  logged and audited as `webhook.delivery-dropped`.
+  those seconds; it holds at most 10,000 waiting deliveries (from v0.0.14, 100,000, or 32 Mi
+  characters of their payloads), beyond which new ones are dropped, logged and audited as
+  `webhook.delivery-dropped`. From v0.0.14 it is forced to disk before it replaces the previous
+  file.
 - **While `WEBHOOKS_ENABLED=false`** (v0.0.9): changes are not queued, so the outbox can't grow
   while nothing drains it. Deliveries queued before stay queued and go out when sending is turned
   on again; events of changes made in between are never sent. Finished deliveries are still removed
@@ -122,7 +139,9 @@ Delivery is **at least once**: an attempt whose answer was lost is made again wi
   in the shared database.
 - **With the shared database** (`DSP_DATABASE_*`): the `webhooks` document and the
   `dsp_webhook_delivery` table (Flyway migration V3, applied at start), where each due delivery is
-  sent by one replica. Up to v0.0.3, the events of an entry change made while the
+  sent by one replica. From v0.0.14 due times and leases follow the database's clock, so replicas
+  whose clocks differ no longer take each other's deliveries early or send late. Up to v0.0.3, the
+  events of an entry change made while the
   database can't be reached are logged and lost.
 - **From v0.0.4, no event is lost with the shared database**: an entry change's
   deliveries are written in the same transaction as its audit event, so both are stored or neither

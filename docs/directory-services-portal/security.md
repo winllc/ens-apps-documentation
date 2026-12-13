@@ -17,6 +17,18 @@ This page summarises the portal's security controls and the settings that affect
   directory whose CA was in the given trust store alone could not be verified; from v0.0.10 give
   the API a trust store with that CA instead of turning verification off. See
   [Configuration → LDAPS with a private CA](configuration.md#ldaps-with-a-private-ca).
+- **Every directory's administrators administer the whole portal.** With several directories, each
+  one's `ADMIN_USERS` / `ADMIN_GROUPS` name portal administrators: whoever controls a secondary
+  directory's administrators group (or can create an entry its `ADMIN_USERS` names) can make
+  portal administrators. Connect only directories you trust as much as the primary for this, or
+  leave their administrator settings empty.
+- **While the directory can't be read, signed-in users keep the rights they had.** The group
+  refresh (`GROUP_REFRESH_INTERVAL`) keeps them and tries again one interval later, rather than
+  ending sessions during an outage; the session's absolute timeout bounds how long.
+- **Certificate revocation is checked at sign-in only, and only for the user's certificate.** A
+  session started before a certificate was revoked lasts until it ends (idle or absolute timeout),
+  and intermediate CAs are not checked for revocation: should one be revoked, stop trusting it
+  (take it out of `X509_TRUSTED_CA_FILE`, or its DN out of `ENS_X509_ALLOWED_ISSUERS`) and restart.
 
 ## Authentication
 
@@ -26,19 +38,30 @@ This page summarises the portal's security controls and the settings that affect
 | Anonymous bind prevention | Empty passwords are rejected before any bind |
 | Username validation | Letters, digits and `. _ @ + -`, at most 128 characters; values are filter-escaped |
 | Brute-force throttling | `LOGIN_MAX_FAILURES` failures (default 8) per client address and username within `LOGIN_LOCKOUT_WINDOW` (default 15 minutes) → HTTP 429, audited as `auth.lockout` (severity alert). Relies on the real client address, so set `SERVER_FORWARD_HEADERS_STRATEGY=framework` behind a proxy, and `WEB_TRUSTED_PROXIES` when another proxy is in front of the web tier (see [Network exposure](#network-exposure)). Without a shared database the counters are in memory, so a restart clears them; with one (`DSP_DATABASE_URL`) they are in `dsp_login_failure` (keys stored as SHA-256), whichever instance a request reaches |
+| Sign-in rate limit (v0.0.14) | `LOGIN_RATE_LIMIT_PER_MINUTE` (default 30) sign-in attempts per client address a minute whatever the user name (an IPv6 client by its /64), checked before anything is recorded or the directory is asked, across replicas with the shared database; the web tier refuses more than `WEB_SIGN_IN_LIMIT_PER_MINUTE` (60) first. Refusals are audited once per network block and minute. The lockout's user name is compared as directories compare it, so case or compatibility forms don't give more attempts, and its in-memory counters are bounded (50,000) |
+| Unknown user names (v0.0.14) | A name no entry matches is answered after a bind of its password to a DN no entry has, so it costs the same directory work as a wrong password and the answer's timing doesn't tell which names exist. A directory that hashes passwords slowly may still answer existing names more slowly |
 | Notice and consent banner | `ENS_CONSENT_BANNER_ENABLED=true`: no sign-in of any kind succeeds until the browser session has acknowledged the DoD banner. Enforced by the API (403 `consent_required`), audited as `auth.consent-acknowledged`. See [Configuration](configuration.md#notice-and-consent-banner) |
 | Certificate-only mode | `PASSWORD_LOGIN_ENABLED=false` |
 | Administrator role | `ROLE_ADMIN` from `ADMIN_USERS` / `ADMIN_GROUPS`; required for `/api/admin/**`. Read again from the directory every `GROUP_REFRESH_INTERVAL` (default 5 minutes) |
 | Disabled and locked accounts | From v0.0.9 the same re-read ends the sessions of an account the directory marks disabled or locked (`nsAccountLock: true`, Active Directory's ACCOUNTDISABLE flag, or `pwdAccountLockedTime`), within `GROUP_REFRESH_INTERVAL`, audited as `auth.session-expired` with the reason `account-disabled`. Before, such an account kept its session, administrator rights included, until the idle or absolute timeout. API tokens of such an account are refused as before |
 | Single sign-on | OIDC (authorization code with PKCE, state, nonce; ID token signature, issuer, audience, expiry) and SAML 2.0 (signed response or assertions, issuer, audience, recipient, times, `InResponseTo`; IdP-initiated responses and replayed assertions refused). The asserted identity must match exactly one directory entry through `SSO_*_USER_FILTER`; unverified e-mail claims are not used. Roles come from the directory, plus administrator through `SSO_*_ADMIN_GROUPS` only, bounded by `SSO_IDP_ADMIN_SESSION_LIFETIME`. Every address given to the provider is built from `PORTAL_PUBLIC_URL`. No provider token is kept. From v0.0.4 signing out can also end the provider's session (`SSO_OIDC_PROVIDER_LOGOUT`, without `id_token_hint`; `SSO_SAML_SINGLE_LOGOUT`, signed, HTTP-Redirect). See [Single sign-on → Signing out](single-sign-on.md#signing-out). From v0.0.9 the SAML identity provider's metadata (its signing certificates) is read again every `SSO_SAML_METADATA_REFRESH` and at once after a signature failure, so a certificate the provider withdraws stops being trusted, and a new one is trusted, without a restart |
-| Audit pull API tokens | Tokens of their own for `/api/audit/events`, kept as SHA-256. From v0.0.9 a wrong or revoked token is recorded as a failed `auth.login` (`method` `api-token`, the source address, never the token), folded per address, so token guessing shows in the audit trail |
-| API tokens | `dspat_` and 32 random bytes, kept as SHA-256 and compared in constant time; scoped, expiring, optionally limited to some directories; act as their creator with the creator's rights re-read from the directory, refused when the creator is disabled or locked. Accepted on `/api/v1` only, which accepts nothing else. See [API reference → API tokens](api-reference.md#api-tokens) |
+| Audit pull API tokens | Tokens of their own for `/api/audit/events`, kept as SHA-256. From v0.0.9 a wrong or revoked token is recorded as a failed `auth.login` (`method` `api-token`, the source address, never the token), folded per address, so token guessing shows in the audit trail. From v0.0.14 they expire (90 days by default, at most `API_TOKEN_MAX_DAYS`; older tokens 90 days after the upgrade), only an administrator by the directory can create one (not by a single sign-on provider's groups, which can't be checked again), and a pull is refused once the token's creator is gone, disabled, locked or no longer an administrator. Only `GET /api/audit/events` is open to them |
+| API tokens | `dspat_` and 32 random bytes, kept as SHA-256 and compared in constant time; scoped, expiring, optionally limited to some directories; act as their creator with the creator's rights re-read from the directory, refused when the creator is disabled or locked. Accepted on `/api/v1` only, which accepts nothing else. From v0.0.14 no token exists without its `api.token-created` audit event. See [API reference → API tokens](api-reference.md#api-tokens) |
 
 ## Sessions and CSRF
 
 - Spring Security `HttpSession`, cookie `DSP_SESSION`: `HttpOnly`, `SameSite=Strict`, and `Secure`
   over direct TLS or when `ENS_COOKIE_SECURE=true` (always under the `mtls` profile). The session ID
-  is rotated at sign-in and the session is invalidated at sign-out.
+  is rotated at sign-in and the session is invalidated at sign-out. From v0.0.14 every sign-in
+  (password, certificate, single sign-on) ends the browser's old session and starts a new one,
+  carrying over only the consent banner's acknowledgement; before, the session kept what it held,
+  so a second person signing in in the same browser could keep the first one's single sign-on
+  administrator mark until the next group refresh. With the shared database, pending single sign-on
+  requests read back from the database accept only the classes such requests are made of.
+- **Certificate auto sign-in only from the portal's own page** (v0.0.14): `GET /api/auth/me` signs in
+  with a client certificate only when the request carries `X-DSP-Request` or the browser sends
+  `Sec-Fetch-Site: same-origin`, so another site's page can't start a session with it (and, under
+  `ENS_SESSION_MAX_PER_USER`, end one of the user's own).
 - **Timeouts and limits** (DISA STIG): an idle timeout (`ENS_SESSION_IDLE_TIMEOUT`, default `30m`),
   a shorter one for administrators if you set `ENS_SESSION_ADMIN_IDLE_TIMEOUT`, an absolute
   lifetime (`ENS_SESSION_ABSOLUTE_TIMEOUT`, default `12h`) and an optional limit on concurrent
@@ -96,8 +119,37 @@ This page summarises the portal's security controls and the settings that affect
   the group's member field and, where the definition allows it (v0.0.11), its owner attribute,
   always keeping one owner. Each such change says so in the audit trail (`details.via`). Groups an
   administrator marks open (v0.0.11) can be joined by any signed-in user of that directory without
-  approval: use that only for groups that give no access. See
-  [Admin guide → Group access](admin-guide.md#group-access).
+  approval: use that only for groups that give no access. From v0.0.12 the owners of an
+  organizational unit (where a definition names the units' owner attribute) create and delete the
+  groups directly in it, which means control of every group there: they can delete one and create a
+  group of the same name with the members they choose. Give a unit's ownership only to people you
+  would let own each group in it. From v0.0.14:
+    - owners without write access to the definition add only people (entries the sign-in filter
+      matches under the user search base), never groups or other entries;
+    - a group whose members are portal administrators (a directory's `ADMIN_GROUPS`, or an
+      `SSO_*_ADMIN_GROUPS` entry given as a DN) is never open, and only an administrator or an
+      editor of the definition approves requests for it, adds its members or owners, changes its end
+      dates, or deletes or re-creates it as a unit owner. Before, a unit's owner could delete the
+      administrators' group and create it again with themselves as a member;
+    - a change of members or owners, an approval and a sponsor's renewal are refused when the group
+      or entry would no longer match the definition's filter, as an editor's save is.
+
+    See [Admin guide → Group access](admin-guide.md#group-access).
+- **Sponsors** (v0.0.13) move the end date of the entries that name them as sponsor, later only and
+  within the definition's longest extension, without a grant; the change is audited with
+  `details.via` `sponsor-renewal`. See [Configuration → Entry expiry](configuration.md#entry-expiry).
+- **Self-service matching** (v0.0.14): matching by an attribute is also refused for a user who can
+  change that attribute on their own entry through a write grant on another definition, unless
+  they may write the matching definition anyway, so a `mail` change elsewhere can't claim a
+  colleague's entry.
+- **Drop-down options** (v0.0.14): an LDAP drop-down's options are listed and searched only for
+  someone who can set the field (it is editable for them in the directory, or on their own
+  profile); readers get only the labels of the values they are shown, so a people picker can't be
+  used to list names, logins or e-mail addresses.
+- **Edit conflicts** (v0.0.14): a save over a field changed by someone else since it was read is
+  refused (412), and where the directory supports the assertion control (RFC 4528) a change made
+  between the portal's read and its write is refused by the directory (409), so two owners removing
+  each other at once leave the group one owner.
 - Metrics and analyses read through the same permission checks. Non-administrators may chart and
   filter only the attributes the directory shows them. Password attributes can never be charted or
   filtered on. Comparisons and quality checks are for administrators only.
@@ -111,13 +163,26 @@ This page summarises the portal's security controls and the settings that affect
 - Admin-supplied filters and DNs are validated (`@LdapFilter`, `@ValidDn`). Attribute names, slugs,
   page sizes and search lengths are bounded.
 - User-supplied regular expressions (metrics transforms, analysis patterns) run with a time budget,
-  so a pathological pattern fails only that chart or rule.
+  so a pathological pattern fails only that chart or rule. From v0.0.14 the budget is 50 ms per
+  value and 2 seconds per chart, values over 4096 characters are not matched, and patterns the
+  budget can't stop (repetition counts above 1000, a repeated part that can match nothing, back-
+  references) are refused when they are entered, in charts, analyses and form fields. Before, a
+  chart's pattern could keep a metrics thread busy past its budget, which was the audit's one
+  critical finding.
+- **Filter templates** (v0.0.14): all placeholders of a filter template (`{{username}}`, `{{dn}}`,
+  ...) are filled in one pass, so a value containing another placeholder (a user name `{{dn}}`) is
+  never filled in again.
 - **Password attributes** (`userPassword`, `unicodePwd`, `sambaNTPassword`, `sambaLMPassword`,
   `krbPrincipalKey` and the others) are never returned to the browser, and are recorded as
   `[redacted]` in the audit log. From v0.0.9 they are recognised by their standard OIDs and by any
   other name or OID the schema gives them, not only by name, and never read at all by metrics,
   analyses and the administrators' **Test namespace** preview: such an attribute can't be charted,
-  compared, returned or used in a filter there, whichever way it is named.
+  compared, returned or used in a filter there, whichever way it is named. From v0.0.14 they also
+  can't be a drop-down's value, label, sort, search or second-line attribute, nor a definition's
+  list, search or title attribute, so a search can't test their values.
+- **Case and locale** (v0.0.14): case conversion and formatting no longer depend on the server's
+  language. Under a Turkish locale, access levels and attribute names such as `objectGUID` were
+  converted wrongly before.
 
 ## X.509 client certificates
 
@@ -134,11 +199,15 @@ Before a certificate is accepted, the API checks that:
 revocation checker, and no global JDK security property is changed. The API fetches OCSP responses
 and CRLs itself with fixed limits: http or https only, 5 s to connect and 10 s to read, at most 3
 redirects, 1 MB per OCSP response and 32 MB per CRL, and never to link-local, multicast or
-cloud-metadata addresses. It checks the target address before connecting, so a host name that
-changes its answer between that check and the connection (DNS rebinding) is not ruled out. On an
-air-gapped network, use a CRL directory (`ENS_X509_CRL_DIR`) or a local OCSP responder
-(`ENS_X509_OCSP_RESPONDER_URL`). With `ENS_X509_REVOCATION_FAIL=closed` (the default), a
-certificate whose status can't be determined is refused. See
+cloud-metadata addresses. Up to v0.0.13 it checked the target address before connecting, so a host
+name that changed its answer between that check and the connection (DNS rebinding) was not ruled
+out. From v0.0.14 it looks a host up once and connects to the address it checked, redirects stay on
+the same host, a certificate's responder or distribution point may not be a loopback address unless
+listed in `ENS_X509_REVOCATION_ALLOWED_HOSTS`, and a check gives up after 15 seconds with at most 4
+fetches at once. On an air-gapped network, use a CRL directory (`ENS_X509_CRL_DIR`) or a local OCSP
+responder (`ENS_X509_OCSP_RESPONDER_URL`). With `ENS_X509_REVOCATION_FAIL=closed`, a certificate
+whose status can't be determined is refused; with both revocation settings unset (the default) the
+check is soft-fail, which DISA STIG doesn't accept. See
 [Configuration → Revocation checking](configuration.md#revocation-checking).
 
 The API then maps the certificate to **exactly one** directory user, with `X509_USER_FILTER` or the
@@ -164,6 +233,9 @@ In header mode:
   `x509.allowUnrestrictedWebIngress`)
 - a refused header is logged and audited as a failed `auth.login` with
   `details.reasonCode` `untrusted_certificate_header` and the connecting `details.peerAddress`
+- `X509_EDGE_TERMINATION=true` trusts the certificate header from the proxy in front of the web
+  tier: that proxy must verify client certificates and always set or remove `X509_HEADER`, and
+  nothing else may be able to reach the web tier
 
 Certificate sign-ins and rejections are logged and audited with the certificate subject, serial and
 issuer.
@@ -222,7 +294,8 @@ Outbound webhook requests are the portal's only connections to addresses an admi
 They are HTTPS only; every address the host resolves to must be public (private, loopback,
 link-local, carrier-grade NAT, reserved and documentation ranges, and IPv6 forms embedding them, are
 refused) unless the host is listed in `WEBHOOK_ALLOWED_HOSTS`, and cloud metadata addresses are
-refused regardless. The check runs when a webhook is saved and again at every delivery, which
+refused regardless (from v0.0.14 also all of 169.254.170.0/24, Azure's 168.63.129.16,
+fd00:ec2::/32 and fd20:ce::/32; see [Webhooks](webhooks.md#where-a-webhook-may-go-ssrf-guard)). The check runs when a webhook is saved and again at every delivery, which
 connects to exactly the address it checked, with no redirects and an overall deadline. Requests are
 signed with HMAC-SHA256 over a timestamp and the body. **Signing secrets are stored unencrypted**
 up to v0.0.3, readable only by the portal's user (in `DATA_DIR/webhooks.json` or the
@@ -250,10 +323,17 @@ events (with entry names and DNs) builds up unattended.
 - Identical refusals (`access.denied`) are folded into one event per person, path and reason a
   minute. From v0.0.9 at most 10,000 such windows are open at once; beyond that, refusals are folded
   per person and reason whatever the path, so a client walking through paths can't exhaust memory.
+- From v0.0.14 refusals of requests that are not signed in are folded per reason and network block
+  (the /24 or /64) whatever the path, so a client sweeping many paths makes one event a minute, not
+  one per path.
 - The license (v0.0.9): setting the host's clock back by more than a day no longer brings an
   expired license back, because the installation records the latest time it has seen. An upload
   that is not yet valid or already expired is refused while the installed license is in full
-  effect, so a wrong file can't take a working portal out of service.
+  effect, so a wrong file can't take a working portal out of service. From v0.0.14, with the shared
+  database, the recorded time is held to the database's clock (at most an hour past it), so one
+  server whose clock runs ahead can't move every server's license checks forward; an administrator
+  can reset a recorded time that is more than a day ahead once the clocks are right (audited as
+  `license.clock-reset`). A license upload over 64 KB is refused before it is read.
 
 ## Supply chain
 
@@ -261,7 +341,14 @@ events (with entry names and DNs) builds up unattended.
   Dependabot proposes weekly updates.
 - Every push and pull request runs CodeQL (Java and TypeScript), `npm audit --omit=dev
   --audit-level=high`, and a Trivy scan of both images that fails on fixable HIGH or CRITICAL
-  findings.
+  findings. Accepted risks, with their reason and a review date, are listed in the source
+  repository's `.trivyignore`.
+- From v0.0.14 the API jar's Java libraries are also scanned with Trivy as soon as the jar is
+  built, and with the `npm audit` every Monday, so an advisory against a library that hasn't changed
+  fails a run without waiting for the next change.
+- **Two Jackson generations.** The API uses Jackson 3; OpenSAML, for SAML sign-on, brings Jackson 2
+  (2.21.x) as well. Both are in the API jar and scanned; advisories for both apply until OpenSAML
+  moves to Jackson 3.
 - On a release tag, both images (by digest) and the Helm chart are signed with cosign (keyless,
   GitHub OIDC), and each image gets its SPDX SBOM as a signed attestation. Verify an image before
   you deploy it:
@@ -276,6 +363,31 @@ events (with entry names and DNs) builds up unattended.
     `ghcr.io/winllc/charts/directory-services-portal`, and use `cosign verify-attestation --type
     spdxjson` for the SBOMs. The release download itself is verified with `SHA256SUMS.asc`; see
     [Releases](../releases.md).
+
+## Code audit and remediation (v0.0.14)
+
+v0.0.14 is the remediation of a full-stack audit of v0.0.13 (revision `5792c26`, December 2026):
+the backend, the web client, the shared code, the database migrations, the deployment files and CI,
+reviewed by component and checked with runtime measurements and reproductions. All five phases of
+its remediation plan are done in v0.0.14, with regression tests: its one critical finding (user
+regular expressions that could keep the metrics threads busy) is fixed, and the security limits it
+listed that are not code changes are documented (the trust-model notes at the top of this page).
+The changes are described on these pages, marked v0.0.14. The reports are kept in the portal's
+source repository under `docs/audit/`:
+
+| Document | Contents |
+|---|---|
+| `EXECUTIVE_SUMMARY.md` | Scope, method, overall health and the status of the remediation |
+| `SECURITY_REPORT.md`, `BUG_REPORT.md`, `PERFORMANCE_REPORT.md`, `ARCHITECTURE_REVIEW.md`, `FRONTEND_PLUGIN_AUDIT.md` | The findings, as they stood in the audited revision |
+| `REMEDIATION_PLAN.md` | The plan and its implementation log: what changed, how it was tested, measurements, and what could not be verified |
+| `TESTING_AND_BENCHMARK_PLAN.md` | The tests and benchmarks, with before-and-after measurements |
+| `AUDIT_COVERAGE.md` | What the audit covered, and what it could not verify |
+
+Not verified by the audit or its remediation, because no such systems were available: the container
+image builds and scans (left to CI), Active Directory, 389 Directory Server and OpenLDAP at
+production scale, a real Kubernetes rolling upgrade, several API instances behind a load balancer
+under load, and a real governance console, SIEM or certificate authority. Ask ENS Solutions for the
+reports when a review needs them.
 
 ## FIPS 140-3 and DISA STIG
 
@@ -301,12 +413,20 @@ deployment needs, and the options that are not FIPS-appropriate.
 - [ ] Self matches by attribute use attributes users can't edit in self service
 - [ ] Group access: **Open groups** only for groups that give no access worth guarding, and a
       **Longest membership** where access should not outlive its reason
+- [ ] Group access: an **Owner attribute of organizational units** (v0.0.12) only where each unit's
+      owners may control every group in it
+- [ ] With several directories: administrator settings only on directories trusted as much as the
+      primary
+- [ ] `LOGIN_RATE_LIMIT_PER_MINUTE` and `WEB_SIGN_IN_LIMIT_PER_MINUTE` left on (v0.0.14)
+- [ ] Governed mode: an https `GOVERNANCE_URL` (v0.0.14 refuses http unless `GOVERNANCE_ALLOW_HTTP`)
+- [ ] With the shared database on another host: `sslmode=verify-full` in `DSP_DATABASE_URL`
+- [ ] Audit pull tokens renewed before they expire, and revoked when their SIEM is retired (v0.0.14)
 - [ ] `SEED_DEMO_CONFIG=false` in production
 - [ ] Session limits as your policy requires (DISA STIG suggests `ENS_SESSION_ADMIN_IDLE_TIMEOUT=15m`,
       `ENS_SESSION_MAX_PER_USER=3` and `LOGIN_MAX_FAILURES=3`)
 - [ ] For DoD systems: `ENS_CONSENT_BANNER_ENABLED=true`
-- [ ] For X.509: `ENS_X509_REVOCATION` other than `off`, and `ENS_X509_ALLOWED_ISSUERS` if only
-      some trusted CAs issue user certificates
+- [ ] For X.509: `ENS_X509_REVOCATION` other than `off` with `ENS_X509_REVOCATION_FAIL=closed`, and
+      `ENS_X509_ALLOWED_ISSUERS` if only some trusted CAs issue user certificates
 - [ ] For X.509 in header mode: the proxy secret kept private (`.env` mode `600`, or the secret
       file), `X509_TRUSTED_CA_FILE`, and tight `X509_TRUSTED_PROXIES`
 - [ ] With Helm edge termination: `networkPolicy.webIngressFrom` limited to the ingress controller
