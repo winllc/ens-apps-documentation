@@ -34,6 +34,13 @@ webhook.
 | **Slack** | An incoming-webhook `text` message |
 | **Microsoft Teams** | An Adaptive Card message, for a Teams workflow's "When a webhook request is received" |
 
+From 0.0.9 a Slack or Teams message is the summary as **plain text, on one line**: names in it come
+from the directory, so for Slack `&`, `<` and `>` are sent as `&amp;`, `&lt;` and `&gt;` (no
+`<!channel>`, mention or labelled link), and for Teams `\ [ ] ( ) * _` are escaped with a
+backslash (no Markdown link or emphasis). Both show the same words as before; a Teams workflow that
+reads the card's text itself sees the backslashes. Before 0.0.9 a name such as `<!channel>` in the
+directory notified a whole Slack channel. CertAlert JSON sends the summary and data as they are.
+
 **The URL is a secret too.** A Slack or Teams webhook URL is its own credential, so only
 administrators see a webhook's whole URL. Auditors, and the audit trail, see its scheme and host
 (`https://hooks.slack.com/[redacted]`).
@@ -81,9 +88,12 @@ Delivery is **at least once**, so de-duplicate on `X-CertAlert-Delivery`.
 
 ## Delivery
 
-An event is written to `webhook_delivery` in the same transaction as whatever raised it, and posted
-after the commit by one replica (claimed in the database, under a lock), with a 5-second connect and
-10-second read timeout.
+An event is written to `webhook_delivery` in the same transaction as whatever raised it (from
+0.0.8, for an expiry alert, a transaction of its own once the page that raised it has committed),
+and posted after the commit by one replica (claimed in the database, under a lock), with a
+5-second connect and 10-second read timeout. From 0.0.8 the enabled webhooks are read once every 30
+seconds rather than for every event: a change made on one replica is seen by the others within
+those 30 seconds.
 
 - A **2xx** answer is delivered. Anything else (a timeout, a 5xx, a redirect, which is never
   followed) is retried after `retry-initial` (1 minute), doubling up to `retry-max` (1 hour), until
@@ -106,10 +116,13 @@ after the commit by one replica (claimed in the database, under a lock), with a 
 - When a webhook is added or its URL changed, and again at every send, the host is resolved and
   every address it resolves to is checked (from 0.0.4 a save that keeps the URL, such as disabling
   or renaming, does not resolve it again). Never allowed: loopback; link-local (169.254.0.0/16 and fe80::/10, so never a cloud
-  metadata service); the other metadata addresses (fd00:ec2::254, 100.100.100.200, 168.63.129.16);
-  unspecified, multicast or broadcast addresses; an IPv6 address carrying one of those
-  (IPv4-compatible, 6to4, NAT64); Teredo (2001::/32); the local-use NAT64 prefix (64:ff9b:1::/48);
-  and IPv4-mapped or translated (::ffff:0:0/96) addresses.
+  metadata service); the other metadata addresses (AWS's fd00:ec2::254, Alibaba's 100.100.100.200,
+  Azure's 168.63.129.16, and from 0.0.9 Google's fd20:ce::254 and Oracle's 192.0.0.192);
+  unspecified, multicast or broadcast addresses; an IPv6 address carrying one of those or
+  loopback (IPv4-compatible, 6to4, NAT64); Teredo (2001::/32); the local-use NAT64 prefix
+  (64:ff9b:1::/48); and IPv4-mapped or translated (::ffff:0:0/96) addresses. From 0.0.9 these are
+  the addresses the endpoint probe, the post-quantum TLS test and revocation fetches refuse too
+  ([Security → Outbound connections](security.md#outbound-connections)).
 - The post goes to the address that was checked, with TLS SNI and certificate host-name verification
   against the URL's host and the JVM's trust store. A name that later resolves somewhere internal
   (DNS rebinding) is refused at the send.
@@ -198,7 +211,12 @@ AES-GCM encrypted. Without one they are stored as they are, and a warning is log
 - Secrets and URLs saved before the key was set are encrypted at the next start (once, under the job
   lock, safe with several replicas).
 - **Changing the key** makes the stored secrets unreadable: press **New secret** and save the URL
-  again on each webhook afterwards.
+  again on each webhook afterwards. From 0.0.9 the Webhooks list says so on each webhook it affects
+  (*Cannot be decrypted with the current key: enter the URL again*), and such a webhook can still
+  be renamed, disabled, given a new secret or deleted; press **Enter the URL again** and **New
+  secret** on each (or `PUT` it with its `url`, and `POST .../secret`). Before 0.0.9 one such
+  webhook broke the list for everybody and every way of fixing it failed. The audit trail records
+  such a URL as *(cannot be decrypted with the current key)*.
 - **Give every replica the same key.** A replica started without it leaves deliveries to encrypted
   webhooks to a replica that has it, and logs a warning each pass naming those webhooks.
 

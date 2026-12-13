@@ -14,6 +14,13 @@ page with a message previewed: the editor, the preview and its plain text, and t
 on a page of its own, because the preview's frame is sandboxed with scripts off and axe cannot run
 inside it.
 
+From 0.0.8 the scan fails on any uncaught error in a page's scripts, and submits the
+Notifications page's **Add a base DN** form. From 0.0.9 it also drives the keyboard pickers, the
+copy buttons and a refused change in Chromium, checks that a directory value written as markup
+stays text, and runs a second time with CertAlert under a context path (`/ca`), failing on any
+request outside it. At 0.0.9's final commit it ran 82 page checks, at the root and under `/ca`,
+with no WCAG violation.
+
 ## What the pages offer
 
 - A **Skip to main content** link first in the tab order, landmarks (banner, navigation, main, the
@@ -34,7 +41,20 @@ inside it.
 - Result counts, job status and form messages announced as status messages; from 0.0.7 the email
   template editor's results (saved, reset, sent) and a preview's notes too. A template the email
   sandbox refuses lists every reason, with its line, in an alert that takes focus.
-- A warning two minutes before the idle timeout ends the session, with **Stay signed in**.
+- A warning two minutes before the idle timeout ends the session, with **Stay signed in**. From
+  0.0.8 it counts activity in every tab, restarts its countdown only when the server answers, and
+  says the session has ended as soon as the server has ended it.
+- From 0.0.9 the project page's **Find a person** and **Find a server** boxes and a server's
+  contact picker are ARIA comboboxes: Tab or the down arrow reaches the suggestions, which stay
+  open when the box loses focus; the arrows move through them and Escape closes them.
+- From 0.0.9 an audit log row opens from the keyboard, with a button in its time cell.
+- From 0.0.9 a **Copy** button says *Copied* only when it copied; otherwise it leaves the field
+  selected and says *Select and press Ctrl+C*.
+- From 0.0.9 a change that is refused while you are signed in says it was not allowed, instead of
+  sending you to the sign-in page, and forms disable their button while they send, so a double
+  click sends once.
+- From 0.0.8 the Notifications page opens with an alert (`role="alert"`) when nothing is being
+  sent to anybody, its text darkened to meet contrast.
 - The [classification banner](configuration.md#classification-banner-cert-alertbanner), where used,
   is real text that assistive technology reads.
 

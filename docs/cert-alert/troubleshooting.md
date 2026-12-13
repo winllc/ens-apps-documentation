@@ -10,6 +10,31 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     not match the code: usually a migration failed or the database was modified by hand. Restore
     from backup or fix the failed Flyway migration; do not switch `ddl-auto` to `update`.
 
+??? failure "Startup stops: `Validate failed: ... Detected failed migration to version NN` after an upgrade"
+    A migration that builds an index `CONCURRENTLY` on PostgreSQL (`V42`, `V43`, `V46`, `V49`) was
+    interrupted (a lock timeout, a cancelled query, a pod killed mid-build), and Flyway recorded it
+    as failed. Nothing needs removing by hand: run `flyway repair` against the database (or, in
+    `psql` as the application's user, `DELETE FROM flyway_schema_history WHERE success = false;`
+    once you have checked that the only failed row is that migration's), then start CertAlert
+    again. See [Operator guide → Upgrades](operator-guide.md#upgrades).
+
+??? failure "Startup stops: `The PostgreSQL session time zone is ..., not UTC` (from 0.0.9)"
+    CertAlert points at PostgreSQL without the `postgres` profile, from a host whose time zone is
+    not UTC. Start it with `SPRING_PROFILES_ACTIVE=postgres`, or set
+    `SPRING_DATASOURCE_HIKARI_CONNECTION_INIT_SQL="SET TIME ZONE 'UTC'"`, or run the JVM with
+    `-Duser.timezone=UTC`. `options=-c TimeZone=UTC` on the JDBC URL does not work. The release
+    package and the Helm chart are not affected.
+
+??? failure "Helm: `database.password or database.existingSecret: without access to the cluster ...` (from 0.0.9)"
+    The chart is rendered without cluster access (`helm template`, `--dry-run=client`, Argo CD)
+    with the embedded database and no password. It cannot generate one and keep it there: give
+    `database.password` or `database.existingSecret`. Before 0.0.9 each such render made a new
+    password, which the database (still on its first) refused, and every sync rolled the pods.
+
+??? failure "Helm refuses `audit.file.persistence.enabled` with more than one replica (from 0.0.9)"
+    Every pod would write the same file on the one claim. Turn `audit.file.persistence` off, so
+    each pod writes to an `emptyDir` of its own for a forwarder to tail, or use stdout.
+
 ??? failure "Startup error about the email template directory"
     `cert-alert.notifications.email.template-directory` is set but **empty**. The setting must be
     absent to be off. Remove it, or point it at a directory.
@@ -75,6 +100,18 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     (plain HTTP) while `metrics.enabled` is on; with it off, set `tls.enabled: true` in your values
     rather than passing the TLS settings in `extraEnv`, so the probes switch to HTTPS too.
 
+??? warning "Readiness is DOWN: `auditLog` (from 0.0.9 also when the volume is full)"
+    The audit file (`ENS_AUDIT_FILE`) cannot be written: its permissions, or from 0.0.9 a full or
+    vanished volume, or one with under a megabyte free. The log says which write failed, and the
+    delivery panel on the audit log page shows the error. The lines it missed are in the
+    database. Free space, or set `ENS_AUDIT_FILE_MAX_TOTAL` (800 MB by default) below the volume's
+    size; readiness comes back when a line is written again.
+
+??? info "A database outage does not take pods out of the Service (from 0.0.9)"
+    By design: readiness no longer includes the database, which every replica shares. It is still
+    `DOWN` in `/actuator/health`; alert on that. See
+    [Operator guide → Health checks](operator-guide.md#health-checks).
+
 ??? warning "Prometheus gets nothing from `/actuator/prometheus`"
     Prometheus is served only on the management port. Set `MANAGEMENT_SERVER_PORT` (Helm:
     `metrics.enabled`, port 9090) and scrape that port. The release package does not publish it:
@@ -134,6 +171,21 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     only (find the entries by the fingerprint on the **Certificates** page), or have those people
     sign in with the password form or single sign-on.
 
+??? failure "Certificate or single sign-on refused: `directory entry gone`, `account disabled or locked in the directory` or `directory unreachable` (from 0.0.9)"
+    Sign-in now reads the matched entry from the directory itself (see
+    [Security → Client certificate](security.md#client-certificate-x509)).
+
+    - `directory entry gone`, `account disabled or locked in the directory`: the person's access
+      was withdrawn in the directory. That is the point of the check. If the account is not
+      locked, check that the service account may read the lock attributes and the lockout policy:
+      a lockout whose length cannot be read counts as still locked (set
+      `cert-alert.ldap.lockout.assumed-duration` on OpenLDAP with `olcPPolicyDefault`).
+    - `directory unreachable`: CertAlert could not read the directory within
+      `CERT_ALERT_SIGN_IN_DIRECTORY_TIMEOUT` (10 seconds). Restore the route, or, to sign people in
+      from the cache during an outage as before, set `CERT_ALERT_SIGN_IN_WHEN_UNREACHABLE=allow`.
+
+    A password sign-in is not affected by the check: the directory refuses the bind itself.
+
 ??? failure "Client certificate refused although the directory publishes it"
     The certificate is revoked or outside its validity dates. The log shows
     `Refusing client certificate '...' published by '...': its authority revoked it`,
@@ -184,14 +236,21 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     `ENS_SESSION_MAX_PER_USER`. The audit trail has `auth.session-expired` with the reason. See
     [Configuration → Security headers, banner and sessions](configuration.md#security-headers-banner-and-sessions).
 
+??? failure "A page says a change was not allowed (from 0.0.9)"
+    You are still signed in, and the server refused that change for your role (an auditor, or
+    a reader where `contact-editors` is `ADMIN`). Before 0.0.9 such a refusal sent you to the
+    sign-in page. The refusal is in the audit trail as `access.denied`.
+
 ??? info "The consent page appears again after signing out"
     By design: the agreement is kept in the session, so a new session asks again.
 
 ??? failure "**I agree** on the consent page answers 429"
-    From 0.0.4 one client address may agree at most 10 times a minute. If ordinary users see this,
-    CertAlert is seeing one address for all of them: a proxy in front that is not in
-    `ENS_X509_TRUSTED_PROXIES`, or `SERVER_FORWARD_HEADERS_STRATEGY=framework` not set behind it.
-    Set both, and try again a minute later. See
+    From 0.0.4 one client address may agree at most 10 times a minute (from 0.0.8
+    `ENS_CONSENT_BANNER_PER_ADDRESS`; the Helm chart makes it `600` behind its ingress or route
+    while `x509.trustedProxies` is empty). If ordinary users see this, CertAlert is seeing one
+    address for all of them: a proxy in front that is not in `ENS_X509_TRUSTED_PROXIES`, or
+    `SERVER_FORWARD_HEADERS_STRATEGY=framework` not set behind it. Set both, and try again a
+    minute later. See
     [Configuration → The client's address behind a proxy](configuration.md#the-clients-address-behind-a-proxy).
 
 ??? warning "The audit trail shows the proxy's address for every request"
@@ -286,7 +345,20 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
 
 ??? failure "No scheduled jobs run at all"
     `cert-alert.ldap.sync.enabled` is `false`. That switch disables the
-    whole scheduler, including revocation and the round-up.
+    whole scheduler, including revocation and the round-up. From 0.0.8 a startup warning names
+    every job it turns off.
+
+??? failure "A sweep ends `FAILED` because a paged search cannot move on (from 0.0.9)"
+    A server, or a proxy or virtual directory in front of one, dropped the paged results response
+    control or handed back the same page again. Earlier releases read the same entries for ever.
+    Check whatever sits between CertAlert and the directory. A cookie that stays the same from page
+    to page is fine (389 Directory Server pages that way).
+
+??? info "Entries whose DN holds `/` or `\` disappeared, or lost their added contacts (before 0.0.9)"
+    In 0.0.8 and earlier, every sweep removed such an entry (`cn=HTTP/web01`, an entry under
+    `ou=R&D/Eng`) from the cache, with its added contacts, and the changelog connector did so on
+    every change to it. From 0.0.9 they are cached and kept. The contacts added to them before are
+    gone: add them again.
 
 ??? warning "*Use not known* on credentials, or missing revocation/risk data after an upgrade"
     These are read when a certificate is parsed. Rows cached by an earlier version lack them until
@@ -307,9 +379,36 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
 
 ??? info "A full sweep started on its own"
     Either the first start with no stored position (`full-sync-on-first-run`) or the changelog was
-    trimmed past the stored position (`full-sync-on-gap`; counted in `gapsDetected`).
+    trimmed past the stored position (`full-sync-on-gap`; counted in `gapsDetected`), or from
+    0.0.9 the stored position is past the directory's `lastChangeNumber` (a changelog
+    re-initialised or restored, or another server's numbering).
+
+??? info "The badge says *Ahead of the directory* (from 0.0.9)"
+    The stored position is past the directory's newest change, and the connector is sweeping to
+    follow the new numbering. It clears once it does; `lag` is negative meanwhile.
+
+??? warning "The log warns that the directory publishes no changelog bounds (from 0.0.9)"
+    The directory does not publish `firstChangeNumber` and `lastChangeNumber` on its root DSE, or
+    does not show them to the service account. The connector follows the changelog without them,
+    but cannot detect gaps or resets. Grant the service account read access to them.
 
 ## Notifications and email
+
+??? failure "Nobody is notified about anything after upgrading (from 0.0.8)"
+    The **allowed base DNs** list is empty, and while it is, nobody is notified about anything: no
+    round-up, no alert on the Notifications page, no email to a point of contact. The log says
+    `No allowed base DNs are set, so no notifications are sent to anybody` at startup and at every
+    round-up, and administrators see a notice under the bar. Add the base DN of each part of the
+    directory you are answerable for on the Notifications page, or start the list with
+    `CERT_ALERT_NOTIFICATIONS_ALLOWED_BASE_DNS_0`, `_1`, ... (Helm `notifications.allowedBaseDns`)
+    and restart. In 0.0.8 the page's **Add** button did nothing (a script error); use the setting
+    or the API there, or upgrade to 0.0.9. See
+    [Admin guide → Allowed base DNs](admin-guide.md#allowed-base-dns).
+
+??? info "Some people or servers are never notified about (from 0.0.8)"
+    They are outside every allowed base DN. The Allowed base DNs card says how many are, and a
+    round-up run from the page says how many entries it left out. A base matches by DN component,
+    so `ou=OtherServers,dc=example,dc=gov` is not under `ou=Servers,dc=example,dc=gov`.
 
 ??? failure "Round-up email is not sent"
     - `cert-alert.notifications.email.enabled` must be `true` and `spring.mail.*` configured.
@@ -359,6 +458,10 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     address, their certificates are in the one message. Each entry still has its own round-up on
     the Notifications page.
 
+??? info "The round-up says *N message(s) queued; another replica is sending* (from 0.0.9)"
+    Another replica was sending the outbox, so this run left its messages to that replica's pass.
+    They go with it; nothing to do. Before 0.0.9 they were counted as emailed.
+
 ??? warning "Email is late or doesn't arrive; the log shows `Could not send the ... email`"
     The mail server refused it or did not answer. The message stays in the outbox and is tried
     again (a minute later, doubling up to an hour apart) for three days, then given up on with
@@ -388,6 +491,17 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     Every reason is listed with its line, and nothing was saved. The save also renders the template
     against every sample round-up, so a property the round-up does not have (`${digest.nmae}`) is
     refused here rather than at the next run.
+
+??? failure "Saving an email template is refused because another version was saved (from 0.0.9)"
+    Somebody saved, reverted or reset the template after you opened it. Nothing of yours was
+    saved. Load the template again, redo your change and save.
+
+??? failure "A template preview or save says the template *does too much*, or is turned away as busy"
+    From 0.0.8 a rendering stops past two million expressions or 32 MB written, and from 0.0.9
+    also past 1,000 operations in one expression, 32 MB produced by expressions, a joined list of
+    1 MB or the time limit (5 seconds for a preview or a save's check). A real round-up is far
+    inside these: look for loops inside loops. From 0.0.9 an inline list (`{1, 2, 3}`) is refused,
+    and two previews or saves render at once on each replica: try a third again a moment later.
 
 ??? info "No **Send a test to me** on the Email templates page"
     It is offered only where a mail server is configured (`spring.mail.host`), and only to
@@ -437,10 +551,14 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
 ??? warning "A CRL or responder is refused: the log warns about a refused address"
     The fetch policy does not allow it:
 
-    - link-local and cloud metadata addresses are never fetched from;
+    - link-local and cloud metadata addresses are never fetched from (from 0.0.9 the list every
+      outbound connection refuses, IPv6 forms carrying them included: see
+      [Security → Outbound connections](security.md#outbound-connections));
     - loopback (`localhost`, `127.0.0.1`, `::1`) only when named in
       `cert-alert.revocation.allowed-hosts`;
     - with `allowed-hosts` set, any host not in it;
+    - from 0.0.9, with `cert-alert.revocation.block-private-networks: true`, a private address
+      that `allowed-hosts` does not name;
     - an IPv4 range in `allowed-hosts` does not match a host that resolves to an IPv6 address.
 
     Add the host (or its range, in the right address family) to
@@ -449,14 +567,42 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
 
 ??? info "Results say `(signature not verified)`"
     No issuer certificate was available to verify the CRL. Populate `issuer-directory`; set
-    `allow-unverified-crl: false` to treat such results as *Unknown*.
+    `allow-unverified-crl: false` to treat such results as *Unknown*. From 0.0.8 certificate
+    clean-up does not delete a certificate revoked only by such a list: the run counts it as
+    `unverified`.
+
+??? info "A certificate's revocation detail says only *did not answer* or *not one this deployment fetches from* (from 0.0.9)"
+    What a certificate shows is general, since anybody who can see the certificate sees it and the
+    address is whatever its issuer wrote. The specifics (the status, the refused connection, the
+    timeout) are in the log.
+
+??? warning "The revocation run stopped after 20 hours (from 0.0.8)"
+    It reached `cert-alert.revocation.max-run-time`. The next run starts from the beginning. A run
+    that long usually means responders that do not answer: from 0.0.8 one that fails five times in
+    a row is left alone for five minutes, but a large directory with many such certificates can
+    still take long. Set `default-crl-url` or `allowed-hosts`, or check the outbound route.
 
 ## Endpoint probe
 
 ??? info "No Endpoint card on a server page"
     Shown only when `cert-alert.probe.enabled` is `true`, the entry has a `serverURL` or
     `icServerAddress`, and you may manage that server (point of contact, project administrator or
-    admin).
+    admin). From 0.0.8 it is not shown to auditors.
+
+??? failure "The probe answers *refused* for an entry pointing at `localhost` or a private host (from 0.0.8)"
+    The host resolves to an address in `cert-alert.probe.refused-networks` (loopback, link-local,
+    unspecified, multicast and broadcast by default). Before 0.0.8 the probe connected wherever the
+    entry pointed. To probe loopback, set the list without it; from 0.0.9 link-local, cloud
+    metadata, unspecified, multicast and broadcast addresses are refused whatever it says.
+
+??? failure "The probe answers `409` or `503` (from 0.0.9)"
+    `409`: the same server was probed less than `cert-alert.probe.cooldown` (10 seconds) ago, on
+    any port. `503`: `cert-alert.probe.concurrent` (4) probes are running on this replica. Try again
+    a moment later.
+
+??? info "An endpoint given as an IP address said *Name does not match the certificate* (before 0.0.9)"
+    From 0.0.9 an address endpoint is matched by an IP-address SAN holding the same address
+    (`[2001:db8::1]` matches `2001:db8:0:0:0:0:0:1`), and never by a DNS name or the common name.
 
 ## Post-quantum
 
@@ -470,11 +616,15 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     may run the test on that server (point of contact, project administrator or administrator), and
     to everybody else once the server has results.
 
-??? failure "The TLS test answers *Probing unavailable*, *Nowhere to test* or *Tested moments ago*"
+??? failure "The TLS test answers *Probing unavailable*, *Nowhere to test*, *Tested moments ago* or *Busy*"
     - *Probing unavailable*: `cert-alert.probe.enabled` is `false`.
     - *Nowhere to test*: the entry publishes neither a `serverURL` nor an `icServerAddress`.
     - *Tested moments ago*: one test per server per `cert-alert.pqc.endpoint-test.cooldown`
-      (30 seconds); the message says when it can run again.
+      (30 seconds); the message says when it can run again. From 0.0.8 also while a test of the
+      same server is running, on any replica.
+    - From 0.0.8, busy (`503`): `cert-alert.pqc.endpoint-test.concurrent` (4) tests are running on
+      this replica. A test takes at most `endpoint-test.time-limit` (60 seconds); questions not
+      asked by then are reported as not asked.
 
 ??? failure "A TLS test is an **Error**: *... resolves to ..., in ..., which cert-alert.pqc.endpoint-test.refused-networks refuses*"
     The entry's host resolves to an address in a refused range: loopback, link-local (where cloud
@@ -501,10 +651,34 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     the NSA documents before relying on them, or use a NIST framework. See
     [Post-quantum compliance](post-quantum.md).
 
-??? failure "An auditor's post-quantum export is refused (`403`)"
+??? failure "An auditor's post-quantum export is refused (`403`) (0.0.7)"
     In 0.0.7 the rule that keeps auditors read-only lets the certificate export through but not the
-    two post-quantum exports. An auditor can read the same rows on the page; an API token with
-    `certificates:read` can download the files.
+    two post-quantum exports. Fixed in 0.0.8. On 0.0.7 an auditor can read the same rows on the
+    page; an API token with `certificates:read` can download the files.
+
+??? info "A post-quantum TLS test kept before 0.0.9 shows no checks"
+    Its checks quoted a long issuer name, and were cut to fit the column and read back as none.
+    From 0.0.9 (`V48`) the column holds them whole and each check's text is bounded. Run the test
+    again.
+
+??? info "Certificates moved from *Quantum-safe* after upgrading to 0.0.9"
+    From 0.0.9 the signature is held to the policy for every post-quantum key (a composite
+    signature by its post-quantum half), and an unrecognised signature is never quantum-safe. The
+    upgrade classifies every certificate again; the reason on each says why. See
+    [Post-quantum compliance](post-quantum.md#where-every-certificate-stands).
+
+## Exports
+
+??? failure "An export answers `429 Too Many Requests` (from 0.0.9)"
+    The replica is writing `cert-alert.exports.max-concurrent` (2) downloads already: certificate
+    exports and post-quantum files together. Wait for `Retry-After` (30 seconds) and ask again.
+    Nothing was exported or audited. To allow more, raise `CERT_ALERT_EXPORTS_MAX_CONCURRENT`, and
+    `CERT_ALERT_DB_POOL_SIZE` with it.
+
+??? info "A download breaks off part way (from 0.0.8)"
+    The database or the cursor failed after the first rows were sent. From 0.0.8 the connection is
+    closed without ending the response, so the browser or script reports a failed download.
+    Before, a short file that looked whole was saved. Try again; the log has the cause.
 
 ## Directory writes
 
@@ -531,6 +705,22 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
     day, so setting the clock back does not bring an expired license back. Correct the host's
     clock (NTP); ordinary corrections of less than a day change nothing.
 
+??? failure "A license is treated as expired early, after a clock ran ahead"
+    The recorded time only goes up, and every replica shares it. If any replica's clock was ever
+    more than a day **ahead** when it recorded the time (a bad hardware clock or NTP, a virtual
+    machine restored from a snapshot, a test that set the clock forward), every replica checks
+    licenses as of that future time until real time catches up, and a license that expires before
+    then is treated as expired (read-only, then unlicensed). Keep every replica's clock in sync.
+    Once the clocks are right, set the recorded time to now in the database (PostgreSQL or H2):
+
+    ```sql
+    UPDATE ens_license_installation
+       SET latest_seen_ms = CAST(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000 AS BIGINT)
+     WHERE product = 'certalert';
+    ```
+
+    Each replica reads it again within the hour, or at once when it restarts.
+
 ## Audit trail
 
 ??? failure "**Verify integrity** reports events missing after upgrading"
@@ -546,4 +736,27 @@ Symptoms, likely causes and fixes. Start with the application log (stdout) and
 ??? info "Two `access.denied` events for one burst of refusals"
     From 0.0.4 the first refusal is recorded at once (`details.count` 1). Identical refusals in
     the next 60 seconds are recorded as one more event, with their number in `details.count` and
-    `details.collapsed` set.
+    `details.collapsed` set. From 0.0.9 refusals for somebody not signed in are collapsed by
+    address and reason whatever the path (`details.anyPath`).
+
+??? failure "The audit log's search answers that it needs a From date (from 0.0.9)"
+    A free-text search reads every event in its window, so it needs **From**, at most 92 days
+    before **To** (or today), on the page, the events API and the export. The page fills **From**
+    with 30 days ago as you type; a script sends `from` (and `to`).
+
+??? failure "`GET /api/v1/admin/audit/export` answers `405` (from 0.0.9)"
+    The audit export is a `POST`, with the same filter fields as query or form fields. Change the
+    script's method.
+
+??? info "**Verify integrity** says a verification is running already (from 0.0.8)"
+    One runs at a time across every replica; its result will be recorded as `audit.verified`. Try
+    again once it has finished.
+
+??? info "The delivery panel shows *n/a* as stdout's and the file's backlog (from 0.0.9)"
+    By design: each replica writes them as its events commit, so nothing waits for them. Before
+    0.0.9 a replica just restarted showed the whole trail as waiting there.
+
+??? info "A SIEM pull reader is told `prunedThrough` above its cursor (from 0.0.9)"
+    Retention waits for HEC and syslog, not for pull readers, and has deleted the events between
+    the reader's `after` and `prunedThrough`. Pull more often, or keep events longer
+    (`ENS_AUDIT_RETENTION_DAYS`).

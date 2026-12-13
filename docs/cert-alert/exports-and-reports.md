@@ -36,9 +36,22 @@ string or a form body.
   `X-Content-Type-Options: nosniff`.
 - **Streamed** from a database cursor, so a large export does not sit in memory. Capped at
   `cert-alert.exports.max-rows` (200,000); a capped download carries `X-CertAlert-Truncated: true`.
+  From 0.0.8 the inventory is read in short transactions rather than one held for the whole
+  download, and a download that fails part way ends the connection, so the browser or script
+  reports a failed download instead of saving a short file that looks whole.
+- **A few at a time (from 0.0.9).** Each replica writes at most `cert-alert.exports.max-concurrent`
+  (2) of these downloads at once: the inventory export and the post-quantum CSV, Excel and PDF
+  files together. One more is refused straight away with `429 Too Many Requests` and
+  `Retry-After: 30`, and is not audited; asked again once one has finished, it goes through. Each
+  export holds a database connection for as long as it writes, and several 200,000-row files or
+  PDF reports at once would otherwise take the connection pool and the processor from everything
+  else. Scheduled reports and the audit log's export are not counted.
 - **Formula-injection guard.** A text cell that starts with a tab or a carriage return, or whose
   first character after any white space is `=`, `+`, `-` or `@`, is written with a leading
-  apostrophe, in CSV and in Excel. Numbers and dates are typed cells.
+  apostrophe, in CSV and in Excel. Numbers and dates are typed cells. From 0.0.9, in CSV, the same
+  goes for each part of a value after a `;` or a tab, and such a value is quoted: Excel where the
+  list separator is `;` splits a CSV line there, so `x;=HYPERLINK(…)` would otherwise open as a
+  cell of its own. Values with neither are written as before.
 - **CSV** is UTF-8 with a byte-order mark (so Excel reads it as UTF-8), RFC 4180 quoting, times in
   ISO-8601 UTC.
 - **The workbook** has a frozen header row, real date cells (UTC), and an **About** sheet saying
@@ -52,7 +65,8 @@ string or a form body.
 type a name in **Save these filters as** and press **Save view**; **Delete the chosen view**
 removes the one chosen. A view is for the person who saved it only (`/api/v1/saved-views`). Saving under a name already used replaces it. Only a filter is ever kept:
 every key and value is checked when it is saved. Auditors, who otherwise change nothing, keep views of
-their own.
+their own. From 0.0.9 a filter of exactly the longest length allowed (2,000 characters) is kept
+rather than failing.
 
 ## Bulk point-of-contact assignment
 
@@ -61,7 +75,9 @@ contact to them*) and a form appears: **Add a point of contact to the selected s
 to selected** add one contact to all their servers at once (`POST /api/v1/servers/contacts/bulk`). Each server is checked under the usual rule
 (see [Admin guide → Server contacts](admin-guide.md#server-contacts)): a server the person may not
 manage is reported as refused and left alone. Each addition is audited as a single one would be.
-Auditors are not offered it.
+Auditors are not offered it. From 0.0.9 a person who is not in the directory is refused once,
+rather than every server being reported as not found, and a server where the contact was added at
+the same moment is reported as already having it.
 
 ## Scheduled reports
 
@@ -81,6 +97,13 @@ auditors can see them.
   after the commit, retried while the mail server is down.
 - A report holds at most `cert-alert.exports.report-max-rows` (50,000) rows and 15 MB; the e-mail
   says when it was cut.
+- **Send now** (from 0.0.8) sends one outside its schedule, in the background: the button is
+  disabled until the send has finished, and the page says whether it went or why not (a recipient
+  outside the domains, an owner no longer an administrator, a file too large). Before 0.0.8 the page
+  said *Queued to send* whatever happened. Each send, scheduled or by hand, holds a lock of that
+  report's own, so pressing it twice, or while the schedule is sending the same report on any
+  replica, sends it once.
+- From 0.0.9 each recipient is at most 254 characters and all of them together at most 2,000.
 - Audited: `report.created`, `report.deleted`, and `report.sent` with the recipients and row count.
 
 !!! warning "Recipient domains are required"
@@ -92,9 +115,12 @@ auditors can see them.
 
 From 0.0.7 the [Post-quantum](post-quantum.md) page exports, as CSV or Excel, a cryptographic
 inventory (one row per certificate, with its algorithms, OIDs, post-quantum class, *migrate by* date
-and reason) and a summary per server, person, project, organization and sub-organization. They
-are written and audited like the certificate export, and capped by the same `max-rows`. In 0.0.7
-an auditor's session is refused them. See [Post-quantum compliance → Exports](post-quantum.md#exports).
+and reason) and a summary per server, person, project, organization and sub-organization. From
+0.0.8 the whole report also downloads as a PDF (**Export inventory › PDF report**). They are
+written and audited like the certificate export, capped by the same `max-rows` (from 0.0.9 the
+entity summary too) and, from 0.0.9, counted against the same `max-concurrent`. In 0.0.7 an
+auditor's session was refused them; from 0.0.8 auditors may download them. See
+[Post-quantum compliance → Exports](post-quantum.md#exports).
 
 ## Settings
 
@@ -105,3 +131,4 @@ an auditor's session is refused them. See [Post-quantum compliance → Exports](
 | `report-recipient-domains` | `CERT_ALERT_EXPORTS_REPORT_RECIPIENT_DOMAINS` | `exports.reportRecipientDomains` | empty | Domains a scheduled report may be sent to. Required for scheduled reports |
 | `max-reports-per-user` | | | `20` | Scheduled reports one administrator may own |
 | `report-poll-interval` | | | `5m` | How often replicas look for due reports |
+| `max-concurrent` | `CERT_ALERT_EXPORTS_MAX_CONCURRENT` | (`extraEnv`) | `2` | From 0.0.9: downloads one replica writes at once. Raise `CERT_ALERT_DB_POOL_SIZE` with it |

@@ -24,20 +24,36 @@ six-field form (`second minute hour day-of-month month day-of-week`) and are **e
 | Profile | File | What it does |
 |---|---|---|
 | *(none)* | `application.yml` | H2 file database at `./data/cert-alert`, LDAP at `ldap://localhost:389`. Not used by the release package or the Helm chart. |
-| `postgres` | `application-postgres.yml` | PostgreSQL datasource from `CERT_ALERT_DB_*`. The release package and the Helm chart both run this profile. |
+| `postgres` | `application-postgres.yml` | PostgreSQL datasource from `CERT_ALERT_DB_*`, every session in UTC (from 0.0.8). The release package and the Helm chart both run this profile. |
 
 The release package and the chart set `SPRING_PROFILES_ACTIVE=postgres` for you. Do not change it.
+From 0.0.9 the jar and the image no longer carry the developers' `dev` profile or its sample
+directory, so `SPRING_PROFILES_ACTIVE=dev` does nothing in a release.
+
+!!! warning "PostgreSQL without the `postgres` profile must be in UTC (from 0.0.9)"
+    Four revocation columns are stored without a time zone, and were shifted by the session's
+    offset where the session was not in UTC. The `postgres` profile puts every session in UTC (from
+    0.0.8), and the image's JVM is in UTC. A deployment that points at PostgreSQL without the
+    profile, from a host in another zone, now refuses to start with *The PostgreSQL session time
+    zone is ..., not UTC*. Use the profile, or set
+    `SPRING_DATASOURCE_HIKARI_CONNECTION_INIT_SQL="SET TIME ZONE 'UTC'"`, or run the JVM with
+    `-Duser.timezone=UTC`. `options=-c TimeZone=UTC` on the JDBC URL does not help: the driver's own
+    time zone parameter overrides it.
 
 ## Database
 
 | Property | Env var | Default | Description |
 |---|---|---|---|
-| `spring.datasource.url` | `CERT_ALERT_DB_URL` *(postgres profile)* | `jdbc:h2:file:./data/cert-alert;DB_CLOSE_DELAY=-1;AUTO_SERVER=TRUE`; postgres profile: `jdbc:postgresql://localhost:5432/certalert` | JDBC URL |
+| `spring.datasource.url` | `CERT_ALERT_DB_URL` *(postgres profile)* | `jdbc:h2:file:./data/cert-alert;DB_CLOSE_DELAY=-1`; postgres profile: `jdbc:postgresql://localhost:5432/certalert` | JDBC URL. Before 0.0.9 the H2 default also had `AUTO_SERVER=TRUE`, which opened a TCP listener for the file |
 | `spring.datasource.username` | `CERT_ALERT_DB_USER` *(postgres)* | `sa`; postgres: `certalert` | Database user |
 | `spring.datasource.password` | `CERT_ALERT_DB_PASSWORD` *(postgres)* | empty | Database password |
 | `spring.datasource.driver-class-name` | | `org.h2.Driver`; postgres: `org.postgresql.Driver` | JDBC driver |
-| `spring.datasource.hikari.maximum-pool-size` | `CERT_ALERT_DB_POOL_SIZE` *(postgres)* | `10` | Connection pool size. Web requests, the scheduled jobs and the changelog polls share it; see [Scheduler threads](#scheduler-threads) |
-| `spring.flyway.enabled` | | `true` | Flyway migrates the schema on startup (`classpath:db/migration`) |
+| `spring.datasource.hikari.maximum-pool-size` | `CERT_ALERT_DB_POOL_SIZE` *(postgres)* | `10` | Connections per replica. Web requests (and their sessions), the scheduled jobs, the manual job workers, the outboxes and the changelog polls share it; see [Scheduler threads](#scheduler-threads). For a busy replica, the scheduler threads plus ten or so. Times the replicas, it must stay under PostgreSQL's `max_connections` (100 by default). Each export holds one while it writes |
+| `spring.datasource.hikari.connection-timeout` | `CERT_ALERT_DB_CONNECTION_TIMEOUT_MS` *(postgres)* | `10000` | From 0.0.8: milliseconds a request waits for a connection before it fails (the pool's own default is 30 seconds). Helm `database.connectionTimeoutMs` |
+| `spring.datasource.hikari.leak-detection-threshold` | `CERT_ALERT_DB_LEAK_DETECTION_MS` *(postgres)* | `0` (off) | From 0.0.8: log, with a stack trace, where a connection held this long was taken. A sweep's page or a round-up may hold one for a minute or two. Helm `database.leakDetectionMs` |
+| `spring.datasource.hikari.connection-init-sql` | *(postgres)* | `SET TIME ZONE 'UTC'` | From 0.0.8: every session in UTC, whatever the JVM's time zone |
+| `spring.flyway.enabled` | | `true` | Flyway migrates the schema on startup (`classpath:db/migration`, and from 0.0.8 the Java migrations that build indexes `CONCURRENTLY`) |
+| `spring.flyway.postgresql.transactional-lock` | | `false` | From 0.0.8: Flyway's lock against two replicas migrating at once is held for the session, not in a transaction, wherever the database is PostgreSQL. A migration that builds an index `CONCURRENTLY` would otherwise wait for ever. Do not change it |
 | `spring.jpa.hibernate.ddl-auto` | | `validate` | Hibernate only checks the mapping against the schema |
 | `spring.jpa.properties.hibernate.jdbc.batch_size` | | `50` | JDBC batch size for sync writes |
 | `spring.jpa.properties.hibernate.order_by.default_null_ordering` | | `last` | Makes "soonest to expire" sort identically on H2 and PostgreSQL |
@@ -52,6 +68,22 @@ TLS: add `?sslmode=verify-full` to `CERT_ALERT_DB_URL` (with Helm, `database.par
 sslmode=verify-full`), and `&sslrootcert=<path>` for a private CA. `sslmode=require` encrypts
 without checking who answered. With no `sslmode`, the PostgreSQL driver tries TLS and falls back
 to plain text without saying so.
+
+### Faster search on a large directory (from 0.0.9)
+
+The People and Servers tables search every visible column for the term typed, which no ordinary
+index can answer: on a large directory each search reads the whole table. On PostgreSQL,
+`CERT_ALERT_SEARCH_TRIGRAM_INDEXES=true` (`cert-alert.search.trigram-indexes`, default `false`)
+keeps a trigram index on each of those columns. They are built in the background after startup
+where missing (`CREATE INDEX CONCURRENTLY`, by one replica) and dropped again when it is turned
+off. It needs the `pg_trgm` extension: where the database user may not create it, a database
+administrator runs `CREATE EXTENSION pg_trgm;` once, and the next start builds the indexes.
+
+It is off by default because it is not free. Measured on 201,268 people, a search for a rare term
+went from 490 ms to 0.3 ms, but the indexes took 50 MB beside a 58 MB table, and an update of every
+row (which a sweep does, marking each entry seen) took 14 to 16 s instead of 7 s and wrote about
+four times the WAL. Turn it on where the directory is large and its tables are searched often. The
+contact and algorithm filters need no setting: from 0.0.9 they use ordinary indexes (`V45`, `V46`).
 
 ## LDAP connection
 
@@ -171,7 +203,7 @@ still going from a thread of its own, outside this pool.
 
 | Property | Default | Description |
 |---|---|---|
-| `enabled` | `true` | **Master switch for the scheduler.** `false` disables *every* scheduled job (sweeps, refresh, revocation, round-up, prune, clean-up, audit retention); jobs can then only be triggered through the API |
+| `enabled` | `true` | **Master switch for the scheduler.** `false` disables *every* scheduled job (sweeps, refresh, revocation, round-up, prune, clean-up, audit retention); jobs can then only be triggered through the API. From 0.0.8 a startup warning names everything it turns off |
 | `users-cron` | `0 0 2 * * *` | IC Person sweep |
 | `servers-cron` | `0 0 4 * * *` | IC Non-Person Entity sweep |
 | `refresh-cron` | `0 15 * * * *` | Re-evaluate cached expiry (no LDAP reads). From 0.0.7 it also classifies again, for post-quantum readiness, any certificate classified under another policy, and records the day's post-quantum counts |
@@ -207,7 +239,7 @@ The only job that **writes to the directory**: it deletes finished certificates 
 | `cron` | `0 0 3 * * SAT` | Schedule |
 | `remove-expired` | `true` | Delete certificates expired for longer than `expired-after` |
 | `expired-after` | `90d` | Grace period after expiry |
-| `remove-revoked` | `true` | Delete revoked certificates |
+| `remove-revoked` | `true` | Delete revoked certificates. From 0.0.8 only where the revocation is provably the authority's: an OCSP answer, or a CRL whose signature checked out against `revocation.issuer-directory`. One revoked only by a list nobody could verify is left in place and counted as `unverified` in the run's result; it still goes once expired for `expired-after` |
 | `revoked-after` | `7d` | Grace period after a revocation is first found. From 0.0.4 it is counted from the check that first found the certificate revoked, not from the latest nightly check, so a revoked certificate that is still current becomes old enough to remove |
 | `max-per-run` | `500` | Cap on removals per run; revoked certificates go first. From 0.0.4 a certificate a run could not remove (the entry gone from the directory, the modify refused) waits behind everything not yet tried, so such certificates cannot use up every run |
 
@@ -218,7 +250,7 @@ The only job that **writes to the directory**: it deletes finished certificates 
 | `enabled` | `false` | Follow the directory's changelog continuously |
 | `auto-start` | `true` | Start the polling loop with the application. Each poll takes a lock in the database, so with several replicas it runs on one at a time |
 | `base-dn` | `cn=changelog` | Changelog suffix |
-| `filter` | `(&(objectClass=changeLogEntry)(changeNumber>={0}))` | Search filter; `{0}` is the next change number |
+| `filter` | `(&(objectClass=changeLogEntry)(changeNumber>={0})(changeNumber<={1}))` | Search filter; `{0}` is the next change number and, from 0.0.8, `{1}` the last of the batch (`batch-size` numbers on), so every change a poll selects fits in one read. A filter of your own without `{1}` still works; give it the upper bound to save a second read |
 | `poll-interval` | `10s` | Wait after a poll that found nothing |
 | `batch-size` | `500` | Most changes read per poll |
 | `start-from` | `LATEST` | `LATEST` or `BEGINNING`, used when no position is stored |
@@ -260,11 +292,15 @@ The only job that **writes to the directory**: it deletes finished certificates 
 | `workers` | | `8` | Concurrent OCSP requests (`1` = one at a time) |
 | `allow-unverified-crl` | | `true` | Believe a CRL whose signature could not be checked because no issuer certificate is configured. `false` makes those results *Unknown*. Such a list must still name the certificate's issuer as its own, and a list whose signature fails against a configured issuer certificate is *Unknown* whatever this says (see below) |
 | `crl-cache-ttl` | | `6h` | Ceiling on how long a fetched CRL is reused (also bounded by its `nextUpdate`); it is fetched again after that |
+| `crl-cache-max-bytes` | | `67108864` | From 0.0.8: the most of the fetched lists held at once, counted as downloaded; the least recently used goes first. Nothing is held between runs |
+| `crl-cache-max-heap` | | `0` | From 0.0.9: the most heap the fetched lists held at once may take parsed, estimated at 15 times their download; `0` is 15% of the maximum heap. Whichever of the two limits is passed first drops the least recently used. At most two lists are downloaded and parsed at once |
 | `max-crl-bytes` | | `16777216` | Larger CRLs are refused |
 | `connect-timeout` | | `10s` | Connecting to a distribution point or responder |
 | `read-timeout` | | `30s` | Each wait for one to answer |
 | `max-fetch-time` | | `60s` | The whole of one download, redirects included |
+| `max-run-time` | | `20h` | From 0.0.8: a scheduled run that takes longer stops, and the next one starts from the beginning. A run still going holds its lock, and every later night's run would be skipped |
 | `allowed-hosts` | `CERT_ALERT_REVOCATION_ALLOWED_HOSTS` | empty | When set, the only hosts CRLs and OCSP answers are fetched from, comma-separated: host names, `*.example.gov` (the domain and everything under it), or IP addresses and CIDR ranges such as `10.20.0.0/16` |
+| `block-private-networks` | `CERT_ALERT_REVOCATION_BLOCK_PRIVATE_NETWORKS` | `false` | From 0.0.9: refuse private addresses (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`) unless `allowed-hosts` names them. Set it where every authority you watch publishes on the internet: a certificate naming a host inside the network is then refused rather than asked. An IPv6 address carrying a private one counts as private |
 
 **When a CRL does not count (from 0.0.4).** A certificate that a list does not name is *Not
 revoked* only if the list is the issuer's and still current. Otherwise the result is *Unknown*:
@@ -282,16 +318,39 @@ of its own would take. A check that gets no answer never clears a revocation alr
 certificate stays *Revoked*, with its date and reason, and its detail says the last check got no
 answer.
 
+From 0.0.8 an **OCSP responder that has stopped answering** is left alone in the same way: after
+five failures in a row it is not asked for five minutes, and the certificates that would have asked
+it are recorded as unanswered at once, rather than each waiting out a timeout; then one request goes
+through to see whether it is back. Authorities are asked with no database transaction open.
+
+From 0.0.9 a certificate names at most **five** distribution points that are fetched; any after the
+fifth are ignored. A distribution point or responder address holding a space, a control character
+or anything outside printable ASCII is not read at all. A configured issuer certificate is matched
+to a certificate by its key identifier **and** its issuer's name, so a certificate that copies an
+authority's key identifier is not checked as if it were that authority's. What a certificate shows
+when a responder could not be asked is general (*did not answer*, *not one this deployment fetches
+from*); the specifics are in the log.
+
 **What a certificate can make CertAlert fetch.** Distribution points and responder addresses come
 out of certificates, so every fetch is limited:
 
 - link-local and cloud metadata addresses are never fetched from (`169.254.0.0/16`, `fe80::/10`,
-  `fd00:ec2::254`, `100.100.100.200`, `0.0.0.0/8`), whatever `allowed-hosts` says;
+  `fd00:ec2::254`, `100.100.100.200`, `0.0.0.0/8`), whatever `allowed-hosts` says. From 0.0.9
+  this is the list every outbound connection refuses (see
+  [Security → Outbound connections](security.md#outbound-connections)): also Google's
+  `fd20:ce::254`, Azure's `168.63.129.16` and Oracle's `192.0.0.192`, `::`, multicast and
+  broadcast, an IPv6 address carrying one of those or loopback (NAT64, 6to4, IPv4-compatible),
+  Teredo, local-use NAT64, and IPv4-mapped or SIIT addresses arriving as IPv6. Before 0.0.9
+  revocation fetches decoded NAT64 only and did not refuse broadcast;
 - loopback is fetched from only when its host is named in `allowed-hosts`;
 - the hosts of `default-ocsp-url` and `default-crl-url` are always allowed;
 - at most three redirects are followed, to `http` or `https` only, and each hop is checked the
   same way; an OCSP request follows none;
-- a refused address is logged as a warning and the result is *Unknown*.
+- a refused address is logged as a warning and the result is *Unknown*;
+- from 0.0.8 a list read from a directory (`ldap://`) is read from exactly the addresses checked.
+  An `http://` fetch looks the name up again; the JVM's address cache (thirty seconds by default)
+  answers with what the check just got, but a name re-pointed at the moment its cached answer runs
+  out is not ruled out. Where that matters, `allowed-hosts` is the control.
 
 Address ranges match only addresses of their own family: an IPv4 range never matches an IPv6
 address. An IPv4-mapped IPv6 address (`::ffff:10.0.0.1`) counts as the IPv4 address it carries.
@@ -306,6 +365,14 @@ The same rules apply to the revocation check at sign-in
 | `default-port` | `443` | Port offered when the entry's URL names none |
 | `connect-timeout` | `5s` | TCP connect timeout |
 | `read-timeout` | `5s` | TLS handshake timeout |
+| `refused-networks` | loopback, link-local, unspecified, multicast and broadcast | From 0.0.8: CIDR ranges the probe never connects to, whatever the entry's `serverURL` says. Setting the list replaces the default (the same list as the post-quantum test's, below); from 0.0.9 link-local, the cloud metadata addresses, unspecified, multicast and broadcast are refused whatever it says |
+| `concurrent` | `4` | From 0.0.9: probes at once on a replica; one more is refused as busy (`503`) |
+| `cooldown` | `10s` | From 0.0.9: how soon the same server may be probed again, on any port (`409` until then) |
+
+From 0.0.8 the host is resolved once, every address it resolves to is checked against
+`refused-networks`, and the connection is made to the address checked; an entry naming a refused
+address is answered *refused* without anything being opened. Before 0.0.8 the probe connected
+wherever the entry pointed, `localhost` included. To probe loopback, set the list without it.
 
 The post-quantum TLS test (from 0.0.7) uses the same switch and timeouts, and has settings of its
 own under [`cert-alert.pqc.endpoint-test`](#post-quantum-compliance-cert-alertpqc).
@@ -317,6 +384,7 @@ Per-person notifications and the daily expiry round-up email.
 | Property | Env var | Default | Description |
 |---|---|---|---|
 | `enabled` | | `true` | Whether per-person notifications are written at all (alert channels are unaffected) |
+| `allowed-base-dns` | `CERT_ALERT_NOTIFICATIONS_ALLOWED_BASE_DNS_0`, `_1`, ... | `[]` | From 0.0.8. Starts the list of [allowed base DNs](admin-guide.md#allowed-base-dns) when it is empty at startup, and is never applied again, so a base removed on the Notifications page stays removed. One variable per base DN, since a DN holds commas. Helm `notifications.allowedBaseDns`. **Nothing is notified about while the list is empty** |
 | `repeat-after` | | `7d` | Do not repeat the same transition notification for the same certificate within this |
 | `digest.enabled` | | `true` | Whether the scheduled round-up runs |
 | `digest.cron` | | `0 0 7 * * *` | Round-up schedule |
@@ -329,8 +397,20 @@ Per-person notifications and the daily expiry round-up email.
 | `email.max-per-run` | | `500` | Cap on messages per run. From 0.0.4, where it binds, the soonest expiries are mailed first and the longest-expired wait; the run's result says how many messages were held back (`notMailed`) and a `WARN` is logged on every such run. Everybody is still told on the Notifications page |
 | `email.dry-run` | `CERT_ALERT_EMAIL_DRY_RUN` | `false` | Build every message and send none; write no notifications |
 | `email.template-directory` | `CERT_ALERT_NOTIFICATIONS_EMAIL_TEMPLATE_DIRECTORY` | **absent** | Directory of override templates (`<dir>/email/expiring-user.html` etc.). Must be absent, not empty, to be off. From 0.0.7 an edit made in the browser wins over it |
-| `retention.enabled` | | `false` | Delete *read* notifications older than `retention.after` (runs after each round-up) |
+| `retention.enabled` | | `false` | Delete *read* notifications older than `retention.after` (runs after each round-up). From 0.0.8 also those addressed to nobody who can sign in to read them (a distribution list, a `serverPOC` that names no entry). From 0.0.9 both go only once older than `after` **and** `repeat-after`, so a read alert still stops the next sweep raising it again, and a round-up is never removed by retention: the round-up keeps its own up to date |
 | `retention.after` | | `90d` | Age threshold for that deletion |
+
+**Allowed base DNs (from 0.0.8).** Notifications (the round-up, the alerts as certificates cross
+into a bad state, revocations) are sent only about an entry, person or server, whose DN is an
+allowed base DN or is under one. The list is kept on the Notifications page; see
+[Admin guide → Allowed base DNs](admin-guide.md#allowed-base-dns). The demo profile starts it with
+its sample directory's base. The operator alert channels below, the log and webhooks are not
+affected, and nor is an email template's test message.
+
+```bash
+CERT_ALERT_NOTIFICATIONS_ALLOWED_BASE_DNS_0=ou=servers,dc=example,dc=gov
+CERT_ALERT_NOTIFICATIONS_ALLOWED_BASE_DNS_1=ou=people,dc=example,dc=gov
+```
 
 ### Email templates
 
@@ -461,9 +541,12 @@ the post-quantum TLS test. What it all means is in [Post-quantum compliance](pos
 | `standards-file` | `CERT_ALERT_PQC_STANDARDS_FILE` | empty | A standards file of your own, to follow guidance that moved after the release. Empty uses the one in the jar (`pqc/standards.yml`) |
 | `backfill-on-startup` | | `true` | Classify what is already cached once the application has started. The hourly refresh does the same, so `false` only delays it |
 | `page-size` | | `500` | Certificates classified per transaction |
-| `endpoint-test.refused-networks` | | loopback, link-local, unspecified, multicast and broadcast | CIDR ranges the TLS test never connects to, whatever a directory entry says |
-| `endpoint-test.cooldown` | | `30s` | The least time between two tests of one server |
+| `report-for` | | `60s` | From 0.0.8: how long the report (the Post-quantum page, `/api/v1/pqc/summary`) is kept once worked out. A new policy or endpoint test shows at once, a sweep's reclassification within this. `0s` works it out on every view |
+| `endpoint-test.refused-networks` | | loopback, link-local, unspecified, multicast and broadcast | CIDR ranges the TLS test never connects to, whatever a directory entry says. From 0.0.9 link-local, the cloud metadata addresses, unspecified, multicast and broadcast are refused whatever this says |
+| `endpoint-test.cooldown` | | `30s` | The least time between two tests of one server. From 0.0.8 a server is not tested either while a test of it is running, on any replica |
 | `endpoint-test.history` | | `50` | Results kept per server; older ones are removed |
+| `endpoint-test.time-limit` | | `60s` | From 0.0.8: the longest one test asks questions for; each connection is also bounded by the probe's timeouts. Questions still unasked then are reported as not asked |
+| `endpoint-test.concurrent` | | `4` | From 0.0.8: tests at once on one replica; one more is answered `503` |
 
 The default `refused-networks` are `127.0.0.0/8`, `::1/128`, `169.254.0.0/16`, `fe80::/10`,
 `0.0.0.0/8`, `::/128`, `224.0.0.0/4`, `ff00::/8` and `255.255.255.255/32`. Setting the list
@@ -528,6 +611,14 @@ A newer round-up to the same address replaces one still waiting, so a mail serve
 after a weekend delivers the latest round-up rather than three. A notification is marked emailed
 when its message is actually sent, not when it is queued.
 
+From 0.0.8 an alert's message is written once the sweep or refresh page that raised it has
+committed, in a short transaction of its own for each channel, so a channel that fails cannot roll
+the page or the other channels back. A background pass sends at most 50 messages and then asks
+for another, so a backlog after an outage goes out a batch at a time and a round-up waiting to
+send its own is let in between. A message the mail server took but that could not then be recorded
+as sent is tried three times over a few seconds; if it still cannot be, the log says at `ERROR`
+that it will be sent again when its ten-minute claim lapses.
+
 From 0.0.4 a round-up sends **one message per address**: where several entries publish the same
 address (a person's second account, or a person and a contact added by address), their
 certificates go out in one message, each credential once. A round-up's own delivery, like a
@@ -557,6 +648,23 @@ See [Security](security.md) for how these interact.
 
 See [Single sign-on and roles](single-sign-on.md#roles) for how the roles combine.
 
+### Standing in the directory at sign-in (`cert-alert.security.sign-in`)
+
+From 0.0.9. Before a client certificate or a single sign-on is accepted, the entry it was matched
+to in the cache is read from the directory itself: an entry that is gone, or disabled or locked
+(the same tests as for an [API token's creator](api-reference.md#api-tokens)), is refused. See
+[Security → Client certificate](security.md#client-certificate-x509).
+
+| Property | Env var | Default | Description |
+|---|---|---|---|
+| `check-standing` | `CERT_ALERT_SIGN_IN_CHECK_STANDING` | `true` | `false` trusts the cached entry, as releases before 0.0.9 did |
+| `standing-cache-for` | `CERT_ALERT_SIGN_IN_STANDING_CACHE_FOR` | `5m` | How long an answer that somebody stands is reused. A refusal is never reused |
+| `when-unreachable` | `CERT_ALERT_SIGN_IN_WHEN_UNREACHABLE` | `refuse` | When the directory cannot be read: `refuse` the sign-in (recorded as `directory unreachable`), or `allow` it from the cached entry, with a warning in the log |
+| `directory-timeout` | `CERT_ALERT_SIGN_IN_DIRECTORY_TIMEOUT` | `10s` | The longest a sign-in waits for the directory: this read, the groups that give roles, a single sign-on's lookup, a password bind. It caps `CERT_ALERT_LDAP_READ_TIMEOUT_MS` and `CERT_ALERT_LDAP_CONNECT_TIMEOUT_MS` for sign-in only; the sweeps keep theirs |
+
+Neither the release package's `env.template` nor the Helm chart names these: add them to `.env`,
+or to `extraEnv`.
+
 ## Single sign-on (`cert-alert.sso`)
 
 OpenID Connect and SAML 2.0, each off until enabled. `cert-alert.sso.public-url`
@@ -573,6 +681,7 @@ the provider and walkthroughs for Entra ID, Okta and ADFS are in
 | `report-recipient-domains` | `[]` | Domains a scheduled report may be e-mailed to (`example.gov`, `*.mil`). **Required for scheduled reports** |
 | `max-reports-per-user` | `20` | Scheduled reports one administrator may own |
 | `report-poll-interval` | `5m` | How often due reports are looked for |
+| `max-concurrent` | `2` | From 0.0.9: downloads one replica writes at once (the inventory export and the post-quantum CSV, Excel and PDF files together). One more is answered `429` with `Retry-After: 30` and is not audited. `CERT_ALERT_EXPORTS_MAX_CONCURRENT`; the Helm chart takes it in `extraEnv`. Raise `CERT_ALERT_DB_POOL_SIZE` with it |
 
 See [Exports, saved views and scheduled reports](exports-and-reports.md).
 
@@ -586,6 +695,8 @@ See [Exports, saved views and scheduled reports](exports-and-reports.md).
 | `use-audit-interval` | `1h` | A token's reads are audited once per interval |
 | `max-page-size` | `500` | The largest page a list returns. From 0.0.4 it also caps a page of the People, Servers and audit tables (`/api/v1/datatables/*`) |
 | `creator-roles-cache-for` | `1m` | How long a token creator's live directory check is reused. A refusal is never reused; from 0.0.4 a directory that cannot be read is asked again after 10 seconds rather than on every request |
+| `table-total-kept-for` | `1m` | From 0.0.9: how long a search table's *of N total* figure (People, Servers, post-quantum certificates, the audit log) is kept before the whole table is counted again; `0s` counts on every draw |
+| `table-query-timeout-seconds` | `30` | From 0.0.9 (`CERT_ALERT_API_TABLE_QUERY_TIMEOUT_SECONDS`): the longest the database may spend on one draw of a search table, page and count together |
 
 `cert-alert.ldap.lockout.assumed-duration` (unset) is the lockout length to assume where the
 directory does not say; see [API reference → API tokens](api-reference.md#api-tokens).
@@ -693,6 +804,7 @@ The ENS platform baseline, the same in every ENS product. See
 | `ENS_CONSENT_BANNER_TITLE` | empty: `U.S. Government (USG) Information System (IS) Notice and Consent` | `consentBanner.title` | Its heading |
 | `ENS_CONSENT_BANNER_TEXT` | empty: the standard DoD notice-and-consent text | `consentBanner.text` | Plain text: blank lines separate paragraphs, lines starting `- ` make a list. Shown as written, never as markup |
 | `ENS_CONSENT_BANNER_FILE` | none | (`extraEnv`, with `extraVolumes`) | Read the text from a file instead; wins over `_TEXT`. Read at startup: a file that can't be read stops CertAlert starting. In the release package, put it in `tls/` (mounted at `/etc/cert-alert/tls`) |
+| `ENS_CONSENT_BANNER_PER_ADDRESS` | `10` | `consentBanner.perAddress` | From 0.0.8: agreements one client address may make a minute; beyond that, `429`. Behind a proxy not in `ENS_X509_TRUSTED_PROXIES` every browser has the proxy's address and shares this: list the proxy, or raise it. The Helm chart makes it `600` when `consentBanner.perAddress` is empty and an ingress or route is on while `x509.trustedProxies` is empty |
 
 Durations are Spring durations (`15m`, `12h`, `90s`).
 
@@ -700,7 +812,17 @@ Durations are Spring durations (`15m`, `12h`, `90s`).
 
 CertAlert keeps the shared `ens-audit/1` trail in the database (`audit_event`). Its outputs and
 retention are the `ENS_AUDIT_*` settings in [Audit logging](../audit-logging.md#settings); the
-Helm chart's `audit.*` values set them. Two CertAlert settings remain:
+Helm chart's `audit.*` values set them.
+
+From 0.0.9 the audit file's rotated copies also stop at a total size:
+`ENS_AUDIT_FILE_MAX_TOTAL` (default `800MB`, Helm `audit.file.maxTotal`), the oldest going first,
+as well as after `ENS_AUDIT_FILE_KEEP` (30) days. Keep it below the volume's size (the chart's is
+`1Gi`). A write to the file that fails (a full or vanished volume), or a volume with under a
+megabyte free, turns readiness (`auditLog`) `DOWN` until a line is written again; the lines it
+missed are in the database. The Helm chart refuses `audit.file.persistence.enabled` with
+`replicaCount` above 1, since every pod would write the same file on the one claim.
+
+Two CertAlert settings remain:
 
 | Property | Default | Description |
 |---|---|---|
@@ -734,13 +856,17 @@ database, and **Export** takes up to 100,000 events of the current filter.
 | `server.error.include-message` | `never` | Error pages never echo exception messages |
 | `management.endpoints.web.exposure.include` | `health,info,metrics,loggers,prometheus` | Exposed actuator endpoints. Prometheus is served only on the management port |
 | `management.server.port` (`MANAGEMENT_SERVER_PORT`) | unset | Give the actuator a port of its own, for example `9090`, plain HTTP. There, health and `/actuator/prometheus` are open without signing in. Unset, Prometheus is not served at all and the actuator stays on the application's port. The Helm chart sets it (`metrics.enabled`, default `true`, `metrics.port` `9090`); the release package publishes no port for it |
-| `management.endpoint.health.show-details` | `when-authorized` | Health details only for administrators |
+| `management.endpoint.health.show-details` | `when-authorized` | Health details only for administrators. Before 0.0.9 anybody signed in counted as authorized (`management.endpoint.health.roles: ADMIN` from 0.0.9) |
 | `management.endpoint.health.probes.enabled` | `true` | Enables `/actuator/health/liveness` and `/readiness`, and `/livez` and `/readyz` on the application's port (which stay there when the actuator moves) |
 | `management.endpoint.health.group.liveness.include` | `livenessState` | The process alone |
-| `management.endpoint.health.group.readiness.include` | `readinessState,db,auditLog` | The database and a writable audit log. Not the directory: add `ldap` (`MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE=readinessState,db,auditLog,ldap`) to make a directory outage take CertAlert out of service |
+| `management.endpoint.health.group.readiness.include` | `readinessState,auditLog` (`readinessState,db,auditLog` before 0.0.9) | A writable audit log. Not the database, which every replica shares: a slow one, or a busy pool, would take every replica out of the load balancer at once; it is still in `/actuator/health`. Not the directory either. Add either (`MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE=readinessState,auditLog,db,ldap`) to make its outage take CertAlert out of service |
 | `logging.level.com.winllc.certalert` | `INFO` | Application log level |
 | `logging.structured.format.console` (`LOGGING_STRUCTURED_FORMAT_CONSOLE`) | unset | `ecs` writes the application log as one ECS JSON object per line. The Helm chart does so by default (`logFormat: json`). The audit trail's stdout lines are raw `ens-audit/1` JSON either way |
-| `JAVA_OPTS` *(image env)* | `-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError` | JVM options in the container |
+| `server.compression.enabled` (`CERT_ALERT_COMPRESSION`) | `true` | From 0.0.9: stylesheets and scripts go out gzipped where the browser accepts it (pages and JSON are left as they are). `false` if a proxy in front already compresses |
+| `JAVA_OPTS` *(image env)* | `-XX:+UseG1GC -XX:MaxRAMPercentage=65.0 -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=128m -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp` (from 0.0.9; before, `-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError`) | JVM options in the container. Setting it replaces the default, so keep these. G1 is named because below about 1.8 GB the JVM picks SerialGC by itself, whose full collections paused for hundreds of milliseconds under load; the heap is 65% of the limit because G1 took about 280 MB beside a 1 GB heap. A heap dump goes to `/tmp` when the heap runs out. From 0.0.9 it is split at spaces and nothing else, so a `*` or `?` is passed as it is. For a flight recording to read after an incident, add `-XX:StartFlightRecording=disk=true,maxsize=100m,maxage=6h,settings=default,filename=/tmp/cert-alert.jfr,dumponexit=true` |
+| `CERT_ALERT_CA_TRUSTSTORE_PASSWORD` *(image env)* | none | From 0.0.9: the password of the outbound trust store named by `-Djavax.net.ssl.trustStore` in `JAVA_OPTS` (a private CA for the directory, SMTP or Splunk). The application sets it itself, so it is not on the `java` command line, where anybody able to list the container's processes could read it. A `-Djavax.net.ssl.trustStorePassword` still in `JAVA_OPTS` keeps working, and wins. The Helm chart passes `caTruststore.password` this way |
+| `CERT_ALERT_MEMORY` *(release package)* | `2g` | From 0.0.9: the cert-alert container's memory limit (`mem_limit`), which the heap is sized from. Before, the container had none and the heap was sized from the whole host's memory, beside the database. Leave room on the host for the database |
+| `CERT_ALERT_START_WAIT` *(release package)* | `900` | From 0.0.9: seconds `install.sh` waits for CertAlert to report healthy. The container's health check allows a start 10 minutes (an upgrade's migrations on a large database), and a stop or upgrade waits 45 seconds for it to shut down |
 
 ## Example configurations
 
