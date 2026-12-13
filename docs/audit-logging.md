@@ -29,7 +29,10 @@ with it is 0.0.5: 0.0.4 has no download (see
     entries. From 0.5.1 it records `access.denied` for a refused request, `wasm_module.upload`,
     `wasm_module.approve` and `wasm_module.download` are in the ENS action table, and retention
     records `audit.pruned` with the deletion, so **Verify integrity** flags a gap no `audit.pruned`
-    explains. Pull-API tokens are made on its **Integrations** page with
+    explains. From 0.10.0 a governance system's settings change is recorded as
+    `governance.system.updated`, not `governance.system.created`, and a manual inventory run as
+    `governance.inventory.requested` with who asked: SIEM rules and saved filters for the old action
+    need the new one. Pull-API tokens are made on its **Integrations** page with
     the `audit:read` scope. See [syncd's admin guide](syncd/admin-guide.md).
 
 ## For administrators: the audit page
@@ -49,7 +52,8 @@ The page lists events newest first. You can filter by:
 - time;
 - category, action, outcome and severity;
 - user, target and source address;
-- free text.
+- free text. In CertAlert from 0.0.9 a free-text search needs a **From** date and covers at most 92
+  days, on the page, in the events API and in the export alike.
 
 Open an event to see every field. From the page you can also:
 - **Export** the current filter as CSV, for a spreadsheet, or NDJSON, for another tool or for
@@ -71,14 +75,14 @@ be reviewed and exported.
 
 | Category | Examples |
 |---|---|
-| `authentication` | `auth.login` (success and failure, with the method: password, LDAP, smart card, API token; a refused client certificate gives its reason, such as `certificate revoked` or `revocation unknown`; a wrong or revoked [pull-API](#the-pull-api) token is a failure with method `api-token`; ReadyRoom from 0.0.11 records a password sign-in refused by its limit on failed sign-ins as a failure `too many failed sign-ins`; the RSA Operations Portal from 0.0.3 records a sign-in that failed because the Connector or Authentication Manager could not answer as `service_error`), `auth.logout` (in ReadyRoom after 0.0.11 with `details.method`, and recorded for every sign-in method, a sign-out the SAML identity provider starts included), `auth.lockout`, `auth.consent-acknowledged` (the notice-and-consent banner, when it is on; CertAlert from 0.0.4 records it once per session), `auth.session-expired` (with the reason `idle`, `absolute` or `concurrent`; in ReadyRoom also `account`, and `erased` for the sessions an erasure ends; in the Directory Services Portal also `account-removed` and, from 0.0.9, `account-disabled`), `auth.rate-limited` (the first refusal in a rate-limit window or backoff, RSA Operations Portal), `auth.self-service-failed` (a failed anonymous self-service step with the cause the visitor is not told, RSA Operations Portal), password changes and resets |
+| `authentication` | `auth.login` (success and failure, with the method: password, LDAP, smart card, API token; a refused client certificate gives its reason, such as `certificate revoked` or `revocation unknown`; a wrong or revoked [pull-API](#the-pull-api) token is a failure with method `api-token`; ReadyRoom from 0.0.11 records a password sign-in refused by its limit on failed sign-ins as a failure `too many failed sign-ins`; the RSA Operations Portal from 0.0.3 records a sign-in that failed because the Connector or Authentication Manager could not answer as `service_error`; the Directory Services Portal from 0.0.14 records the attempts its per-address limit (`LOGIN_RATE_LIMIT_PER_MINUTE`) refuses as one failure per network block and minute, with `details.count`), `auth.logout` (in ReadyRoom from 0.0.12 with `details.method`, and recorded for every sign-in method, a sign-out the SAML identity provider starts included), `auth.lockout`, `auth.consent-acknowledged` (the notice-and-consent banner, when it is on; CertAlert from 0.0.4 records it once per session), `auth.session-expired` (with the reason `idle`, `absolute` or `concurrent`; in ReadyRoom also `account`, and `erased` for the sessions an erasure ends; in the Directory Services Portal also `account-removed` and, from 0.0.9, `account-disabled`), `auth.rate-limited` (the first refusal in a rate-limit window or backoff, RSA Operations Portal), `auth.self-service-failed` (a failed anonymous self-service step with the cause the visitor is not told, RSA Operations Portal), password changes and resets |
 | `authorization` | `access.denied`: every refused request, with the reason (role, not licensed, read-only, feature not licensed, CSRF). The first is recorded at once; repeats within the next minute are counted in one more event (see [Repeated refusals](#repeated-refusals)). |
 | `account` | Users and accounts created, changed, disabled or deleted; roles and permissions granted or revoked (ReadyRoom no longer records `account.permission-granted` or `-revoked`: its per-user group grants were removed, and these actions remain only in older events); a person's data erased (`person.erased`, ReadyRoom, with what it deleted and stopped: `webhookDeliveries`, `apiTokensRevoked`, `webhooksDisabled`, `sessionsEnded`); help-desk requests (`helpdesk.*`, RSA Operations Portal); group access requests and membership end dates (`group.access-*`, `group.membership-*`, Directory Services Portal, [below](#directory-services-portal-group-access)) |
-| `configuration` | `settings.changed` with each changed setting's old and new value (CertAlert from 0.0.7 records a change to its post-quantum policy so); branding, templates, schedules, connectors; CertAlert from 0.0.7 records its email templates as `email-template.changed`, `email-template.reverted`, `email-template.reset` and `email-template.test-sent` |
-| `license` | `license.installed`, `license.rejected`, `license.mode-changed`, `license.limit-exceeded` |
-| `data` | The product's own objects created, changed or deleted; `data.exported` for every report or download, a person's data export included; bulk uploads; `data.purged` for each retention run (ReadyRoom); status requests (`calendar.request-created`, `-approved`, `-rejected`, `-cancelled`, ReadyRoom; a request the retention purge closes is `-cancelled` with actor `system` and reason `retention`); a person's working days or start date changed (`person.schedule-changed`, ReadyRoom, with the old and new values); an administrator's correction to a check-in record (`record.voided`, `record.annotated`, `record.added`, ReadyRoom, with the reason or the note as the event's `reason`, the record, its time and its day); an automatic check-out made for another cause than a lock reaching its time limit (`record.auto-checked-out`, ReadyRoom, with the cause as the event's `reason`: `early leave at HH:mm`, or from 0.0.11 `end of day` for a session left open at the end of its day, and with `details.checkedOutAt` and `details.lockedAt` or `details.lastSeenAt`); a scheduled report sent (ReadyRoom) is a `data.exported` with its owner as the actor and `details.via` `scheduled`; every Authentication Manager change before and after it is made (`am.change-attempt`, `am.change-outcome`), `token.expired-unassigned` and `appointment.request-refused` (RSA Operations Portal). Free-text notes are never recorded: a profile note change is recorded as `notesChanged`. The exception is ReadyRoom's corrections to check-in records, whose events keep the administrator's reason or note |
+| `configuration` | `settings.changed` with each changed setting's old and new value (CertAlert from 0.0.7 records a change to its post-quantum policy so); branding, templates, schedules, connectors; CertAlert from 0.0.7 records its email templates as `email-template.changed`, `email-template.reverted`, `email-template.reset` and `email-template.test-sent`, and from 0.0.8 the base DNs notifications are allowed for as `allowed-base-dn.added` and `allowed-base-dn.removed` |
+| `license` | `license.installed`, `license.rejected`, `license.mode-changed`, `license.limit-exceeded`; `license.install-requested` (CertAlert, from 0.0.9: recorded before an uploaded license is stored, and the upload is refused when it cannot be); `license.clock-reset` (Directory Services Portal, from 0.0.14: an administrator [reset the recorded time](licensing.md#the-clock), with both times) |
+| `data` | The product's own objects created, changed or deleted; `data.exported` for every report or download, a person's data export included; bulk uploads; `data.purged` for each retention run (ReadyRoom); status requests (`calendar.request-created`, `-approved`, `-rejected`, `-cancelled`, ReadyRoom; a request the retention purge closes is `-cancelled` with actor `system` and reason `retention`); a person's working days or start date changed (`person.schedule-changed`, ReadyRoom, with the old and new values); an administrator's correction to a check-in record (`record.voided`, `record.annotated`, `record.added`, ReadyRoom, with the reason or the note as the event's `reason`, the record, its time and its day); an automatic check-out made for another cause than a lock reaching its time limit (`record.auto-checked-out`, ReadyRoom, with the cause as the event's `reason`: `early leave at HH:mm`, or from 0.0.11 `end of day` for a session left open at the end of its day, and with `details.checkedOutAt` and `details.lockedAt` or `details.lastSeenAt`); a scheduled report sent (ReadyRoom) is a `data.exported` with its owner as the actor and `details.via` `scheduled`; every Authentication Manager change before and after it is made (`am.change-attempt`, `am.change-outcome`), `token.expired-unassigned` and `appointment.request-refused` (RSA Operations Portal); the daily notice to the sponsor of an entry nearing its end date (`entry.expiring`, Directory Services Portal, from 0.0.13). Free-text notes are never recorded: a profile note change is recorded as `notesChanged`. The exception is ReadyRoom's corrections to check-in records, whose events keep the administrator's reason or note |
 | `system` | `system.started`, `system.stopped`, and `job.completed` / `job.failed` / `job.skipped` for each scheduled job run. From 0.0.3 the RSA Operations Portal records `job.failed`, not `job.completed`, for a job that ran but could do none of its work (the Connector unreachable, every e-mail refused), so an alert on `job.failed` covers those nights too |
-| `audit` | The trail itself: `audit.exported`, `audit.verified`, `audit.token-created`, `audit.token-revoked`, `audit.pruned`, `audit.delivery-failed`, `audit.delivery-recovered`; `audit.chain-failed` (ReadyRoom, from 0.0.6: an event that could not be added to the chain was set aside, and this event takes its place in it, outcome `failure`, severity `alert`, naming the event's id, its recorded time and the SHA-256 of its stored form) |
+| `audit` | The trail itself: `audit.exported`, `audit.verified`, `audit.token-created`, `audit.token-revoked`, `audit.pruned`, `audit.delivery-failed`, `audit.delivery-recovered`; `audit.delivery-skipped` (CertAlert, from 0.0.9: an event Splunk HEC refused on its own, set aside with its `seq` so the rest still arrive; read it from the pull API); `audit.retention-blocked` (Directory Services Portal, from 0.0.14: events older than the retention period had to stay, because an output had not delivered them, or a long run of events before them carries later times, from a clock that was ahead); `audit.chain-failed` (ReadyRoom, from 0.0.6: an event that could not be added to the chain was set aside, and this event takes its place in it, outcome `failure`, severity `alert`, naming the event's id, its recorded time and the SHA-256 of its stored form) |
 
 **RSA Operations Portal: Authentication Manager changes and help-desk requests.**
 
@@ -114,14 +118,14 @@ itself is always the usual `entry.update`.
 
 | Action | Recorded when | Details |
 |---|---|---|
-| `group.access-requested`, `group.access-cancelled` | Someone asks to join a group, or withdraws the request | The group as the target |
-| `group.access-approved`, `group.access-rejected` | An owner decides a request | The group as the target |
+| `group.access-requested`, `group.access-cancelled` | Someone asks to join a group, or withdraws the request | The group as the target. From 0.0.13 a request carries `details.governed`; in a directory in governed mode, decided by the syncd governance console, it is `true` and `details.governanceRequest` is the console's request id |
+| `group.access-approved`, `group.access-rejected` | An owner decides a request. From 0.0.12 the portal also rejects, with `details.via`, the open requests of a group that is deleted: `group-container-owner` when an owner of its organizational unit deletes it, and from 0.0.14 `group-change`, by the system, when it is deleted in the directory editor, the bulk tool or the integration API | The group as the target |
 | `group.access-expired` (from 0.0.11) | The portal closes a request nobody answered within the definition's number of days. Actor `system` | `details.request`, `details.requester`, `details.afterDays` |
 | `group.membership-end-date` (from 0.0.11) | An owner sets, changes or removes a membership's end date, or adds members with one | `details.member` with `until.old` and `until.new`; for several members added at once, `details.members`, `details.count` and `until.new` |
 | `group.membership-expired` (from 0.0.11) | The portal removes a member whose end date has passed. Actor `system`. A removal the directory refused is recorded with outcome `failure`, and tried again a day later | `details.member`, `details.until` |
 
-On a membership's `entry.update`, `details.via` says why someone without write access to the
-directory could make the change:
+On a membership's `entry.update`, and on the other changes below, `details.via` says why someone
+without write access to the directory could make the change:
 
 | `details.via` | The change was made by |
 |---|---|
@@ -131,6 +135,8 @@ directory could make the change:
 | `group-join` (from 0.0.11) | Someone joining an open group, without approval |
 | `group-owners` (from 0.0.11) | An owner changing the group's owners |
 | `group-membership-expired` (from 0.0.11) | The portal, after the member's end date |
+| `group-container-owner` (from 0.0.12) | An owner of an organizational unit creating or deleting a group directly in it (`entry.create`, `entry.delete`) |
+| `sponsor-renewal` (from 0.0.13) | A sponsor moving out the end date of an entry they sponsor (`entry.update`), without write access to its definition |
 
 An owner's CSV export of a group's members (from 0.0.11) is a `data.exported`. SIEM rules that
 list the `group.*` actions or the `details.via` values need the new ones added.
@@ -197,7 +203,7 @@ Each event is one JSON object, `ens-audit/1`, identical in every product and in 
 | `source` | Client address and user agent. Behind a reverse proxy or ingress this is the proxy's address unless the application is set up to take the client's from `X-Forwarded-For`. Two applications changed how in this round of releases: CertAlert, from 0.0.4 and with `SERVER_FORWARD_HEADERS_STRATEGY=framework`, takes the rightmost hop that is not in `ENS_X509_TRUSTED_PROXIES`, and records the proxy's address until that list names the proxy in front; the Directory Services Portal, from 0.0.9, takes it from the proxies in `WEB_TRUSTED_PROXIES`. See [CertAlert](cert-alert/configuration.md) and [Directory Services Portal](directory-services-portal/configuration.md) configuration. |
 | `target` | What was acted on: `type`, `id`, `name`. |
 | `reason`, `details` | Why it failed; what changed (`<field>.old` / `<field>.new`), counts, filters. |
-| `session` | A value per session that never exposes the session id, so one session's events can be grouped. In ReadyRoom after 0.0.11 it is set when someone signs in and kept for the whole session, though the session id changes at sign-in, so the sign-in, what follows, and the sign-out or expiry that ends it all carry the same value; before, it was a hash of the session id at each event, so the sign-in and the events that end a session did not match the rest. |
+| `session` | A value per session that never exposes the session id, so one session's events can be grouped. In ReadyRoom from 0.0.12 it is set when someone signs in and kept for the whole session, though the session id changes at sign-in, so the sign-in, what follows, and the sign-out or expiry that ends it all carry the same value; before, it was a hash of the session id at each event, so the sign-in and the events that end a session did not match the rest. |
 | `prevHash`, `hash` | The integrity chain. |
 
 ### Checking integrity
@@ -338,8 +344,9 @@ environment. Spring-based applications also accept them as `ens.audit.*` propert
 | Variable | Default | Meaning |
 |---|---|---|
 | `ENS_AUDIT_STDOUT` | `true` | Write each event as a raw JSON line on the `ens.audit` log stream |
-| `ENS_AUDIT_FILE` | *(off)* | Also append to this file, for example `/var/log/ens/<product>/audit.jsonl`. Rotated daily or at 100 MB. |
+| `ENS_AUDIT_FILE` | *(off)* | Also append to this file, for example `/var/log/ens/<product>/audit.jsonl`. Rotated daily or at 100 MB. In the Directory Services Portal from 0.0.14, `{host}` in the path is replaced with the host (pod) name, so instances that share the directory can each have a file (`audit-{host}.jsonl`). |
 | `ENS_AUDIT_FILE_KEEP` | `30` | Days of rotated files to keep |
+| `ENS_AUDIT_FILE_MAX_TOTAL` | `800MB` | CertAlert only, from 0.0.9: the most the rotated files may add up to; the oldest go first. Keep it below the volume's size. |
 | `ENS_AUDIT_SPLUNK_URL` | *(off)* | HEC base URL, for example `https://splunk.example.com:8088` |
 | `ENS_AUDIT_SPLUNK_TOKEN` / `ENS_AUDIT_SPLUNK_TOKEN_FILE` | | HEC token, or a file holding it |
 | `ENS_AUDIT_SPLUNK_INDEX` | *(token's default)* | Index to write to |
@@ -443,7 +450,16 @@ Authorization: Bearer <API token>
   `Accept: application/json` it returns `{"events":[...],"next":<seq>}` instead.
 - **Paging:** start at `after=0`, then pass the last `seq` you received.
 - **Tokens:** read-only, shown once when created, revocable on the audit page. Creating and revoking them
-  is audited.
+  is audited. In the Directory Services Portal from 0.0.14 a token expires (90 days by default, at
+  most `API_TOKEN_MAX_DAYS`; one made before then expires 90 days after the upgrade), only an
+  administrator named by the directory (`ADMIN_USERS`, `ADMIN_GROUPS`) can create one, and its pulls
+  are answered `401` once its creator no longer is one, and `503` while the directory cannot be read
+  (keep the cursor and try again).
+- **Events retention removed first:** retention does not wait for pull readers. From CertAlert
+  0.0.9 the answer gives the last `seq` retention has deleted, as `prunedThrough` in the JSON and the
+  `X-Audit-Pruned-Through` header with NDJSON; from 0.0.14 the Directory Services Portal sends that
+  header when events after your `after` were deleted before you read them. A collector whose `after`
+  is below it has lost the events in between.
 - **A wrong or revoked token** is answered `401` and recorded as a failed sign-in: `auth.login`,
   outcome `failure`, reason `invalid or revoked token`, `details.method` `api-token`, with the
   client's address and never the token. Repeats from one address are

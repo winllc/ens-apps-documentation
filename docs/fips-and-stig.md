@@ -39,7 +39,7 @@ use is RSA's to state.
 
 **syncd** is the exception: it is written in Rust, its images are distroless rather than UBI (with `-fips`
 images for amd64 and, from 0.5.0, arm64), and it takes its cryptography from rustls with aws-lc-rs (AWS-LC). A FIPS build (`-fips` in the release
-file's name; the release workflow builds one for x86_64 and, from 0.5.0, aarch64, though no release has been published yet), installed with `--fips`, uses the AWS-LC FIPS 140-3 module and refuses to start in
+file's name; the release workflow builds one for x86_64 and, from 0.5.0, aarch64, and each release since 0.5.4 carries both), installed with `--fips`, uses the AWS-LC FIPS 140-3 module and refuses to start in
 FIPS mode on a standard build. The console then hashes passwords with PBKDF2-HMAC-SHA512 instead of
 Argon2id, and its own HTTPS (when it serves it rather than a proxy) uses the same FIPS provider. Its license
 check (from 0.5.0) verifies ECDSA P-256 through the same module, so it needs no re-signed file. Custom
@@ -68,8 +68,8 @@ FIPS mode does.
 PKCS#12 files made with approved algorithms (AES, SHA-256), or as your provider requires.
 
 **Databases.** The release packages, and the Helm charts' embedded databases, run images that are
-not built on UBI: `postgres:17.11-alpine` (CertAlert), `postgres:16` (ReadyRoom) and `mysql:8.4.11`
-(RSA Operations Portal). For a FIPS deployment, use a database server you have configured for FIPS
+not built on UBI: `postgres:17.12-alpine` (CertAlert, pinned by digest from 0.0.9; 17.11 before),
+`postgres:16` (ReadyRoom) and `mysql:8.4.11` (RSA Operations Portal). For a FIPS deployment, use a database server you have configured for FIPS
 (with Helm, an external server). The Directory Services Portal has no database.
 
 ### TLS settings
@@ -110,6 +110,7 @@ Use these in test setups only.
 | `SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE=false`, or `SPRING_MAIL_PROPERTIES_MAIL_SMTP_SSL_TRUST` | ReadyRoom | Mail in plain text, or a mail server certificate that isn't checked |
 | `CONNECTOR_HTTP_ADDRESS=0.0.0.0` with an `http://` `CONNECTOR_URL` | RSA Operations Portal | Plain HTTP between the Portal and the Connector (demo stack only) |
 | `RSA_TLS_VERIFY_HOSTNAME=false` | RSA Operations Portal | The Connector accepts any certificate from AM's CA, whatever host it names |
+| `GOVERNANCE_ALLOW_HTTP=true` | Directory Services Portal (from 0.0.14) | Accepts an `http://` `GOVERNANCE_URL`, the syncd governance console the portal sends group requests and its token to, where something else (a service mesh, a tunnel) is to encrypt the traffic. Without it the API refuses to start with an `http://` address other than a loopback one |
 | `ENS_X509_REVOCATION=off`, `ENS_X509_REVOCATION_FAIL=open` | CertAlert, Directory Services Portal, ReadyRoom | Revoked or unchecked certificates sign in |
 | A PostgreSQL URL without `sslmode=verify-full` | CertAlert, ReadyRoom | Unencrypted, or encrypted without checking the server |
 | `ENS_X509_SOURCE=header` (CertAlert, ReadyRoom), or TLS ended at an ingress or edge Route in front of any product | See the setting | The browser's TLS ends at the proxy, so the proxy's cryptographic module is the one that has to be validated |
@@ -157,7 +158,7 @@ product's page has the full table.
 |---|---|---|---|---|
 | Notice and consent banner (`ENS_CONSENT_BANNER_ENABLED`, off by default) | Yes | Yes | Yes | Yes |
 | Idle, administrator idle and absolute timeouts, sessions per user (`ENS_SESSION_*`: `30m`, the idle value, `12h`, no limit) | Yes | Yes | Yes | Yes |
-| Failed sign-in lockout | The directory's password policy | `LOGIN_MAX_FAILURES` (8) in `LOGIN_LOCKOUT_WINDOW` (15m), plus the directory's own | The directory's password policy, plus, from 0.0.11, a limit on failed password sign-ins a minute: 30 per client address and 5 per user name (`application.login.address-failures-per-minute`, `application.login.username-failures-per-minute`) | Authentication Manager's lockout policy, plus the Portal's rate limits and backoff (`rsa.rate-limit.*`) |
+| Failed sign-in lockout | The directory's password policy | `LOGIN_MAX_FAILURES` (8) in `LOGIN_LOCKOUT_WINDOW` (15m), plus the directory's own; from 0.0.14 also a limit on sign-in attempts per client address, whatever the user name: 30 a minute in the API (`LOGIN_RATE_LIMIT_PER_MINUTE`) and 60 in the web tier (`WEB_SIGN_IN_LIMIT_PER_MINUTE`) | The directory's password policy, plus, from 0.0.11, a limit on failed password sign-ins a minute: 30 per client address and 5 per user name (`application.login.address-failures-per-minute`, `application.login.username-failures-per-minute`) | Authentication Manager's lockout policy, plus the Portal's rate limits and backoff (`rsa.rate-limit.*`) |
 | Client-certificate revocation checking (`ENS_X509_REVOCATION`, off by default) | Yes | Yes | Yes | Not applicable: SecurID sign-in |
 | Allowed certificate issuers (`ENS_X509_ALLOWED_ISSUERS`) | Yes | Yes | Yes | Not applicable |
 | Security headers, CSRF protection (`ENS_CSP_REPORT_ONLY` must stay `false`) | Yes | Yes | Yes | Yes |
@@ -191,20 +192,23 @@ Settings worth fixing for every STIG deployment:
 
 | Product | Images and chart signed with cosign | SPDX SBOM | CI vulnerability scan (Trivy) | Release download |
 |---|---|---|---|---|
-| CertAlert | Yes, on release tags, from 0.0.5 by the digest the registry reports; the image also carries a build-provenance attestation | In the download, and attested on the image | Yes | `SHA256SUMS`, signed with GPG (0.0.7's is not signed: see [Releases](releases.md#certalert-007)) |
-| Directory Services Portal | Yes, on release tags | In the download, and attested on the images | Yes | `SHA256SUMS`, signed with GPG |
-| ReadyRoom | Yes, on release tags | In the download, and attested on the image | Yes | `SHA256SUMS`, signed with GPG |
-| RSA Operations Portal | Yes, on release tags (both images) | In the download, and attested on the images | Yes, both images | `SHA256SUMS`, signed with GPG |
-| syncd | Yes, on release tags (images keyless, from the workflow) | SPDX attested on the images; CycloneDX files in the release | Yes, plus `cargo-audit` and `cargo-deny` | `SHA256SUMS`, signed with GPG when the release key is set |
+| CertAlert | Yes, on release tags, from 0.0.5 by the digest the registry reports; the image also carries a build-provenance attestation | In the download, and attested on the image | Yes; from 0.0.9 also the operating-system packages of the bundled PostgreSQL image | `SHA256SUMS`, signed with GPG when the release key is set (no release so far: see [Releases](releases.md#checksums-not-signed-so-far)) |
+| Directory Services Portal | Yes, on release tags | In the download, and attested on the images | Yes; from 0.0.14 also the API's Java libraries on every push to `main`, every pull request and weekly | `SHA256SUMS`, signed with GPG when the release key is set (no release so far) |
+| ReadyRoom | Yes, on release tags | In the download, and attested on the image | Yes; from 0.0.13 also a weekly scan of the application's libraries | `SHA256SUMS`, signed with GPG when the release key is set (no release so far) |
+| RSA Operations Portal | Yes, on release tags (both images) | In the download, and attested on the images | Yes, both images | `SHA256SUMS`, signed with GPG when the release key is set (no release so far) |
+| syncd | Yes, on release tags (images keyless, from the workflow) | SPDX attested on the images; CycloneDX files in the release | Yes, plus `cargo-audit` and `cargo-deny` | `SHA256SUMS`, signed with GPG when the release key is set (no release so far) |
 
 Each scan fails the build on a HIGH or CRITICAL vulnerability that has a fix; accepted risks are
-listed in the repository's `.trivyignore`, each with its reason and a review date. For the RSA
+listed in the repository's `.trivyignore`, each with its reason and a review date. From
+CertAlert 0.0.9 and syncd 0.10.0, CI also fails once an accepted risk's date has passed, until
+someone renews it with a reason or removes it. For the RSA
 Operations Portal this includes the Connector image. Its accepted risks, all due for review by
 2027-04-18, are the Spring Framework 3.2 and Spring Security 3.2 findings that the RSA
 Authentication Manager SDK requires, and the commons-compress 1.19 shaded inside the SDK's
 `jython-standalone.jar`, which the Connector never loads.
 
 The download's `SHA256SUMS.asc` exists only when ENS's release signing key is set on the
-product's repository; without it the checksums are published unsigned. CertAlert 0.0.3 and 0.0.4
+product's repository; without it the checksums are published unsigned, as every release so far
+has been. CertAlert 0.0.3 and 0.0.4
 have no download, and their images on `ghcr.io` are unsigned: use 0.0.5 or later. How to check the
 signatures is in [Releases and downloads](releases.md#verifying-the-images-and-the-chart).
