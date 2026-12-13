@@ -16,8 +16,8 @@ the workstation agents, and upgrades.
 
 !!! note "Several replicas"
     Sessions, scheduled-job locks and the license are in the database, so the Helm chart can run
-    more than one replica (`replicaCount`, default 1) once the license volume is off. The release
-    package runs one container. See
+    more than one replica (`replicaCount`, default 1) once the license volume is off, which from
+    0.0.13 it is by default for a new installation. The release package runs one container. See
     [High availability](availability-and-sizing.md#high-availability).
 
 ## Start and stop
@@ -65,6 +65,12 @@ is on without a keystore, or without a truststore while client certificates are 
 header mode for client certificates lacks its proxy secret or CA, if a database migration fails,
 or if a setting has an invalid value (the message names the variable).
 
+From 0.0.13 it also does not start on the database or directory password the packaged
+configuration falls back to, or on a `CHANGE_ME` left from `env.template` (*ReadyRoom will not start
+with the development or placeholder value of ...*; see
+[Configuration → Database](configuration.md#database)), or when a health check that was turned off
+is still named in the `deep` health group (see below).
+
 It starts, with a warning, when: the directory is reached over `ldap://` without StartTLS; no mail
 server is configured; no administrator is configured; certificates are in use with revocation
 checking off; or `ENS_CSP_REPORT_ONLY` is on.
@@ -74,10 +80,11 @@ checking off; or `ENS_CSP_REPORT_ONLY` is on.
 | Path | Includes |
 |---|---|
 | `/actuator/health/liveness` | ReadyRoom's own state only, so an outage elsewhere never restarts it |
-| `/actuator/health/readiness` | Also the database (`db`), the directory (`ldap`) and whether the audit trail can be written (`auditStore`; from 0.0.6 its details also give `pending`, the audit events stored but not yet chained, and `oldestPending`, and `quarantined`, `newestQuarantined` and an `attention` flag for events set aside because they could not be chained; those keep it UP, since restarting or removing replicas would not help). Never the mail server |
+| `/actuator/health/readiness` | From 0.0.13, ReadyRoom's own state only, like liveness. The database, the directory and the audit store are shared by every replica: failing readiness on them took every replica out of service at once, and the Windows client then got *connection refused* instead of a `503` it sends again. Up to 0.0.12 readiness also included `db`, `ldap` and `auditStore` |
+| `/actuator/health/deep` (from 0.0.13) | For monitoring and alerting, not for a probe: the database (`db`), the directory (`ldap`) and whether the audit trail can be written (`auditStore`; from 0.0.6 its details also give `pending`, the audit events stored but not yet chained, and `oldestPending`, and `quarantined`, `newestQuarantined` and an `attention` flag for events set aside because they could not be chained; those keep it UP, since restarting or removing replicas would not help). Never the mail server |
 | `/actuator/health` | The aggregate, including the mail server unless `MANAGEMENT_HEALTH_MAIL_ENABLED=false` |
 
-All three are open without sign-in and show the status only; component details are shown to `ADMIN`
+All four are open without sign-in and show the status only; component details are shown to `ADMIN`
 users. Without `MANAGEMENT_SERVER_PORT` they are on port 8181. With it, the actuator moves to that
 port, plain HTTP, and port 8181 has none.
 
@@ -85,11 +92,16 @@ port, plain HTTP, and port 8181 has none.
   `MANAGEMENT_SERVER_PORT` when that is set in `.env`.
 - **Helm:** the startup and liveness probes use liveness and the readiness probe uses readiness, on
   the management port (9090) while `metrics.enabled` is `true` (the default). Tune them with
-  `probes.*`.
+  `probes.*`. No probe uses the `deep` group.
 
 ```bash
-curl -sk https://readyroom.example.com:8181/actuator/health/readiness
+curl -sk https://readyroom.example.com:8181/actuator/health/deep
 ```
+
+Turning a health check off also means taking it out of the `deep` group, or ReadyRoom stops at
+startup with *Health contributor 'ldap' defined in 'management.endpoint.health.group.deep.include'
+does not exist*. Where no directory answers health checks, set both
+`MANAGEMENT_HEALTH_LDAP_ENABLED=false` and `MANAGEMENT_ENDPOINT_HEALTH_GROUP_DEEP_INCLUDE=db,auditStore`.
 
 **Prometheus.** Set `MANAGEMENT_SERVER_PORT` (the Helm chart does, on 9090, with `metrics.enabled`)
 and scrape `/actuator/prometheus` there, without sign-in. Unset, no metrics are exposed at all.
@@ -108,6 +120,8 @@ Never publish that port through an ingress, route or the host. With the Promethe
 | `ens_audit_quarantined` (from 0.0.6) | gauge | Audit events that could not be chained and were set aside; see [Troubleshooting](troubleshooting.md#audit-trail) |
 | `ens_auth_attempts_total{method,outcome}` | counter | Sign-ins by method (`ldap`, `x509`, `sso`, `api-token`, `session-id`) and outcome, the Windows client's included |
 | `ens_readyroom_checkins_total{action}` | counter | The Windows client's events recorded (`in`, `lock`, `unlock`, `out`) |
+| `ens_readyroom_checkins_repeated_total{action}` (from 0.0.13) | counter | The client's events that arrived again after they had been recorded (sent again after a time-out or a dropped connection), answered with the recorded event and not counted above. A steady rate means events are stored but their answers do not reach the clients in time |
+| `ens_readyroom_database_busy_total` (from 0.0.13) | counter | The client's events answered `503` (`database_busy`) because the database could not take them for the moment (no free connection within `DB_POOL_TIMEOUT_MS`, a lock or statement timeout); the client sends them again |
 | `ens_readyroom_people_in` | gauge | People whose latest event today is a check-in or unlock (refreshed at most once a minute) |
 | `ens_readyroom_alerts_sent_total` | counter | Absence alert emails sent |
 | `ens_readyroom_checkout_last_success_seconds` (from 0.0.11) | gauge | When the automatic check-out last ran without an error on that replica, in seconds since the epoch; `0` before its first run. The job runs on one replica at a time, so take the maximum over the replicas |
@@ -116,7 +130,9 @@ Never publish that port through an ingress, route or the host. With the Promethe
 | `ens_readyroom_retention_purged_total{kind}` | counter | Records the retention purge deleted: `checkin`, `status`, `notification`, `request` |
 | `ens_readyroom_webhook_deliveries_total{outcome}` | counter | Webhook delivery tries: `delivered`, `retry` (tried again later), `failed` (given up) |
 
-Suggested alerts: readiness failing; `ens_readyroom_checkins_total` flat during working hours;
+Suggested alerts: `/actuator/health/deep` not `UP` (from 0.0.13; readiness before);
+`ens_readyroom_checkins_total` flat during working hours; `ens_readyroom_database_busy_total` rising
+steadily;
 the newest `ens_readyroom_checkout_last_success_seconds` over the replicas more than a few minutes
 old (`time() - max(ens_readyroom_checkout_last_success_seconds) > 600`; the job is paused, and the
 value stands still, while the license does not include attendance tracking or is not in full effect);
@@ -161,7 +177,8 @@ Useful messages:
 | `No absence alert about <dn> today: <reason>` | The person's directory entry is gone, or their account is disabled or expired, so nobody is alerted about them. |
 | `No absence alert about <dn> this run, tried again next run: <reason>` (`WARN`) | The directory could not be read to find who to alert. Nothing was saved; the next run tries again. |
 | `Notification <id> about <dn> sent to <email>` | An absence email was sent. |
-| `Failed to send "Accountability Notification for <name>" to <address>` | SMTP failure. A stack trace follows. The alert e-mail job sends it again, within a day of the alert, while the alert is unanswered. |
+| `Failed to send "Accountability Notification for <name>" to <address>` | SMTP failure. A stack trace follows. The alert e-mail job sends it again, within a day of the alert, while the alert is unanswered. From 0.0.13 an email the mail server refused for its own reason (its address, for example) waits 1, 2, 4 ... minutes, at most two hours, before each new try. |
+| `Giving up on the e-mail of alert <id> after 8 refusals by the mail server; the alert stays in the bell and on Home` (`WARN`) | From 0.0.13: the mail server refused that alert's email 8 times, and it is no longer tried. Check the recipient's address in the directory. The alert can still be answered. |
 | `Sent N absence alert e-mail(s) that had not gone out` | The alert e-mail job sent the emails of alerts recorded since its last run, or ones the mail server had not taken before. |
 | `The mail server is not answering: no more absence alert e-mails this run; the alerts are recorded, and their e-mails are sent by a later run` (`WARN`) | The mail server could not be reached, timed out or refused the sign-in. The alert e-mail job stops that run and tries again 30 seconds later. Check `SPRING_MAIL_*` and the mail server. |
 | `Manager does not have an email address: <dn>` / `Manager not found in LDAP: <dn>` | An alert recipient could not be emailed or found. |
@@ -169,6 +186,8 @@ Useful messages:
 | `RefreshUserRecordsCron failed; the next run will retry` | The directory refresh failed. A stack trace follows. |
 | `RefreshUserRecordsCron: the directory did not answer (<reason>); nothing changed, the next run will retry` (`WARN`) | The directory refresh could not list the directory's users. No record was changed; the refresh never removes, deactivates or counts out anyone. |
 | `<method> <path>: the directory did not answer (<reason>); answering 503` (`WARN`) | A page or API call needed people from the directory, which did not answer after `application.ldap.read-retries` more tries. The user got `503` with `Retry-After: 5`; nothing was changed. |
+| `POST /api/check/<action>: the database could not take the event for the moment (<cause>); answering 503 with Retry-After` (`WARN`, with `(and N more since the last warning)`) | From 0.0.13: Windows client events that could not get a database connection within `DB_POOL_TIMEOUT_MS`, or met a lock or statement timeout, a deadlock or a serialisation failure. Nothing was stored, and the clients send them again. Logged at most once every 10 seconds; `ens_readyroom_database_busy_total` counts them all. If it happens at every start of the day, see [Sizing](availability-and-sizing.md#starting-figures): the pool, or the database, is too small for the burst. |
+| `A status event carried the event id of another sender's record; stored as a new event` (`WARN`) | From 0.0.13: a client sent an `eventId` that names another person's record. The event was stored as new, without the id. Event ids are random GUIDs, so look for a client that reuses them. |
 | `Scheduled report <id> (<name>) put off: the directory did not answer for its recipients (<reason>)` (`WARN`) | The run is tried again; the report is not sent to some of its recipients only. |
 | `Nobody e-mailed that request <id> of <dn> was <what>: the directory did not answer for who decides it` (`WARN`) | The request is saved and waits on its approvers' **Approvals** page; nobody was e-mailed in their place. |
 | `Built org chart <name> with N top-level orgs (N nodes total) in Xms` | The org chart was rebuilt from the directory. |
@@ -186,6 +205,7 @@ Useful messages:
 | `LDAP referrals: <value> for <bean>` | Startup: what a directory referral does (`spring.ldap.referral`, default `ignore`). See [Configuration](configuration.md#ldap-connection). |
 | `Webhook endpoint <id> (<name>) has failed N tries in a row since it last took a delivery; last: ...` (`WARN`) | Every 5 failed tries in a row. Check the receiver, or disable the webhook on **Administration → Integrations**. Counted per sending replica, from its start. |
 | `Webhook endpoint <id> (<name>) took a delivery again after N failed tries` | The receiver recovered. |
+| `Webhook events not queued this run: an endpoint was deleted meanwhile; tried again next run` | From 0.0.13: a webhook was deleted on another replica while its events were being turned into deliveries. They stay in the outbox and are queued on the next run, 5 seconds later. |
 | `Webhook endpoint <id> (<name>) disabled: no answer to 10 tries in a row, about a day; last: ...` (`WARN`) | From 0.0.11: the receiver gave no HTTP answer to 10 tries in a row, and the webhook was disabled (audited as `webhook.disabled`, actor `system`). Nothing is queued for it until an administrator chooses **Enable** on **Administration → Integrations**. |
 | `N webhook deliveries given up: not delivered within 72 hours of being queued` (`WARN`) | From 0.0.11: deliveries that waited 3 days were marked failed (*expired*). See [Webhooks → Delivery](webhooks.md#delivery). |
 | `Forced check-out for <dn> at <time>: end of day` (or `early leave at 15:00`) | An automatic check-out made before the usual limit, with the reason. Audited as `record.auto-checked-out`. |
@@ -214,7 +234,7 @@ without a reset, no longer stops the job on every replica. `DB_SOCKET_TIMEOUT`,
 |---|---|---|---|
 | **Auto check-out** (`MarkInactiveCron`) | 60 s / 30 min (`inactive-cron.fixed-rate`) | 60 s / 30 min | For each user whose **latest event is a screen lock** older than `check-out-after-minutes`, writes a `CHECK_OUT` timestamped at lock time + that many minutes, flagged `forced = true`. It looks back two days beyond that limit, and further for an outage of the whole service, so a lock left in the evening is checked out after midnight and a lock left before a long outage on the first run after it. A lock at or after the time of leaving of the person's *Early Leave* for that day is checked out on the next run instead, a second after the lock (`record.auto-checked-out` in the audit log); the early leaves are read in one query a run. From 0.0.11 it also keeps locks apart by workstation and closes sessions left open at the end of the day; see [Automatic check-out](#automatic-check-out). |
 | **Absence alerts** (`SendAbsentNotificationsCron`) | 5 min / 30 min (`send-absent-notification-cron.fixed-rate`) | immediately / 30 min | Checks each person on their own day (their time zone and day start), on their working days only, and raises at most one alert per person per day for users not in by their expected time plus the grace period. From 0.0.11 it only records the alerts; the next job sends their emails. See [Administration](admin-guide.md#absence-notifications). |
-| **Alert e-mails** (`SendAlertEmailsJob`, from 0.0.11) | 30 s | 30 s | Sends the emails of the absence alerts recorded in the last day that have not gone out and that nobody has answered, and marks each once the mail server has taken it (`notification_records.emailed_at`). A mail server that cannot be reached, times out or refuses the sign-in stops the run at that email; the next run tries again. One run sends for at most two minutes. Paused, like the absence alerts, without their license feature. Audited as `job.completed` (`sent`) only for a run that sent something. |
+| **Alert e-mails** (`SendAlertEmailsJob`, from 0.0.11) | 30 s | 30 s | Sends the emails of the absence alerts recorded in the last day that have not gone out and that nobody has answered, and marks each once the mail server has taken it (`notification_records.emailed_at`). A mail server that cannot be reached, times out or refuses the sign-in stops the run at that email; the next run tries again. From 0.0.13 an email the mail server refuses for its own reason is tried again after 1, 2, 4 ... minutes, at most two hours apart, and given up on after 8 refusals (`V35`), and emails refused fewer times go first. One run sends for at most two minutes. Paused, like the absence alerts, without their license feature. Audited as `job.completed` (`sent`) only for a run that sent something. |
 | **Directory refresh** (`RefreshUserRecordsCron`) | 1 h / 1 h (`refresh-user-records-cron.fixed-rate`) | 5 min / 5 min | Reads every user from the directory and creates or updates `user_records` (DN, email, phone, organization, employee type, location, branch, duty sub-organization) in batches of changed rows. Set `refresh-user-records-cron.enabled: false` to pause it. A sign-in only fills a record's empty columns, from the user cache, so changed directory values reach the record through this refresh. |
 | **Retention purge** (`RetentionService`) | `0 17 2 * * *`, 02:17 daily (`application.retention.cron`) | – | Only with `application.retention.events-days` above 0: summarises and deletes old check-ins, statuses, requests and absence alerts, and deletes void check-ins. See [Retention](#retention). |
 | **Audit retention** (`AuditRetention`) | `0 23 3 * * *`, 03:23 daily | – | Only with `ENS_AUDIT_RETENTION_DAYS` above 0: prunes delivered audit events. |
@@ -222,8 +242,9 @@ without a reset, no longer stops the job on every replica. `DB_SOCKET_TIMEOUT`,
 The directory refresh also matters for alerts: the absence job only considers people who have a
 `user_records` row, and the refresh creates one for every directory user.
 
-Besides these, webhook deliveries are sent every 5 seconds and scheduled reports checked every 5
-minutes, each on one replica at a time (see [Webhooks](webhooks.md#delivery) and
+Besides these, webhook deliveries are sent every 5 seconds (from 0.0.13 that run first turns the
+events written since the last into deliveries; see [Webhooks](webhooks.md#delivery)) and scheduled
+reports checked every 5 minutes, each on one replica at a time (see [Webhooks](webhooks.md#delivery) and
 [Reports](exports.md#scheduled-reports)). The service heartbeat, which every replica updates every
 15 seconds, runs on a thread of its own from 0.0.11, so busy job threads are never taken for an
 outage of the service.
@@ -238,7 +259,10 @@ What the auto check-out job does beyond the plain limit, from 0.0.11:
   names the same workstation. A later check-in or unlock on any workstation means the person is
   back. A logoff is taken back to a lock only on its own workstation: someone who locks PC A at
   08:15 and logs off PC B at 17:00 left at 17:00. Events from a client that sends no name (a
-  client older than 0.0.11) are read exactly as before.
+  client older than 0.0.11) are read exactly as before. From 0.0.13 the client sends an event again
+  when it got no answer, and the server stores it once (see
+  [Windows client → Sending an event again](windows-client.md#sending-an-event-again)), so a lock
+  lost to a dropped connection reaches the job less often.
 - **Sessions left open.** A person whose last event is a check-in or an unlock (a PC left
   unlocked, or a lock the client could not send) used to stay `IN` until their next event, often
   the next day. The job now closes such a session at the cut-off of its day: `APPLICATION_ENDOFDAY_AT`
@@ -438,6 +462,9 @@ package nor the Helm chart carries scripts. Developer notes on adding a migratio
 | `V30__audit_pruned_through` (0.0.11) | `audit_chain_head.pruned_through_seq` and `pruned_through_hash`: how far audit retention has pruned, which **Verify integrity** now checks the oldest retained event against. An installation that has already pruned starts from the event before its oldest one. Two new columns and one `UPDATE` of the single chain head row |
 | `V32__ens_license_latest_time_seen` (0.0.11) | `ens_license_installation.latest_seen_ms`: the latest time this installation has seen, so that setting the clock back does not bring an expired license back. Empty until the first license check after the upgrade |
 | `V33__delegate_lookup_trigram_indexes` (0.0.11) | `ix_user_records_alt_managers_trgm` and `ix_group_records_alt_managers_trgm`: trigram indexes on the delegates and on groups' alternate managers, so finding whose delegate or which groups' alternate manager a person is no longer reads the whole table. Creates the `pg_trgm` extension; where it cannot, the migration logs a `WARNING`, adds nothing and succeeds. See [Installation → Prepare PostgreSQL](install.md#prepare-postgresql). New indexes only |
+| `V34__check_in_event_id` (0.0.13) | `check_in_out_records.event_id`, the id the Windows client gives each event, and `ux_check_in_out_event_id`, a unique index over the records that have one: an event sent again after a time-out or a dropped connection is answered with the record already stored, not stored twice. One new empty column and a partial index; existing records, and clients that send no id, are read as before. Replicas still on 0.0.12 neither read nor write it |
+| `V35__alert_email_backoff` (0.0.13) | `notification_records.email_attempts` (`0` on existing rows), `next_email_attempt_at` and `email_failed_at`: an alert email the mail server refuses is tried again after a growing wait and given up on after 8 refusals. New columns only; replicas still on 0.0.12 keep trying as before |
+| `V36__webhook_outbox` (0.0.13) | `webhook_outbox`: a change's webhook event is written in the change's own transaction, and the webhook job turns it into deliveries. A new table only. During a rolling update, events a 0.0.13 replica stores wait until a 0.0.13 replica runs the webhook job; after a rollback to 0.0.12, events still in the table are not sent |
 
 There is no V15, and no V24 to V29 or V31. V2 to V4 change only the schema, plus one `UPDATE` on `user_records`, so they are
 quick; V6 to V11, V13, V14, V17, V18 and V20 to V22 add tables and columns only; V12 adds two columns and fills them
@@ -445,7 +472,9 @@ with one `UPDATE` each; V16 adds columns and fills `user_records.created_at` wit
 reads each person's earliest check-in record and monthly summary; V19 replaces four checks and
 validates them against the existing rows; V23 and V33 build indexes over `notification_records`,
 `user_records` and `group_records`; V30 and V32 add columns, V30 with one `UPDATE` of the single
-chain head row.
+chain head row; V34 and V35 add columns without rewriting their tables, and V34's index, which
+holds only records with an event id, is built in one pass over `check_in_out_records`; V36 adds a
+table only.
 
 ## Certificate and key rotation
 
@@ -516,7 +545,9 @@ stored, and audited as a failed `auth.login` with the reason *unknown session*. 
    workstation. Without arguments it keeps the existing `inoutworker.config.json`, installs the new
    script, re-registers the six tasks, and corrects the folder permissions an older client left on
    `%ProgramData%\InOutWorker`. From 0.0.11 it stops, changing nothing, on a workstation whose
-   configuration has no `BaseUrl`: pass `-BaseUrl` there.
+   configuration has no `BaseUrl`: pass `-BaseUrl` there. Upgrade the server first, then the
+   workstations: a 0.0.13 client sends an event again after a time-out, which an older server may
+   store twice.
 
 The sections below say, release by release and oldest first, what changes for an installation that
 upgrades. An upgrade across several releases takes every section in between.
@@ -635,11 +666,49 @@ password with Helm; check the points below.
 | Windows client: no built-in server address; the installer keeps settings it is not given; the logon, lock and unlock tasks start a run for every event; a `sessionId` is never written into a session file another account created | Re-run `Install-InOutWorker.ps1` on every workstation, with `-BaseUrl` where the configuration has none. See [Windows client](windows-client.md#installation) |
 | Release package: `backup.sh` leaves an existing backup directory's permissions alone; `restore.sh` checks the license archive first | If you relied on `backup.sh` to make a directory of your own private, set its mode yourself (`chmod 0700`) |
 
+### Upgrading to 0.0.12
+
+No migrations and no new settings. The changes are to the audit trail; nothing needs to be done.
+
+| Change | What to do |
+|---|---|
+| Every sign-out is audited as `auth.logout` (with `details.method`), before the session ends, so it carries the session it ends; a sign-out the SAML identity provider starts (a `LogoutRequest`) is recorded too. Each session keeps one `session` value from sign-in to its end, and sign-outs and session expiries (idle, absolute, concurrent, account, erasure) record it | Nothing to do. Searches that group a session's events by `session` now find its sign-in and its end too. Events already in the trail keep their values (it is hash-chained), and sessions open at the upgrade keep their old value until their next sign-in |
+| A refused client certificate or OpenID Connect sign-in is recorded once, with its reason, instead of twice (the second a `ProviderNotFound` failure); a wrong password is checked against the directory once, so it counts once towards the directory's lockout | Nothing to do. See [Troubleshooting → Audit trail](troubleshooting.md#audit-trail) |
+
+### Upgrading to 0.0.13
+
+New columns and a new table (Flyway `V34` to `V36`), added at the first start. Upgrade the server
+before the Windows clients. Startup now refuses the packaged development passwords, the release
+package's `.env` needs `READYROOM_MEM_LIMIT` (which `upgrade.sh` adds), and the Helm chart needs
+`ldap.bindPassword` or `ldap.existingSecret`; check the points below.
+
+| Change | What to do |
+|---|---|
+| **Development passwords are refused.** ReadyRoom does not start when `DB_PASSWORD` or `LDAP_PASSWORD` is the value the packaged `application.yml` falls back to, or holds `CHANGE_ME`, unless the `local`, `demo` or `test` profile is active or `APPLICATION_ALLOWDEVELOPMENTCREDENTIALS=true`. The Helm chart fails to render without `ldap.bindPassword` or `ldap.existingSecret` | Set both passwords to your own. An installation that ran on the development passwords must change them in PostgreSQL and the directory first. See [Configuration → Database](configuration.md#database) |
+| **Readiness is ReadyRoom's own state only.** The database, the directory and the audit store moved to a new `deep` health group, `/actuator/health/deep` | Point monitoring that read readiness for them at `/actuator/health/deep`. A replica now stays in service while the shared database or directory is down, so clients get a `503` they send again rather than *connection refused*. If you turned a health check off (`MANAGEMENT_HEALTH_LDAP_ENABLED=false`), also set `MANAGEMENT_ENDPOINT_HEALTH_GROUP_DEEP_INCLUDE=db,auditStore`, or startup stops. See [Health and monitoring](#health-and-monitoring) |
+| **The Windows client sends an event again** after no answer, a `502`, `503` or `504`, up to 5 more times with random, growing waits, with an `eventId` and the time it happened (`occurredAt`); the server stores each event once (`V34`) and records it at `occurredAt` when that is at most `APPLICATION_EVENTS_MAXCLIENTEVENTDELAY` (5 minutes) old | Upgrade the server, then re-run the installer on the workstations. A configuration file that sets `Retries` keeps its value; the new default is 5 (3 before). Copies answered from a stored record are counted in `ens_readyroom_checkins_repeated_total`. See [Windows client → Sending an event again](windows-client.md#sending-an-event-again) |
+| **The client API answers database trouble with `503`.** An event that cannot get a database connection within `DB_POOL_TIMEOUT_MS` (5 s; HikariCP's 30 s before) or meets a lock or statement timeout, a deadlock or a serialisation failure is answered `503` (`database_busy`) with a `Retry-After` of 5 to 9 seconds, where it was `500` and lost | Nothing to do. Watch `ens_readyroom_database_busy_total`: a steady rate at the start of the day means the pool or the database is too small. Pages and other API calls still wait up to `DB_POOL_TIMEOUT_MS` for a connection, then fail |
+| A sign-in the directory did not answer is told to come back after 5 to 9 seconds (`Retry-After`), not always 5 | Nothing to do: clients turned away together come back apart |
+| **Refused alert emails back off** (`V35`): 1, 2, 4 ... minutes, at most two hours apart, then given up after 8 refusals with a `WARN` | Nothing to do. The alert stays in the bell and on Home; check the recipient's address when you see `Giving up on the e-mail of alert ...` |
+| **Webhook events go through an outbox** (`V36`): written in the change's own transaction, then turned into deliveries by the webhook job | Deliveries start up to 5 seconds later than before. A webhook created or changed on another replica starts receiving events within 5 seconds. During a rolling update, events the new version stores wait for a replica of the new version; after a rollback to 0.0.12, events still in `webhook_outbox` are not sent. See [Webhooks → Delivery](webhooks.md#delivery) |
+| **A far time zone needs approval.** On their own profile, people can choose only a listed zone within `APPLICATION_EVENTS_MAXSELFSETZONESHIFT` (1 hour) of their site's; a farther one is refused, with the reason on the page, and set by their manager, a delegate or an administrator on their details page, audited as `person.updated` | Tell users and managers. Zones already stored are kept, also when the person saves their profile without changing it. See [Administration → Time zone](admin-guide.md#time-zone) |
+| The session cookie is marked `Secure` on every request ReadyRoom sees as HTTPS when `ENS_COOKIE_SECURE` is unset, behind a reverse proxy whose `X-Forwarded-Proto` it reads (`SERVER_FORWARD_HEADERS_STRATEGY=framework`) too; up to 0.0.12 the default followed `SSL_ENABLED` | Nothing to do. Behind a proxy whose headers ReadyRoom does not read, keep `ENS_COOKIE_SECURE=true`. See [Security](security.md#other-protections-and-notes) |
+| **Approvals** shows 50 waiting requests a page, oldest first, with **Previous** and **Next**; the member tables (a group's members, an organization's people on the org chart) page, sort and filter on the server | Tell users. `GET /api/requests/pending` still lists every request. The member-table endpoints answer the whole list, as before, unless asked for a `page`. See [API reference](api-reference.md#users) |
+| `GET /api/check/records` lists the day newest first unless a column is asked for, and takes an `after` cursor | Update scripts that relied on the unsorted order. See [API reference](api-reference.md#get-apicheckrecords) |
+| **JVM options.** The default `JAVA_OPTS` (Helm `javaOpts`) adds `-XX:+UseG1GC -XX:+ExitOnOutOfMemoryError` | Release package: `upgrade.sh` updates a `.env` whose `JAVA_OPTS` is still the earlier default, keeps one of your own, and suggests the two options when yours names no collector. Helm: values that set `javaOpts` keep it; add the two options to it |
+| **Release package: a memory limit** for ReadyRoom's container, `READYROOM_MEM_LIMIT`, which the package's compose file requires | `upgrade.sh` adds it to an earlier `.env` as the host's whole memory, so the heap stays as it was, and suggests half the host's memory, which `install.sh` gives a new installation (at least `1024m`). See [Installation → Upgrade](install.md#6-upgrade) |
+| **Longer stop grace periods:** the Helm chart's `terminationGracePeriodSeconds` is `100` (`60` before) and the release package gives the container 90 seconds to stop (Docker's default was 10), so a stopping replica finishes its requests (up to 30 s) and a running job (up to 45 s) | Values that set `terminationGracePeriodSeconds` keep it: keep it above `preStopSleepSeconds` plus 75 seconds |
+| **Helm: `persistence.license.enabled` defaults to `auto`.** A new installation starts without the license volume, so updates are rolling and several replicas need no further setting; an existing installation keeps its claim mounted until `persistence.license.imported: true` | Nothing for an existing installation: once its claim has been imported, set `imported: true` to drop the volume. Values that set `enabled: true` or `false` keep it. Where the chart is rendered without the cluster (`helm template`, Argo CD, `--dry-run=client`), `auto` mounts no volume: an installation whose license still has to be imported from the volume sets `enabled: true` for one start. See [Installation → License](install.md#helm-license) |
+| Static files (CSS, JavaScript, JSON, SVG) go gzip-compressed, and are linked by a fingerprint of their content and cached by browsers for a year | Nothing to do. A reverse proxy may cache them too. Tabulator, jQuery and the PDF library are loaded only by the pages that use them |
+| Fixed: an absence run that crossed a day start could send false alerts around midnight and then hide that day's real ones (each run now judges everyone on the date it started); two overlapping requests sent at once (a double click, two tabs) could both be stored; answering an alert while a request of the same person was approved could deadlock; **Mark All Read** could undo an answer given meanwhile; the group report's **Download PDF** made no PDF | Nothing to do |
+| Fixed in the pages: a second click while a form or button was still being sent sent it again; a page whose sign-in had ended failed quietly (it now says once *Your sign-in has ended or this page is out of date ...*, with **Reload**); on a person's details page the delegate editor did not work where the day card is left out, and a record could be added to the wrong day after switching days quickly; a directory name holding markup was shown as markup in the delegate and group-manager pickers | Nothing to do |
+| Security fixes: the PDF library is rebuilt with jsPDF 4.2.1 and DOMPurify 3.5.1, versions without the published vulnerabilities of the earlier bundle; request text can no longer forge log lines; in header mode (`ENS_X509_SOURCE=header`) a certificate whose chain validated is remembered for up to 10 minutes | Nothing to do. See [Security](security.md) |
+
 ## Runbook
 
 | Symptom | First checks |
 |---|---|
-| Nobody's status updates | Is the server up (`/actuator/health/readiness`)? Are agents reaching it (workstation log; Metrics → Agent coverage)? Did the server certificate or truststore change? |
+| Nobody's status updates | Is the server up (`/actuator/health/readiness`), and are the database and the directory (`/actuator/health/deep`, from 0.0.13)? Are agents reaching it (workstation log; Metrics → Agent coverage)? Did the server certificate or truststore change? |
 | One person's status never updates | Their workstation log and the task's *Last Run Result*. Is their certificate valid and issued with their directory DN? |
 | People show `OUT` shortly after locking | `check-out-after-minutes` is too low. The default is 240. |
 | Nobody is checked out automatically any more; `ens_readyroom_checkout_last_success_seconds` is old | The audit trail has `job.failed` events for `MarkInactiveCron`, or the log has a database error or `Job MarkInactiveCron has held its lock ... and seems stuck`. Check the database connection and the timeouts (`DB_SOCKET_TIMEOUT`, `DB_STATEMENT_TIMEOUT`, `DB_LOCK_TIMEOUT`), and that the license is in full effect: the job is paused without one. From 0.0.11 a run that hangs gives up its lock after an hour at most, and the job runs again. |
@@ -648,7 +717,7 @@ password with Helm; check the points below.
 | No absence emails | SMTP errors in the log, the manager's email attribute, `application-base-url`, whether today is one of the person's working days (their schedule, on their own date) or a holiday, and whether the person has an expected time. |
 | Pages slow or hanging | LDAP response times. Turn on `request-metrics`. The timeouts are 5 s connect and 30 s read. |
 | Group changes in the directory not visible | Cache lifetimes. Evict the group in **Settings → Group Cache**. Membership-based access is cached for 300 s. |
-| Recent audit events missing from **Audit log**, exports or the SIEM | They join the trail within about a second. If they stay out, readiness's `auditStore` details show `pending` and `oldestPending` (signed in as `ADMIN`), and the log says `Could not chain the recorded audit events`, with the database error. Nothing is lost meanwhile: the events stay stored and are chained once the cause is fixed. |
+| Recent audit events missing from **Audit log**, exports or the SIEM | They join the trail within about a second. If they stay out, the `auditStore` details (in the `deep` group from 0.0.13, in readiness before) show `pending` and `oldestPending` (signed in as `ADMIN`), and the log says `Could not chain the recorded audit events`, with the database error. Nothing is lost meanwhile: the events stay stored and are chained once the cause is fixed. |
 | **Audit log** warns that audit events could not be added to the chain; `ens_audit_quarantined` above 0 | Each was set aside in `audit_quarantine` with an `audit.chain-failed` event in its place; the trail stays intact and everything else is chained. See [Troubleshooting → Audit trail](troubleshooting.md#audit-trail). |
 | "Wrong" data for one admin | They may have pinned another day with **System Date**. Look for `pinned their session system time` in the log. |
 

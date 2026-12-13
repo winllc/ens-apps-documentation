@@ -42,6 +42,12 @@ details, a group's people, the org chart, approvals) shows *The directory did no
 *The directory could not be read* instead of a page with people missing, and a download is refused
 rather than cut short. Nothing was changed: try again in a few seconds.
 
+**If your sign-in has ended.** When a page you left open asks the server for something after your
+session has ended (it timed out, or you signed out in another tab), a message says *Your sign-in has
+ended or this page is out of date, so the last change may not have been saved. Reload the page to
+sign in again.* Choose **Reload**, sign in, and repeat the last change. Buttons that save something
+send it once: while the page waits for the answer, another click does nothing.
+
 ## The page layout
 
 | Area | What it contains |
@@ -153,7 +159,8 @@ without being able to change it.
 A group's page (`/app/users?group=<group DN>`) shows:
 
 - **Members**: a table of each member's name, status (for their own today), last status change and
-  notes. Each column can be filtered. Turn on **Advanced** to also show the DN, check-in time and
+  notes, ten to a page. Each column can be filtered, and sorting and filtering cover the whole
+  group, not only the page shown. Turn on **Advanced** to also show the DN, check-in time and
   check-out time. Click a row to open that person's details. Other members' times and notes are
   shown only if you manage the group (or can otherwise see their details, see
   [A person's details](#a-persons-details)). Everyone else's row shows their status only.
@@ -281,6 +288,10 @@ work, optionally pick a start date, then select **Save working days**. Choose at
 Monday to Friday is the default. The start date can be up to a year ahead; leave it empty to count
 from when ReadyRoom first knew the person. You cannot change your own working days.
 
+Below it, the same people can set the person's **Time zone** and choose **Save time zone**: a zone
+farther from their site's than they may choose on their own profile, for someone who really works
+there. *Their site's time zone* sets it back. You cannot change your own here either.
+
 Admins also see a **Role** card, with **Export or erase data**. The role list offers `USER` and
 `MANAGER`; `ADMIN` is never given there. See [Administration](admin-guide.md#roles).
 
@@ -338,8 +349,8 @@ Today's placement and statuses are worked out once a minute and shared by everyo
 so they can be up to a minute old; what each viewer may see of them is still decided for that viewer.
 A day picked with the **System Date** is worked out when you open it.
 
-Filter by name, expand or collapse the tree, and click an organization to list the people counted in it, with the
-usual **Advanced** switch. As in **Users**, coworkers whose details you may not see show their status
+Filter by name, expand or collapse the tree, and click an organization to list the people counted in it, ten
+to a page, with the usual **Advanced** switch. As in **Users**, coworkers whose details you may not see show their status
 only. Click a member to open their details.
 
 ## My Profile
@@ -358,6 +369,9 @@ Open **My Profile** from the avatar menu (`/app/profile`).
   your weekends and holidays, when your managers are alerted, and the times on reports, downloads
   and the public API. Leave it on *My site's time zone* to use your site's. Below it, the page says
   which zone and day start your days are in (see [Your day and time zone](#your-day-and-time-zone)).
+  You can choose a zone up to an hour from your site's (your organization may have changed the
+  limit). A zone farther away is set by your manager, a delegate or an administrator, on your
+  details page: the profile then says *... more than you can set yourself ...* and saves nothing.
 
 Choose **Submit**. *Successfully updated profile* appears at the top of the page.
 
@@ -449,7 +463,9 @@ API is used:
 
 **Approvals** (`/app/approvals`, in the sidebar) has three parts:
 
-- **Waiting for your approval**: requests from people you decide for, with the person, status
+- **Waiting for your approval**: requests from people you decide for, oldest first, 50 to a page
+  (with more, **Previous** and **Next** below the list, and the number of pages and requests), with
+  the person, status
   (a late arrival with its time, for example *Late Arrival by 09:30*, and an early leave with the
   time the person leaves, when they gave one: *Early Leave at 15:00*), dates, number of days, their
   note and when they asked. **Approve** or **Reject**, each with an

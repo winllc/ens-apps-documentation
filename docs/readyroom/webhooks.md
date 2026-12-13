@@ -64,8 +64,19 @@ def verify(secret: str, header: str, body: bytes) -> bool:
 
 ## Delivery
 
-- Deliveries are queued in the database once the change commits, and sent within seconds by one
-  replica at a time; each is claimed just before it is sent, so no two replicas send it at once.
+- From 0.0.13 an event is written to an outbox table (`webhook_outbox`) in the same transaction
+  as the change it describes, so it exists exactly when the change committed, and a change rolled
+  back takes its event with it. Every 5 seconds the webhook job, on one replica at a time, turns
+  the outbox's events into one delivery per subscribed webhook and sends them, so a delivery
+  starts up to 5 seconds later than up to 0.0.12, when it was queued once the change had
+  committed. A check-in no longer needs a second database connection, or the directory, to queue
+  its event. Each delivery is claimed just before it is sent, so no two replicas send it at once.
+- An event no enabled webhook subscribes to is not written at all. Each replica reads which event
+  types are subscribed every 5 seconds, so a webhook added, enabled or changed on another replica
+  receives events within 5 seconds.
+- During a rolling update to 0.0.13, events a 0.0.13 replica stores wait until a 0.0.13 replica
+  runs the webhook job. A 0.0.12 replica started again on the same database does not read the
+  outbox: events still in it are not sent.
 - A try is cut off after `APPLICATION_WEBHOOKS_ATTEMPTTIMEOUT` (30 s) altogether, whatever the
   receiver does, the host's DNS lookup included.
 - A run starts no try after `APPLICATION_WEBHOOKS_RUNBUDGET` (40 s). Due deliveries are taken per
@@ -100,7 +111,8 @@ def verify(secret: str, header: str, body: bytes) -> bool:
   *disabled* badge and an **Enable** button.
 - With several replicas, a webhook deleted on one replica is still listed on the others for up to
   30 seconds. From 0.0.11 an event raised meanwhile is still queued for every other webhook; up to
-  0.0.10 it could be queued for none.
+  0.0.10 it could be queued for none. From 0.0.13 such events stay in the outbox and are queued on
+  the job's next run.
 - Each try is counted in `ens_readyroom_webhook_deliveries_total{outcome}` (`delivered`, `retry`
   for one tried again later, `failed` for one given up). A webhook that has failed 5 tries in a row
   is logged at `WARN` (`Webhook endpoint <id> (<name>) has failed 5 tries in a row since it last

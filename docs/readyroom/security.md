@@ -61,7 +61,11 @@ flowchart TD
   is accepted only from an address in `ENS_X509_TRUSTED_PROXIES` that sends the proxy secret in
   `X-ENS-Proxy-Secret` (compared in constant time), and only if it chains to
   `ENS_X509_TRUSTED_CA_FILE` or the TLS trust store. ReadyRoom does not start in header mode without
-  a secret of 32 characters or more and a CA.
+  a secret of 32 characters or more and a CA. From 0.0.13 a certificate whose chain validated is
+  remembered for up to 10 minutes (at most 50,000 certificates, by the SHA-256 of the certificate),
+  so the Windows client's check-ins do not each repeat the full validation: the certificate's own
+  validity dates are still checked on every request, revocation on every sign-in as before, a
+  refusal is never remembered, and a changed CA file starts afresh.
 - **The account must still be usable.** The user's account is checked live in the directory, as
   API token owners' are: an account that is disabled, locked out, expired or no longer in the
   directory does not sign in with a certificate, as its password would fail at the bind. This also
@@ -294,6 +298,13 @@ All settings are listed in [Configuration](configuration.md#windows-kerberos-sig
   the person included, and set by the people who decide their requests (their directory manager,
   their delegates, `ADMIN`), never by the person themselves (`POST /app/user/details/schedule`).
   Audited as `person.schedule-changed`.
+- **Time zone** (from 0.0.13): a person's time zone decides when their day starts and when their
+  absence alert goes out, so on their own profile they may choose only a listed region zone within
+  `application.events.max-self-set-zone-shift` (1 hour) of their site's. A farther one is refused
+  and set by the people who set their working days, never by the
+  person themselves (`POST /app/user/details/time-zone`), audited as `person.updated`. Up to 0.0.12
+  anyone could pick any zone, `Etc/GMT+12` included, and so hold back their own absence alert by
+  hours.
 - **Corrections to check-in records:** only `ADMIN` voids, annotates or adds a person's check-in
   records (`/api/records`), never their own, always with a reason (or the note). Whoever sees the
   person's details sees the corrections. Each is audited (`record.voided`, `record.annotated`,
@@ -379,8 +390,18 @@ never limited.
   `/api/check/**`, which signs in with a certificate or a ticket, or not at all, and accepts only
   JSON. Forms carry the token, and the pages add it to their `fetch` calls from the `_csrf` meta
   tags. A missing or wrong token gets `403`, audited as `access.denied`.
-- **Session cookie:** `SameSite=Lax` and `HttpOnly`, and `Secure` when `SSL_ENABLED=true` or
-  `ENS_COOKIE_SECURE=true` (the older `SESSION_COOKIE_SECURE` still works).
+- **Session cookie:** `SameSite=Lax` and `HttpOnly`. From 0.0.13 it is `Secure` on every request
+  ReadyRoom sees as HTTPS: with `SSL_ENABLED=true`, and behind a TLS-terminating proxy whose
+  `X-Forwarded-Proto` it reads (`SERVER_FORWARD_HEADERS_STRATEGY=framework`). `ENS_COOKIE_SECURE=true`
+  (the older `SESSION_COOKIE_SECURE` still works) marks it `Secure` on every request, for a proxy
+  whose headers are not read. Up to 0.0.12 it was `Secure` only with `SSL_ENABLED=true` or
+  `ENS_COOKIE_SECURE=true`.
+- **Development passwords are refused** (from 0.0.13): ReadyRoom does not start when the database
+  or directory password is the development value the packaged `application.yml` falls back to, or
+  holds `CHANGE_ME`, unless a development profile (`local`, `demo`, `test`) is active or
+  `APPLICATION_ALLOWDEVELOPMENTCREDENTIALS=true`. The Helm chart does not render without a directory
+  password. Those values are published with ReadyRoom, so a database or directory provisioned with
+  them could be anyone's.
 - **Security headers** on every response, static files and error pages included: a
   `Content-Security-Policy` that allows scripts from ReadyRoom itself and inline scripts carrying
   the request's nonce only (inline event handlers are not allowed), `frame-ancestors 'none'`,
@@ -388,7 +409,15 @@ never limited.
   `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and
   `Strict-Transport-Security` on secure requests. `ENS_CSP_REPORT_ONLY=true` only reports the
   policy; startup warns while it is on. The PDF export has not been checked against the policy in
-  older browsers.
+  older browsers. From 0.0.13 the PDF library (html2pdf) is rebuilt from source with jsPDF 4.2.1
+  and DOMPurify 3.5.1, replacing the jsPDF 2.3.1 and DOMPurify 2.3.0 with published vulnerabilities
+  it bundled, and is loaded only when **Download PDF** is pressed.
+- **Directory data is shown as text** (from 0.0.13): the delegate and group-manager pickers showed
+  each DN as HTML, so a name holding markup became markup on the page (scripts were already
+  blocked by the Content-Security-Policy).
+- **Log lines cannot be forged** (from 0.0.13): text from a request (an absence alert's answer, the
+  Windows client's event at `debug`) is logged with line breaks escaped, and an alert answer's
+  free-text fields are not logged.
 - **Windows client files:** the installer makes the install folder and
   `%ProgramData%\InOutWorker` writable by SYSTEM and Administrators only, and the SYSTEM logout task
   reads a user's session file only after checking for links and for its owner. From 0.0.11 a
@@ -435,13 +464,15 @@ See [FIPS 140-3 and DISA STIG](fips-and-stig.md).
       (DISA STIG suggests `ENS_SESSION_ADMIN_IDLE_TIMEOUT=15m` and `ENS_SESSION_MAX_PER_USER=3`).
 - [ ] Keep the management port (`MANAGEMENT_SERVER_PORT`) off any ingress, route or published port.
 - [ ] Supply all passwords (keystore, truststore, database, LDAP bind, SMTP) in `.env` (mode 600)
-      or in Kubernetes Secrets, never in a ConfigMap or the values file you commit.
+      or in Kubernetes Secrets, never in a ConfigMap or the values file you commit. Never set
+      `APPLICATION_ALLOWDEVELOPMENTCREDENTIALS` outside development.
 - [ ] Use `ldaps://` (or StartTLS) for the directory, with a least-privilege bind account that can
       only read.
 - [ ] Keep Actuator exposure at `health` (the packaged setting).
-- [ ] Behind a proxy that terminates TLS for browsers, set `ENS_COOKIE_SECURE=true` and
-      `SERVER_FORWARD_HEADERS_STRATEGY=framework`. Without the second, ReadyRoom sees every browser
-      at the proxy's address, and the password sign-in limit per address is shared by everyone.
+- [ ] Behind a proxy that terminates TLS for browsers, set `SERVER_FORWARD_HEADERS_STRATEGY=framework`
+      (and `ENS_COOKIE_SECURE=true` unless the proxy sends `X-Forwarded-Proto`; before 0.0.13,
+      always). Without the first, ReadyRoom sees every browser at the proxy's address, and the
+      password sign-in limit per address is shared by everyone.
 - [ ] Decide the password sign-in limits (`APPLICATION_LOGIN_*`), and keep the directory's own
       lockout policy: ReadyRoom's throttle slows guessing, it locks no account.
 - [ ] Set `super-user-dns` to the real administrators only, and review the **Administrators** card

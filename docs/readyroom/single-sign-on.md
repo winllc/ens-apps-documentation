@@ -206,7 +206,7 @@ then sends the browser to its own page `<base>/signed-out`, which continues to t
 plain navigation (and shows a **Continue** button). The provider's address waits for that page in
 the new, signed-out session, for one use; the page never takes an address from the request. Both are
 audited as `auth.logout`. A sign-out the identity provider starts (a SAML `LogoutRequest`) was
-not audited up to 0.0.11; after 0.0.11 it is, with the session it ends.
+not audited up to 0.0.11; from 0.0.12 it is, with the session it ends.
 
 ## Not included
 
