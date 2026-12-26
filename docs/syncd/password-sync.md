@@ -30,8 +30,20 @@ agents** page and a permission of its own, `manage_passwords`, which publishing 
 `GetPasswordPolicy`; pages that show the strictest of the engine's and the directories'
 policies; and a build of the Windows filter with MSVC and WiX in CI, an unsigned preview that
 is not in the release. Each is marked where it is described. **0.10.0** (tag `v0.10.0`,
-commit `987581d`, the latest release) makes the fresh-sign-in proof of **My password** need an
-administrator's confirmation of each console account first (below).
+commit `987581d`) makes the fresh-sign-in proof of **My password** need an
+administrator's confirmation of each console account first (below). 0.10.2 (tag `v0.10.2`, commit
+`021e3bd`) and 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest release published) change nothing on
+this page. **0.12.0** (commit `aab2c74`, not yet tagged or published at the time of writing,
+26 December 2026) repairs lost changes and refuses new passwords to people under an emergency
+termination. What it changes is marked where it is described.
+
+!!! warning "Upgrading to 0.12.0: `syncd-capture` before the next `rotate-key`"
+    Up to 0.11.0 the capture agent dropped a password change that was made while it fetched a new
+    password key, so the person had different passwords in different systems. The repair is in the
+    agent: upgrade `syncd-capture` on every directory server before you next run
+    `syncd password rotate-key`. If people could edit configurations whom you would not give the
+    engine's passwords, 0.12.0's upgrade notes ask you to change those passwords and to rotate this key
+    too; see [Upgrading from 0.11.0 to 0.12.0](install.md#upgrading-from-0110-to-0120).
 
 !!! warning "Not yet for production capture from Active Directory"
     The OpenLDAP overlay and the 389 Directory Server plugin were built and run end to end. The
@@ -376,6 +388,16 @@ there to their other accounts like any captured change. It needs no agent.
    policy, history and minimum age). On OpenLDAP and 389 DS this is Password Modify with the old
    and new password. On Active Directory it is a `unicodePwd` delete of the old value and add of
    the new, over LDAPS or StartTLS only.
+   **When the directory's answer is lost** (a timeout, a connection cut), the password may have been
+   changed all the same. From 0.12.0 the engine then signs in once with the new password: if that
+   works, the change counts as made and is passed on; if not, the person reads that it may have been
+   made, and what to try. A change that was not made then counts as one failed sign-in in the
+   directory. Up to 0.11.0 the person was told to try again later, and the other systems never got
+   the new password. This also holds for resets, and was tested with a simulated directory only.
+
+   From 0.12.0 the change goes to the server that answers, also one in `failover_urls`; up to 0.11.0
+   it failed while the first server was down. Active Directory reached through a failover address
+   without TLS is refused before the password is sent.
 6. **It delivers it.** The new password is queued, sealed, for every publication that takes
    passwords from that source, and goes out at once.
 7. **Repeated failures hold a user name off.** After 5 failures in 15 minutes the user name is
@@ -387,10 +409,14 @@ there to their other accounts like any captured change. It needs no agent.
 |---|---|---|
 | Your password was changed | `200` | Changed in the source and queued for the targets |
 | The policy's reason, or the directory's | `400` | The new password does not meet the engine's policy, or the directory refused it |
-| Wrong user name or password | `401` | No such person, several, or a wrong current password |
+| Wrong user name or password | `401` | No such person, several, or a wrong current password; from 0.12.0 also a person under an [emergency termination](governance.md#emergency-termination), with the reason in the audit log only |
 | Not available | `404` | `CONSOLE_SELF_SERVICE_ENGINE` is not set |
 | Too many attempts | `429` | The address's rate limit, or the user name is held off |
 | Try again later | `503` | The engine or the directory can't be reached |
+
+From 0.12.0 the page shows an outage of the console as an error to try again; before, it told people
+that the page was not available here. A change, reset or unlock that has begun also runs to its end
+when the browser or a proxy closes the connection.
 
 The console's audit trail records each attempt as `password.self_service`, with the user name,
 the client address and the outcome (changed, wrong credentials, refused by the policy, rate
@@ -457,6 +483,11 @@ they sign in to (as the engine's service account) and delivers it from there lik
   back only when the password was certainly not set (the policy refused it, or the engine was
   never reached). A used or expired link answers 410, an unknown one 404, a fourth in a day
   429.
+
+**People under an emergency termination** could still get a new password up to 0.11.0. From 0.12.0 no
+link is made for them (`409`), links mailed before the termination stop working for good (`410`), and
+their own reset and unlock are refused (`403`). The limits that remain are in
+[Security](security.md#terminated-people-and-passwords).
 
 **What the engine does** (control API calls new in 0.7.0: `ResetPassword` and `UnlockAccount`
 at the `operate` tier, and in strict mode only for a certificate listed under
@@ -575,6 +606,11 @@ ingest listener's own server certificate for `ingest.names`. An agent needs noth
 certificate to trust the listener, whatever PKI the rest of the deployment uses. From 0.5.0 it can
 be rotated (see [Key lifecycle](#key-lifecycle)).
 
+If the engine was stopped while it made the CA, the key could be on disk without its certificate, and
+up to 0.11.0 every later start failed. From 0.12.0 a creation that was cut short is made again at the
+next start. If you are in that state already, the error names both files: restore the certificate
+from a backup, or remove `password-agent-ca.key` if no agent was ever enrolled.
+
 ### Enrolling an agent
 
 1. **An operator adds the agent** on the engine's host:
@@ -690,7 +726,11 @@ expire. The operator's procedure is in the [Operator guide](operator-guide.md#ch
 - **Choose the overlap** longer than a change can wait: an agent's `spool_ttl_secs` plus
   `passwords.ttl_secs`. After a key's retirement nothing sealed to it opens any more, anywhere: an
   agent's spool still holding such changes drops them.
-- **Backups and HA snapshots** carry every key that is live when they are taken. A backup from
+- **Before a rotation, upgrade `syncd-capture`** on the directory servers to 0.12.0: an older agent
+  drops a change captured while it fetches the new key.
+- **Backups and HA snapshots** carry every key that is live when they are taken. (Up to 0.11.0 a
+  rotation during a backup could leave out the key of changes waiting in it, which were then lost in
+  a restore.) A backup from
   before a rotation restores the old key as the current one; agents fetch it again on their own.
 - **Nothing rotates on a schedule**, and a renewal keeps the agent's key. `SyncdPasswordKeyOld`
   fires when the password key is a year old, and `SyncdPasswordAgentCertExpiring` 14 days before an
@@ -727,7 +767,7 @@ options; on the engine's host the control socket needs none. See
 | Outcome | What happens | Counted as |
 |---|---|---|
 | Delivered | Written to the target | `delivered` |
-| Waiting | The account is not provisioned or exported yet, or the target is unreachable or busy. Tried again every 30 seconds. From 0.5.5 also a change the target throttled, refused for an expired token, or failed on its own side (HTTP 401, 408, 425, 429 and 5xx; LDAP `operationsError`, `timeLimitExceeded`, `referral`, `adminLimitExceeded` and `other`): before 0.5.5 those were taken for refusals and dropped | `queued` (waiting) |
+| Waiting | The account is not provisioned or exported yet, or the target is unreachable or busy. Tried again every 30 seconds. From 0.5.5 also a change the target throttled, refused for an expired token, or failed on its own side (HTTP 401, 408, 425, 429 and 5xx; LDAP `operationsError`, `timeLimitExceeded`, `referral`, `adminLimitExceeded` and `other`): before 0.5.5 those were taken for refusals and dropped. From 0.12.0 a SCIM or Entra ID target that does not answer is tried once a pass, so its other changes no longer hold up every target; one that answers slowly still can | `queued` (waiting) |
 | Refused | The target refused it (its password policy, access rights, an Entra user synced from AD, a SCIM provider without `changePassword`). Reported and **not retried** | `failed` |
 | Not bound | From 0.5.0: an agent submitted it for a source it is not bound to. Refused at the listener, never queued | `syncd_password_changes_refused_total`, and per agent in `syncd password agent list` |
 | Expired | Waited longer than `ttl_secs` | `failed` |
@@ -745,7 +785,7 @@ The counters run from the engine's start. None of these places carries any passw
 | The console's engine page | A **Passwords** card when the engine delivers passwords: a **keys sealed** or **password keys stored in the clear** badge; delivered, failed, dropped (report mode), waiting, initial passwords set and refused; a table of delivered, failed, dropped and waiting per publication; and the last failure |
 | The status API | `passwords` in the engine's status (gRPC `EngineStatus.passwords`, and the console's REST status): the counters above, the last failure, the time of the last delivery, `keys_sealed`, and `publications` with each publication's `delivered`, `failed`, `dropped` and `waiting` |
 | Metrics | `syncd_password_deliveries_total{publication,outcome}` with `outcome` `delivered`, `failed` or `dropped`, and `syncd_password_waiting{publication}` (as of the last delivery pass). A failure no publication can be named for (a change that does not open) has an empty `publication`. From 0.5.0 also `syncd_password_key_age_seconds`, `syncd_password_previous_keys`, `syncd_password_agent_ca_expiry_seconds`, `syncd_password_agent_cert_expiry_seconds`, `syncd_password_changes_refused_total` and `syncd_password_agents_unbound`. See [API reference](api-reference.md#prometheus-metrics) |
-| Alerts | `SyncdPasswordDeliveryFailures` (a publication's failed count rose in 15 minutes) and `SyncdPasswordChangesDropped` (changes dropped in report mode in the last hour); from 0.5.0 `SyncdPasswordKeyOld` and `SyncdPasswordAgentCertExpiring`; in the shipped rule files and the chart's PrometheusRule. See [Operator guide](operator-guide.md#alert-rules) |
+| Alerts | `SyncdPasswordDeliveryFailures` (a publication's failed count rose in 15 minutes) and `SyncdPasswordChangesDropped` (changes dropped in report mode in the last hour); from 0.5.0 `SyncdPasswordKeyOld` and `SyncdPasswordAgentCertExpiring`; from 0.12.0 `SyncdPasswordChangesUnreplicated` (the active engine of a pair took changes the passive one has not confirmed, which a failover could lose), and the first two fire for each engine, with the labels `job`, `instance` and `namespace`; in the shipped rule files and the chart's PrometheusRule. See [Operator guide](operator-guide.md#alert-rules) |
 | The engine's log | Each delivery and failure, by source, object, anchor, publication and DN, and from 0.5.0 who submitted it (`submitted_by=`) |
 | `syncd password queue` | From 0.5.0: what waits, when it arrived, who submitted it, and where it still has to go |
 | Lineage and history | Each captured change's delivery to a publication, with its time and outcome (`delivered` or `refused`), and from 0.5.0 who submitted it, when entity history is kept (`engine.history.keep_days` above 0). `syncd lineage` and the entity page's **Lineage JSON** and **PDF** exports include them. Initial passwords are not in the history |
@@ -771,7 +811,8 @@ From 0.5.0:
   reaches either host (a DNS name with both addresses, a load balancer, a virtual address), and
   list it in `ingest.names` on both. The passive engine's listener starts once it has received its
   first snapshot. While neither engine holds the lease, agents are answered `unavailable` and keep
-  their changes in their spools.
+  their changes in their spools. From 0.12.0 the passive engine passes calls on side by side, and one
+  that gets no answer ends after 25 seconds; up to 0.11.0 one unanswered call held up all the others.
 - **In strict access mode**, the active engine takes forwarded calls only from a certificate listed
   under `api.access.passwords`: list the one the passive engine uses, on both hosts. By default that
   is `cli.crt`, which the `syncd` group can read; a certificate of the pair's own

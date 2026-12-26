@@ -3,9 +3,11 @@
 *New in syncd 0.7.0. Extensibility pack. This page describes syncd 0.8.1 (tag `v0.8.1`,
 commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`); 0.7.1, 0.8.0, 0.9.0, 0.9.1 (tag
 `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit
-`5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`,
-the latest release) change nothing on it,
-and 0.8.1 closes the stream of a listing the engine abandoned after 5 minutes. 0.9.2's `syncd
+`5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`), 0.10.0 (tag `v0.10.0`, commit `987581d`),
+0.10.2 (tag `v0.10.2`, commit `021e3bd`) and 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest
+release published) change nothing in the protocol. 0.12.0 (commit `aab2c74`, not yet tagged or
+published at the time of writing, 26 December 2026) changes what the engine does with an entry
+that has neither a key nor the anchor (see [Configuration](#configuration)), and 0.8.1 closes the stream of a listing the engine abandoned after 5 minutes. 0.9.2's `syncd
 push` writes to an SDK target too, each entry as an add of its whole entry, which a connector
 already takes over when the key exists (see `Apply` below).*
 
@@ -37,7 +39,8 @@ its entries in a JSON file and implements every call: start from it.
 - An entry's error goes in its result; a gRPC status fails the whole call, and
   `UNAVAILABLE` or `DEADLINE_EXCEEDED` makes the engine treat the connector as down
   (exports wait in the dead-letter queue and are tried again); `UNAUTHENTICATED` names the
-  token.
+  token. Answer every export of a batch: from 0.11.0 one without a result is a dead letter that
+  begins `outcome unknown:`, for an operator to look at.
 - Values are bytes: UTF-8 text unless the schema says `binary`.
 - The engine sends `authorization: Bearer <token>` when the connection has a token.
   Beyond the engine's own host, serve TLS and require a token or a client certificate.
@@ -70,7 +73,14 @@ publications:                     # as a target
 ```
 
 - As a source, an object is read in full (`mode: scrape`, on its schedule). `anchor` names
-  an attribute; an entry without it is anchored on its key.
+  an attribute; an entry without it is anchored on its key. **From 0.12.0** an entry with neither is
+  skipped and counted in `syncd status`, and that read deletes nothing it did not list, since the
+  entry may be one listed under a key before; up to 0.11.0 the read counted as complete and the
+  person could be deleted. As long as the connector sends such an entry, no delete from that
+  source is applied, so fix it in the connector.
+- From 0.11.0 a full read that finds more than half of the source's records gone is held for
+  approval, as from every source (see
+  [Change safety](change-safety.md#every-full-read-has-a-guard)).
 - As a target, entries are named `name=<external_id>,objectType=<resource>` wherever syncd
   shows them. `grants.memberships` takes no settings: the connector's `ChangeMembers` does
   the work.

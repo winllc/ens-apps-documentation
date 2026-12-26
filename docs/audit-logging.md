@@ -32,7 +32,11 @@ with it is 0.0.5: 0.0.4 has no download (see
     explains. From 0.10.0 a governance system's settings change is recorded as
     `governance.system.updated`, not `governance.system.created`, and a manual inventory run as
     `governance.inventory.requested` with who asked: SIEM rules and saved filters for the old action
-    need the new one. Pull-API tokens are made on its **Integrations** page with
+    need the new one. From 0.12.0 a refusal outside an account's scope is always recorded as
+    `access.denied`, at most once a minute for each session, so expect more of them; syslog over TCP
+    or TLS checks its connection before each batch, where earlier releases could lose events after the
+    receiver restarted (look for gaps in `seq`); and **Verify chain** no longer reports a broken
+    chain when retention deletes events while it runs. Pull-API tokens are made on its **Integrations** page with
     the `audit:read` scope. See [syncd's admin guide](syncd/admin-guide.md).
 
 ## For administrators: the audit page

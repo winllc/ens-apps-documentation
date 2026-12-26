@@ -140,7 +140,9 @@ healthy, and `syncdctl rollback` goes back to the previous release later. It kee
 database unless the newer release changed its schema; going back from 0.5.0 to 0.4.1 needs the
 console database backup taken before the upgrade, which `syncdctl` takes. Going back from 0.10.0 to
 0.9.4 needs the backup the upgrade took, the engine store's too: 0.10.0 can write history entries
-that 0.9.4 cannot read, and its console schema is newer. See
+that 0.9.4 cannot read, and its console schema is newer. 0.11.0 and 0.12.0 each change the console's
+database schema too (from 66 to 75, and to 112), so going back from either needs that database from
+before the upgrade; Helm takes no backup, so take it yourself. See
 [syncd's install guide](syncd/install.md#rollback).
 
 Anything recorded since the upgrade is lost from the application; forwarded audit events stay in

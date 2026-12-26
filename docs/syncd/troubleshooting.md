@@ -3,9 +3,11 @@
 Symptoms, likely causes and fixes, for syncd 0.7.0 (tag `v0.7.0`, commit `6de2fa1`) and the
 releases after it, up to 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`),
-0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag
-`v0.10.0`, commit `987581d`, the latest), each noted where it changes something; the entries of
-0.9.1 to 0.10.0 are marked with their release. Start with
+0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`), 0.10.0 (tag
+`v0.10.0`, commit `987581d`), 0.10.2 (tag `v0.10.2`, commit `021e3bd`), 0.11.0 (tag `v0.11.0`,
+commit `feca3d6`, the latest release published) and 0.12.0 (commit `aab2c74`, not yet tagged or
+published at the time of writing, 26 December 2026), each noted where it changes something; the
+entries of 0.9.1 and later are marked with their release. Start with
 `sudo syncd status`, `sudo syncdctl status` and the journal (`journalctl -u syncd -u syncd-console
 -e`). Commands, metrics and alert rules are in the [Operator guide](operator-guide.md); settings
 are in [Configuration](configuration.md); the license is in [Licensing](licensing.md). The source
@@ -74,6 +76,30 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     ([The engine at work](#the-engine-at-work)). Going back to 0.9.4 takes the upgrade's backup:
     0.9.4 cannot read some history entries 0.10.0 writes. See
     [Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100).
+
+!!! tip "Upgrading to 0.10.2 or 0.11.0?"
+    **0.10.2** keeps the deletes a threshold holds on a streaming source held across a restart,
+    where 0.10.0 and 0.10.1 forgot them. **0.11.0** holds a full read that finds more than half of
+    an object's records gone, also on a source without a `deletion_threshold`
+    ([The engine at work](#the-engine-at-work)); refuses `syncd simulate` to a certificate listed
+    under `read` ([The command line](#the-command-line)); starts `syncd status` with the engine's
+    health; stops the engine when the outcome of a write could not be recorded; and lists the
+    Debezium sources that must send their data again after a takeover or a restore
+    ([High availability](#high-availability)). See
+    [Upgrading from 0.10.0 to 0.10.2](install.md#upgrading-from-0100-to-0102) and
+    [Upgrading from 0.10.2 to 0.11.0](install.md#upgrading-from-0102-to-0110).
+
+!!! tip "Upgrading to 0.12.0?"
+    0.12.0 writes nothing to any target while a source that was never read makes its first full
+    read, and refuses the commands that would write meanwhile
+    ([The engine at work](#the-engine-at-work)). `syncdctl` waits up to 10 minutes for the new
+    release, and a background task of the console that does not work no longer rolls an upgrade back
+    ([Installation and upgrade](#installation-and-upgrade)). New alerts fire where nothing did:
+    `SyncdNeedsOperator` for a state the engine will not leave by itself, `SyncdEngineMissing` for a
+    Prometheus that scrapes no engine, and `SyncdChangesNeedApproval` also for changes held as
+    unusual. Some answers of REST, SCIM and Entra ID services that passed as success are errors
+    now, so dead letters may appear that were hidden before. See
+    [Upgrading from 0.11.0 to 0.12.0](install.md#upgrading-from-0110-to-0120).
 
 !!! tip "Just upgraded from 0.4.1?"
     Most surprises after the upgrade are on purpose: role maps that now add up
@@ -222,7 +248,7 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     The unpacked release differs from what was built: a damaged download or a changed file.
     Download it again and check it against `SHA256SUMS` before unpacking.
 
-??? failure "`syncd did not start; see the log above`, or `the engine did not become healthy within 120s`"
+??? failure "`syncd did not start; see the log above`, or `the engine did not become healthy within 120s` (`within 600s` from 0.12.0)"
     `syncdctl` prints the last 25 lines of the failing service's journal. Common causes: the
     console cannot reach its database (wrong `CONSOLE_DATABASE_URL`, or PostgreSQL's
     `pg_hba.conf` refuses the account), a port already in use (7443, 8080, the metrics port), a
@@ -231,9 +257,18 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     `SYNCD_HEALTH_TIMEOUT` (seconds). During an upgrade, the failure makes `syncdctl` roll back to
     the previous release and restore the backup by itself.
 
-    `the console did not become healthy`, with the console running: from 0.5.5 `syncdctl` asks
-    the console's `/healthz`, which answers 503 while a background task keeps stopping or cannot
-    work. `curl -s http://127.0.0.1:8080/healthz` (or the console's own HTTPS address) names it,
+    From 0.12.0 `syncdctl` waits 10 minutes for a service that runs, because a new release migrates
+    its data before it answers, and says after 30 seconds that it is `still waiting`. A service that
+    stopped again is given up after 2 minutes, as before. `SYNCD_HEALTH_TIMEOUT` sets both: give
+    more for a very large console database (`sudo SYNCD_HEALTH_TIMEOUT=3600 syncdctl upgrade
+    <bundle>`, or the same variable before `apt` or `dnf`).
+
+    `the console did not become healthy`, with the console running: from 0.5.5 to 0.11.0
+    `syncdctl` asks the console's `/healthz`, which answers 503 while a background task keeps
+    stopping or cannot work, so such a task rolled a good upgrade back. From 0.12.0 it asks only
+    whether the console serves (`/livez`), and names the tasks in a warning instead (`the console
+    serves, but not all of its background tasks work: ...`), before an upgrade and after it. In
+    both, `curl -s http://127.0.0.1:8080/healthz` (or the console's own HTTPS address) names it,
     for example `webhook sender: its TLS configuration does not load: ...` for a
     `CONSOLE_WEBHOOKS_CA_FILE` that does not load: fix that setting in `console.env`.
 
@@ -399,6 +434,14 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     automatic rollback, the failed release's store has already been removed: fix the cause (often
     a full disk) and run `syncdctl rollback`, which restores the same backup.
 
+??? failure "`restoring <backup> failed: the console database was not restored (above); ...` (0.12.0)"
+    PostgreSQL's tool failed while `syncdctl restore` or `rollback` put the console's database
+    back; its own message is above this one. The engine store, the console's files and
+    `/etc/syncd` are the backup's already, the services are stopped, and tables that only the
+    newer release had may be gone from the database. Fix the cause (the server, the account, the
+    disk) and run the command the message ends with. Up to 0.11.0 only the tool's message
+    showed, and the services stayed stopped: run the same `syncdctl restore <backup>` again.
+
 ??? failure "After a package downgrade, `helm rollback` or a restore of the programs alone to 0.6.1 (or older), the console does not start: `migration 34 was previously applied but is missing`"
     New in 0.7.0. 0.7.0 migrated the console's database from schema 33 to 52 (the governance
     tables and the rest of migrations 34 to 52), and 0.6.1's console stops at start on a
@@ -414,6 +457,12 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     settings (`grants`, publications to SQL, JDBC and REST targets, `external` connectors): publish
     one without them first. See
     [Rolling back once governance is in use](install.md#rolling-back-once-governance-is-in-use).
+
+    The same goes for every later release that migrates the console's database (0.10.0 to schema
+    66, 0.11.0 to 75, 0.12.0 to 112): the console before it does not start on it, and the message
+    names the first migration it does not know. See
+    [Rolling back 0.12.0 to 0.11.0](install.md#rolling-back-0120-to-0110) and
+    [Rolling back 0.11.0 to 0.10.2](install.md#rolling-back-0110-to-0102).
 
 ??? failure "After a rollback or a package downgrade to 0.4.1, the engine does not start: `the store has format 2, written by a newer syncd`"
     0.5.0 migrated the store to format 2, which 0.4.1 cannot read. `syncdctl rollback` restores
@@ -486,6 +535,13 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     (`syncdctl rollback`, or `syncdctl restore` on a package install), or upgrade to 0.10.0
     again. See [Rolling back 0.10.0 to 0.9.4](install.md#rolling-back-0100-to-094).
 
+??? failure "After going back from 0.11.0 or later to 0.10.2 or earlier with the store kept, the engine refuses the store"
+    The store holds changes held as [unusual](change-safety.md#holding-unusual-changes), a reason
+    the older release does not know. Go forward again, and approve every decision or put its source
+    right until `syncd held` lists no `unusual` (a rejected change stays held), then go back; or
+    restore the store's backup. An older release also refuses a configuration with settings that are new since: publish one without them
+    first.
+
 ??? failure "`the engine store is in format N, which syncd <old> cannot read`"
     The newer release migrated the store. Roll back without `--keep-data`, which restores the
     backup taken before the upgrade. See [Store format](install.md#store-format).
@@ -513,6 +569,20 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     or an engine is still stopping. Only one engine can open its store. Use `syncd status` and the
     other control commands against the running service instead. `syncd restore` refuses while
     the engine runs for the same reason.
+
+??? warning "`this process may have only N files open at once, and the store keeps all of its files open ...`, `SyncdOpenFilesNearLimit` (0.12.0)"
+    The store keeps every one of its files open, about 16 for each GB. At the limit the engine
+    stops writing, and cannot open its store again. From 0.12.0 it warns at its start when the limit
+    is below 8192, and the alert fires when more than 80% of it has been in use for 10 minutes.
+    Raise the limit and restart the engine: `LimitNOFILE` in a unit of your own (the packaged one
+    sets 65536), the container runtime's default on Kubernetes, where 1024 is common.
+
+??? failure "The engine will not start: `the CA key .../password-agent-ca.key is there without its certificate ...` (0.12.0)"
+    An engine up to 0.11.0 was stopped while it made the certificate authority of the password
+    agents, or the certificate was lost another way. Up to 0.11.0 the start fails without saying
+    what to do. Restore the certificate from a backup; or, only if no agent was ever enrolled,
+    remove the key file, and the next start makes a new authority. From 0.12.0 a creation that was
+    cut short is made again at the next start by itself.
 
 ??? failure "After `syncd restore`, the engine cannot open its store or its keys (permission denied)"
     From 0.5.1 every file `syncd restore` puts in place, the store's included, is mode 0600, owned
@@ -978,6 +1048,11 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     pool's size is `CONSOLE_DB_MAX_CONNECTIONS` (16), and with `CONSOLE_METRICS_LISTEN` the
     console's metrics show it (`syncd_console_db_connections`).
 
+    From 0.12.0 validating, saving and publishing a configuration wait up to 45 s for their turn,
+    then answer `the console is checking other configurations: try again shortly`; the Studio's
+    preview of a rule waits up to 30 s for another one. Scripts should try again. Git sync does so by
+    itself for some minutes.
+
 ??? warning "New connections to the console hang or time out while others are served (0.10.0)"
     From 0.10.0 the console serves at most `CONSOLE_MAX_CONNECTIONS` (512) connections, and closes
     one whose client does not send a request's headers, or the next part of its body, within
@@ -994,8 +1069,20 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     entitlements in all. 0.9.4 accepted such files (a 60 MB file of empty fields took 1,383 MiB
     more of the console's memory, in the audit's measurement). Leave out the columns correlation does not need, or split the system. Behind nginx, a
     file over 2 MB needs the shipped file's import location of 0.10.0 (`413 Request Entity Too
-    Large` otherwise); behind ingress-nginx, `proxy-body-size` (see
+    Large` otherwise), and from 0.12.0 so does a parity comparison, which the console takes up to
+    32 MiB: compare your copy with `/opt/syncd/current/share/nginx/syncd.conf` and take over its
+    `location` for `/api/v1/engines/<id>/parity`; behind ingress-nginx, `proxy-body-size` (see
     [Reaching the console](install.md#5-reaching-the-console)).
+
+??? warning "An inventory run or a CSV import is `suspect`, and completed no removal task (0.12.0)"
+    More than 20% of the accounts known before are missing from what was read, or no membership at
+    all was found where 20 or more were known. A `suspect` run marks nothing gone and completes no
+    task. Up to 0.11.0 the check only compared the two counts, so another system's file of the same
+    size passed. The page says which of the two it was. Check that the file or the query is the
+    right one and whole, and import it again. After a real mass change, raise the system's limit for
+    one run: there is no page or API call for it, only the column `max_gone_percent` of its row in
+    the console's database table `gov_system` (100 lets every run through). Set it back afterwards.
+    In a system of four accounts or fewer, one leaver holds the run.
 
 ??? failure "Removing an engine is refused (409): governance acts through it or keeps records for it"
     New in 0.8.0, on purpose. An engine whose people, systems, assignments, grants, requests,
@@ -1036,6 +1123,28 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     `api.access` on the host, and the console's next version still has the old `api` section;
     import the running configuration once.
 
+??? warning "A publish stays **publishing**, or the next one is refused: `not published: another publish to <engine> is still under way; try again once it has finished ...`"
+    The engine has not said yet that it runs the version. From 0.12.0 the console settles such a
+    publish by itself: as published as soon as the engine runs the version, or as failed after ten
+    minutes. A publish that a stopped console left behind keeps others out for two minutes at most.
+    Up to 0.11.0 a late publish was settled only when somebody opened the versions page, and one
+    left behind kept others out for ten minutes. With `CONSOLE_WEBHOOKS_ENABLED=false` the console
+    does not watch its engines, and opening the versions page is still what settles it.
+
+??? failure "A connector check, a discovery, a live preview or a dry run is refused (403): `connector <name>: <path> is not a file the running configuration reads, nor in a directory it reads; ...` (0.12.0)"
+    From 0.12.0 a configuration that is not applied yet may read only files in the directories the
+    running configuration reads from, and in those the engine's administrator lists in
+    `api.probe_paths`. Up to 0.11.0 somebody who may only edit configurations could make the engine
+    read other files of its host that way. Put the file into a directory the engine reads already,
+    have its directory listed ([Probe paths](configuration.md#probe-paths)), publish the connector
+    first, or try it on the engine's host with `syncd test-connection`.
+
+??? failure "The same, for a secret: `connector <name>: its secret (<what>) is used only where the running configuration uses it, with the same servers and the same TLS settings; ...` (0.11.0)"
+    A configuration that is not applied yet names a secret the engine holds, but sends it to another
+    server, or with other TLS settings, than the running configuration does. The engine refuses, so
+    that a secret cannot be sent to a server of somebody's choosing. Publish the connector first, or
+    try it on the engine's host with `syncd test-connection`.
+
 ??? failure "A publish is refused: `this engine applies only configurations its console signed`, or `the configuration's signature is not valid here: ...`"
     New in 0.5.0. The engine has `engine.require_signed_config`. The first comes from
     `syncd apply-config` or any client other than the console: publish from the console. The
@@ -1063,7 +1172,9 @@ repository's `docs/RUNBOOK.md` has the same entries for each alert, and the supp
     the version's own Git commit, not the branch head: a version saved while its golden files
     failed stays refused after the files are fixed at the head, so save it again. Versions saved
     before 0.5.0 are checked at the branch head, with a note. Fix the rule or the test case. `golden tests: not run, the configuration rendered for display does not compile: ...`
-    means the golden tests could not run on the version as the console renders it for display. See
+    means the golden tests could not run on the version as the console renders it for display. From
+    0.12.0 the console stops the test cases after 30 seconds and counts them as failed; there is no
+    setting for it, and `syncd test` has no such limit. See
     [Rules](rules.md) and [Configuration as code](config-as-code.md).
 
 ??? failure "Publishing is refused: `a publish needs a change ticket reference matching ...` or `the ticket reference ... does not match ...` (400)"
@@ -1173,14 +1284,22 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
       everyone, a rule with wider effect than meant, a bad lookup table, an empty source. Fix it,
       and the next pass under the threshold clears the hold by itself; or, if the change is
       intended, approve it.
+    - `unusual` (from 0.11.0, with `anomaly: mode: enforce`): far more changes than is normal for
+      the publication, or a change to a protected account. A plain approval does not release them:
+      `syncd status` lists the decision and the command for it, `syncd approve "publication
+      <name>" --decision <id>`. When the change is wrong, put the source right and the hold ends
+      by itself; `syncd reject` records the refusal, and the changes stay held. See
+      [Holding unusual changes](change-safety.md#holding-unusual-changes).
     - `canary`: a canary is soaking; the rest follows by itself.
     - `canary_failed`: see below.
     - `report`: the publication is in report mode; see below.
     - `expired`: a computed group expired; see below.
 
     To approve: `sudo syncd approve "publication <name>"`, or **Approve and apply** on the
-    console's Held changes card. Every held change of the publication is planned again from the
-    entity's current state and applied once, deletes over the deletion threshold included. The
+    console's Held changes card. Every held change of the publication, except the unusual ones, is
+    planned again from the entity's current state and applied once, deletes over the deletion
+    threshold included. From 0.12.0 an approval is refused while
+    [exports wait for a source's first read](change-safety.md#exports-wait). The
     thresholds and the window stay in force for later changes. See
     [Change safety and lifecycle](change-safety.md#approving).
 
@@ -1189,7 +1308,10 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     kept)` in the log), but not an approval: what the same change still brings after the
     restart is held again and needs `syncd approve` again. A mass change that 0.9.2 let through
     in two halves across a restart, each under the threshold, is now held whole. A count older
-    than an hour, or from before an HA takeover, starts from zero.
+    than an hour starts from zero, and up to 0.10.2 so does one from before an HA takeover. From
+    0.11.0 a takeover carries the count too; where it cannot, the log says `the thresholds' window
+    is not known`, and whatever a threshold judges is held until it is approved or the sources go
+    quiet.
 
     **Deletes held after a rebuild** (0.9.3). After `syncd correlation rebuild`, every publication
     of the view holds its deletes whatever its threshold, listed as `publication <name>` among
@@ -1198,6 +1320,28 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     (`syncd held <publication> --reason deletions`), then approve once; or a reconciliation that
     finds nothing to delete lets the hold go by itself. See
     [Rebuilding a view's correlation](master-user-record.md#rebuilding-a-views-correlation).
+
+??? failure "`syncd approve \"publication <name>\" --decision <id>` or `syncd reject` is refused"
+    From 0.11.0. The decision was made already, or replaced since: `syncd status` lists the open
+    ones, with the exact command. The id changes when the held changes or the publication's
+    configuration do. A change to a protected account needs two different approvers, each with a
+    client certificate listed under `api.access.approvers`. An engine before 0.11.0 does not take decisions. The rules are in
+    [Deciding](change-safety.md#a-decision).
+
+??? warning "A version was taken back, and the target still shows what the later one wrote (`publication <name> no longer writes <attribute>: the values it wrote stay at <target>`)"
+    Publishing an earlier version changes what the engine writes from then on. An attribute both
+    versions map gets its earlier value back. One that only the later version mapped is no longer
+    syncd's: its values stay, and neither a full sync, a push nor a drift check looks at them. The
+    entries of a publication the earlier version does not have stay too. From 0.12.0 the version's
+    page and `syncd config diff` warn of it.
+
+    1. Before going back, publish a version that still maps the attribute with a rule that gives no
+       value (`telephoneNumber: 'null'`): the engine then removes what it wrote. Simulate it first.
+       Values that people or other programs had put there before syncd are lost too.
+    2. Publish the earlier version.
+    3. If you have gone back already, publish the version of step 1 now, push the publication
+       (`syncd push <publication>`), then publish the earlier version again. The push is needed for
+       the entries the engine has written since.
 
 ??? failure "A canary failed (`SyncdCanaryFailed`, `canary_failed`, `the canary failed: ...`)"
     A pass changed more entities than `canary.on`; the first `canary.count` were applied, and
@@ -1254,8 +1398,12 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     --above 0.95`, a dry run until `--yes`). Fix the data for the rest. From 0.5.0 correlation
     finds more (a typo at the start of a value, values one edit apart), so a bulk accept may take
     records 0.4.1 left: read the dry run. An `in view <name>` line points to a look-alike in
-    another view (`correlation.other_views`), which cannot be accepted. See
-    [Correlation assistance](reports-and-data-quality.md#correlation-assistance).
+    another view (`correlation.other_views`), which cannot be accepted. From 0.11.0 a record's card
+    on the Correlation page says who looks after it (**Take**, **Give**, **Take over**,
+    **Release**), and a wrong suggestion can be **Reject**ed: it is not suggested for that record
+    again while its evidence is the same, and **Accept all** passes over the record. See
+    [Correlation assistance](reports-and-data-quality.md#correlation-assistance) and
+    [The correlation workbench](master-user-record.md#correlation-workbench).
 
 ??? warning "A data-quality check fails (`SyncdQualityErrors`, `quality ...: N entities fail (error)`)"
     A view's `quality` check does not hold for these entities. `sudo syncd quality <view>
@@ -1285,7 +1433,9 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     source or join the record if the person is known under another key; add a service or
     break-glass account to `unmanaged.ignore`; or disable or remove it in the directory (syncd
     never removes what it does not manage). For a privileged member, remove it in the directory or
-    make a rule account for it. The entries alert clears by itself a day later. A result marked
+    make a rule account for it. From 0.12.0 a member that an access grant accounts for is no longer
+    listed; up to 0.11.0 approved members of a privileged group were reported too. The entries alert
+    clears by itself a day later. A result marked
     `stopped` could not finish (the target did not answer). See
     [Unmanaged entries](operator-guide.md#unmanaged-entries).
 
@@ -1435,6 +1585,19 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     (CONSOLE_PUBLIC_URL)`. A link expired or used: send a new one. Nobody sends themselves a
     link (`use My password`).
 
+??? warning "**My password** reports a failure, but the old password no longer works"
+    The directory made the change, but its answer was lost (a timeout). Up to 0.11.0 the person was
+    told to try again later, and the other targets never got the new password: have the person
+    change it again, or reset it. From 0.12.0 the engine signs in once with the new password; if
+    that works the change counts as made and is passed on, and if not the person reads that it may
+    have been made and what to try. A change that was not made then counts as one failed sign-in in
+    the directory. Tested with a simulated directory only.
+
+??? warning "Somebody has different passwords in different systems after `syncd password rotate-key`"
+    Up to 0.11.0 `syncd-capture` dropped a change made while it was fetching the new key. The
+    person changes the password again. The repair is in the agent: upgrade `syncd-capture` on the
+    directory servers to 0.12.0 before the next rotation.
+
 ??? warning "`SyncdPasswordKeyOld`, or `SyncdPasswordAgentCertExpiring`"
     New in 0.5.0. The password key is more than a year old: rotate it with
     `sudo syncd password rotate-key` (capture points pick the new key up by themselves; the old one
@@ -1464,7 +1627,20 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     (`AWS_*` in `/etc/syncd/engine.env`; a web identity token the pod no longer has), a bucket
     policy that refuses the key (`AccessDenied`, `SignatureDoesNotMatch`: a wrong secret or
     session token), a full disk for a directory destination. Fix it, then take one by hand:
-    `sudo syncdctl backup --to <the same destination>`. The schedule carries on by itself.
+    `sudo syncdctl backup --to <the same destination>`. The schedule carries on by itself; from
+    0.12.0 a failed backup is taken again after 10 minutes, then 20, 40 and so on, at the latest at
+    the next interval, where one failed request to S3 cost a whole interval before.
+
+    On EKS, a Pod Identity association gives syncd no credentials, though earlier documentation
+    said so: the engine then goes on to the role of the node. Use an IAM role for the service
+    account (IRSA). Up to 0.11.0, with `HTTP_PROXY` set, the engine also asked the proxy for the
+    credentials of its cloud role, which usually failed: put 169.254.169.254 into `NO_PROXY` there.
+
+??? warning "`backups: ... OLDER ONES NOT REMOVED`, `SyncdBackupPruneFailed` (0.12.0)"
+    The backups are taken, but those beyond `engine.backup.keep` stay at the destination. `syncd
+    status` gives the reason: usually credentials that may write but not delete. Give them the right
+    to delete, or remove the old backups another way (a lifecycle rule) and leave `keep` out. Up to
+    0.11.0 such a backup was reported as failed, although it was there.
 
 ??? warning "An S3 backup waits a few seconds before `no AWS credentials: ...`"
     New in 0.5.0. With none of the access key variables, a web identity token or a shared
@@ -1550,6 +1726,15 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     A restore replaces the store, so the engine must be stopped: `sudo systemctl stop syncd`
     (on Kubernetes, scale the engine to 0). `syncdctl restore --from` stops the services itself.
 
+    `the store in <dir> is in use by process N: stop the engine before restoring, ...` (0.12.0) is
+    the same for an engine whose control API does not answer: starting, stopping, or run by hand. Up
+    to 0.11.0 the restore did not notice such an engine and replaced the store under it. `a process
+    in another container or on another host` holds it when no process id can be given.
+
+??? failure "A large backup cannot be restored from S3: the download ends after ten minutes"
+    Up to 0.11.0 the whole download had to end within ten minutes. 0.12.0 has no such limit: restore
+    with it, or copy the archive to a directory with another S3 client and restore from there.
+
 ??? failure "`syncd restore`: `<dir> already holds a store: pass --replace ...`"
     Pass `--replace`, which moves the store there to `<data_dir>/replaced-<time>/`, or restore
     into another `--data-dir`. `syncdctl restore --from` passes it.
@@ -1580,6 +1765,30 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     and when the database is older than the engine, end the grants it does not know with `syncd
     grants --apply`. See
     [The console and the engine at different points](operator-guide.md#the-console-and-the-engine-at-different-points).
+
+??? warning "After a restore, `recovery required: <connector>/<object> ...`, or the assistant is on again"
+    **A Debezium source** (from 0.11.0) does not send again what it sent after the backup. See the
+    entry on Debezium under [High availability](#high-availability): the same holds for a restore.
+
+    **The console's database** comes back as it was at the dump, with everything decided then:
+    API tokens revoked since work again, and the [assistant](assistant.md) is allowed again if it was
+    allowed then. Revoke the tokens again. When the assistant must stay off, set
+    `SYNCD_ASSISTANT_ENABLED=false` before the console starts, or stop it right afterwards with
+    `syncd-console admin assistant --set off`.
+
+??? failure "The disk or volume with an engine's store is lost, or the store is damaged"
+    - **A single engine:** restore its newest backup (`syncd restore --from ... --replace`, or
+      `syncdctl restore` for the whole host). Without a backup, make the
+      first-load dry run against the targets, then start on an empty data directory: every source is
+      read in full and each publication reconciled, and an entry already at a person's DN is updated,
+      not added again. The held changes, dead letters and grants are gone; `syncd-console governance
+      redeliver --engine <name>` sends the grants again. An entry whose person left meanwhile is not
+      removed: `syncd unmanaged` lists it. Have Debezium send its tables again.
+    - **One engine of a pair:** give it an empty data directory, the same configuration and the
+      same `engine.ha`. It starts as the passive one and pulls a whole snapshot. Do not restore a
+      backup onto it while the other is active.
+    - **Both:** restore one, or start it empty as above, let it take the lease, then rebuild the
+      other.
 
 ## High availability
 
@@ -1618,7 +1827,13 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     is 60 s, so the alert's three intervals pass sooner than with 0.4.1's 300 s. `this engine takes no snapshots: it is not
     the active engine of a pair` means the passive engine reached the wrong one. Until it is
     fixed, a takeover starts from an older store and has more to read and reconcile; nothing is
-    lost.
+    lost, except what a Debezium source sent meanwhile (below).
+
+    **A passive engine that never received a first copy.** Up to 0.11.0 the first copy was sent as
+    one archive, and with a large store, whose archive takes longer than a few intervals to build,
+    it failed every time. From 0.12.0 it comes file by file. Upgrade both engines: a passive engine
+    of 0.11.0 still asks for the archive. A first copy that is cut off starts again from the
+    beginning.
 
 ??? warning "`THE PASSIVE ENGINE IS NOT FOLLOWING THE PASSWORD QUEUE`, or `syncd_ha_password_changes_unreplicated_total` grows"
     New in 0.5.0. On the active engine: the passive engine is down, cannot reach the active one's
@@ -1691,6 +1906,19 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     into its signal table (see Debezium's documentation for your connector). The engine skips
     what it already has. Until then, entities changed in that window may be out of date.
 
+    From 0.11.0 the engine also keeps a list of these sources in its store: `syncd status` says
+    `needs an operator` and `recovery required: <connector>/<object> since <age> ago: <why>`, the
+    console's engine page lists them under **Recovery required**, and from 0.12.0 the alert
+    `SyncdNeedsOperator` fires. The same happens after a restore from a backup. The deletion and
+    change thresholds of the publications these sources feed hold what they judge meanwhile.
+
+    1. Have Debezium send the tables again, as above, and wait until the snapshot is through.
+    2. `sudo syncd approve "recovery <connector>/<object>"`, or **Mark recovered** beside the source.
+       The engine does not clear it by itself. Approving without the first step leaves the targets
+       without what was sent in the gap.
+    3. Check the targets, then approve what the thresholds still hold (`sudo syncd approve
+       "publication <name>"`), or let it clear when the sources go quiet.
+
 ??? warning "After a failover, grants are sent again: `the engine's store was replaced; its grants are sent again`"
     New in 0.7.0, and expected. The engine that took over has a new store generation, and the
     console sends it every grant again, so that a grant the old engine took after its last
@@ -1729,7 +1957,9 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     From 0.5.5 a webhook's events go out in order across a retry: while one waits to be tried
     again, the ones raised after it for the same webhook wait too, so a receiver that is down holds
     its own queue back until it answers or the delivery is given up (after a day). Nothing is
-    lost; other webhooks are not held up. A webhook disabled for longer than 14 days loses the
+    lost; other webhooks are not held up. From 0.12.0 a backlog goes out as fast as a JSON receiver
+    answers, and at about one event a second to Slack, Teams and PagerDuty; before, an endpoint got
+    about ten events every 30 seconds. A webhook disabled for longer than 14 days loses the
     deliveries waiting for it that are older than that.
 
 ??? warning "A scheduled report did not arrive (`report.failed`, **not sent** on the Reports page)"
@@ -1740,10 +1970,14 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     - *outside the allowed recipient domains*, or *needs CONSOLE_REPORTS_RECIPIENT_DOMAINS*: fix
       the setting or the recipients.
     - *e-mail is off (CONSOLE_SMTP_HOST is not set)*.
+    - *cannot reach the engine*: the report runs again at its next time, or with **Send now**.
     - *the mail could not be delivered*: the mail server refused or did not answer for a day. See
       the next entry.
     - A share that is missing: the directory must be inside `CONSOLE_REPORTS_SHARE_DIR` and
-      writable by `syncd-console`.
+      writable by `syncd-console`, and the console's unit must let it write there (a drop-in with
+      `ReadWritePaths=`).
+    - The file is too large for a mail (from 0.12.0): see
+      [Reports, lineage and data quality](reports-and-data-quality.md).
 
     **Send now** runs the report at once with the same checks. See
     [Reports, lineage and data quality](reports-and-data-quality.md).
@@ -1787,6 +2021,19 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
       `CONSOLE_CONFIG_GIT_PUSH_BACK`, the server rejected the push. Nothing is forced; the next
       pass starts from the branch again.
     - Nothing taken in: an engine named in `CONSOLE_CONFIG_GIT_ENGINES` is not registered yet.
+    - **The reason stays on the card** (0.12.0) until a later commit is taken in without an error,
+      also when you publish the version by hand meanwhile. The commit is not tried again by itself:
+      publish its version from the versions list, or push another commit when there is none. Up to
+      0.11.0 the reason was gone at the next look at the repository, a minute later, so look in the
+      audit log for `config.git-failed` and `config.git-refused` too.
+    - **Nothing more is taken in after the branch was rewritten or the console's clone was lost.** Up
+      to 0.11.0 Git sync stopped for good when the last commit it had seen was gone. From 0.12.0 it
+      goes on with the last commit that changed the configuration or the environment files
+      (`last_commit_gone` in the audit log), and sets the plain values of the environment files
+      again, over later changes made in the console.
+    - **Commits still come from the old repository after `CONSOLE_CONFIG_GIT_URL` was changed.** Up
+      to 0.11.0 the console went on with the clone it had, and sent the old host the new token:
+      replace that token. From 0.12.0 it clones the new address (`cloned_anew` in the audit log).
     - `file://` repositories don't work in the container image, which has no shell.
 
     See [Configuration as code](config-as-code.md).
@@ -1798,7 +2045,41 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     (`ENS_AUDIT_SPLUNK_TOKEN_FILE`) and the path to it. `ENS_AUDIT_RETENTION_DAYS` prunes only
     what every output has delivered. See [Security](security.md).
 
+    **Verify chain reports a broken chain.** Up to 0.11.0 it could do so wrongly when the retention
+    removed old events while the check ran. Run it again; events missing from the middle are
+    reported every time.
+
 ## The engine at work
+
+??? warning "`syncd status` starts with `health: needs an operator` (`SyncdNeedsOperator`) (0.11.0)"
+    The engine is in a state it will not leave by itself, and the lines below the health say which:
+    a source that failed for good, a source that must send its data again (`recovery required`), or
+    writes whose outcome is unknown. Each has an entry here. `held: waits for an approval` is an
+    entry of [Held changes and change safety](#held-changes-and-change-safety), and `catching up`
+    gets back by itself: look into it only when one of its reasons stays. The alert is new in 0.12.0
+    and fires after 10 minutes. See [The engine's health](operator-guide.md#the-engines-health).
+
+??? warning "`exports wait for the first full read of <connector/object>; every publication is reconciled once it ends` (0.12.0)"
+    A source this engine never read in full (one that a new configuration adds, or any at the first
+    start) is still in its first full read, or fails to make it. No target is written until it
+    ends, for any publication, and `syncd reconcile`, `full-sync`, `push`, `retry`, `check-drift` and
+    approvals of held changes are refused with this message. Up to 0.11.0 the exports did not wait, and could
+    clear attributes and delete entries that the new source was to give. What still goes out
+    meanwhile is in [Exports wait for a new source's first read](change-safety.md#exports-wait).
+
+    1. Look at the source in `syncd status` and the log: a missing file, a refused credential, a
+       database that does not answer. Fix it. A read that fails, or that ends without a record,
+       does not count. For a CSV file or a DSML inbox that is empty by right, set `allow_empty:
+       true`.
+    2. **A DSML inbox** counts once no readable file is left in it and it has brought an entry. When
+       its only snapshot failed or was cut short, send another (`syncd reconcile` on the connected
+       side, with `full_snapshots: true`). Two engines that read each other's files wait for each
+       other: set `allow_empty: true` on one until it has read a file.
+    3. **A Debezium table** counts with the last row of Debezium's snapshot, or with the first change
+       after it. An incremental snapshot marks no last row: once it is through, change a row of the
+       table.
+    4. If the source cannot be read soon, publish the configuration without it. Nothing was written
+       with the new one.
 
 ??? warning "`the engine is busy (<activity>); try again when it is done`"
     A long operation runs: a full sync (after `syncd full-sync`, after a configuration is
@@ -1872,12 +2153,30 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
        while it runs, about half the store's size and up to all of it, and removes it when it
        ends: let it finish or cancel it.
     3. Backups to a directory on the same file system: move them elsewhere.
+    4. From 0.11.0, the copies of the store that [replay](replay.md#recording) keeps
+       (`<data_dir>/replay/bases/`): each can come to the store's size. Lower
+       `engine.replay.keep_days`, or raise `base_every_hours`.
 
     Then grow the volume (see [Growing the engine's volume](availability-and-sizing.md#growing-the-engines-volume))
     or the host's disk. After `SyncdStoreBackgroundErrors`, restart the engine once there is room:
     it carries on from its last commit. `SyncdStoreWritesSlowed` without a full disk means
     compaction cannot keep up with the write rate (a first load on network storage, say); it
     clears when compaction catches up, and if it persists the volume needs more throughput.
+
+??? failure "The engine stops: `cannot record the result of an export to <dn>`, `cannot record the held changes`, `cannot record what was held and written`, or `cannot plan what follows a change` (0.11.0)"
+    The store failed a read or a write while the engine recorded what it had just written to a
+    target, or what it held back: a full or failing disk, or a stored value that no longer decodes
+    (`corrupt stored data`). The message goes on `the run ends without committing it, and the next
+    start sends the changes again from the sources' last acknowledged positions`, and the service
+    manager starts the engine again. Up to 0.10.2 the engine logged it and went on, and could lose
+    track of a write. The last two messages, and the same for reconciliations and commands, are from
+    0.12.0: a command that met it answers the error, so run it again after the start.
+
+    Find out why the store failed. For a full disk see the entry above; the text after `corrupt stored
+    data` or `rocksdb` says what cannot be read. If the engine stops at the same place again, take a
+    support bundle, then restore a backup. A write that was made already is sent once more: an LDAP
+    add finds its entry, but a REST service without `rest.find` can have made a resource twice, so
+    look there.
 
 ??? warning "`SyncdRuleErrors` fires, but the log names fewer failures than the count (0.10.0)"
     From 0.10.0 the engine warns of a rule's first 10 failures a minute, and the next warning
@@ -2047,6 +2346,17 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     From 0.5.5 commands are refused while it writes back (`the engine is busy (writing back a
     target's changes after its outage)`).
 
+    From 0.12.0 a SCIM or Entra ID target that is down (no answer, `429`, `5xx`) no longer keeps the
+    engine from starting: it starts with the target `UNREACHABLE` and writes the others. A refused
+    credential or an untrusted certificate still stops the start, and `syncd run --once` needs every
+    target. A wrong host name in a new target therefore shows as down too, where the publish used
+    to be rolled back. The alert can also fire for a token service that does not answer, and for a
+    service that only throttles: the engine then sends nothing until the time the service named,
+    ten minutes at most, and other targets go on.
+
+    An add whose [outcome is unknown](#the-engine-at-work) is not sent by a reconciliation or by
+    `syncd retry`: see its entry below.
+
     From 0.6.0 the line ends `(a DSML target keeps its exports for the next file it writes)`: for
     a `dsml` target, see [DSML files across an air gap](#dsml-files-across-an-air-gap) below.
 
@@ -2058,6 +2368,11 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     is read once its modification time is 3 seconds old, and the done file is deleted once the
     read is committed. See [Connectors](connectors.md).
 
+??? failure "A CSV source fails: `line N: a quote (") is opened and not closed before the end of the file (the file was not read)` (0.12.0)"
+    A quote in the file is never closed, so the rest of the file reads as one long field. Correct
+    the file at the source, from the line named. Nothing was deleted, also with `on_error: skip`.
+    Up to 0.11.0 the row could be accepted and everybody in the rest of the file counted as gone.
+
 ??? warning "A published configuration rolled back: `the new configuration did not start; restoring the previous one`"
     The engine saved and reloaded the new configuration but could not start with it: an LDAP
     target that refused its bind, or whose certificate it does not trust, a listen address in use,
@@ -2065,8 +2380,9 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     on this host. It wrote the previous configuration back and runs that one; nothing was exported
     with the new rules. The console shows the publish as failed and the version stays a draft.
     From 0.5.1 an LDAP or Active Directory directory that is only down does not roll a
-    configuration back: the engine starts with it, shows `target <name> UNREACHABLE`, and
-    connects once it answers (`syncd run --once` still fails at once).
+    configuration back, nor does, from 0.12.0, a SCIM or Entra ID service: the engine starts with
+    it, shows `target <name> UNREACHABLE`, and connects once it answers (`syncd run --once` still
+    fails at once).
 
     If the previous configuration does not start either, 0.5.1 logs `the previous configuration
     did not start either; trying it again` and tries it every 5 seconds, doubling up to a minute,
@@ -2093,21 +2409,38 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     allows. Nothing was deleted; other changes still flow. `syncd status` lists the scope, the
     count and since when; alert `SyncdDeletesHeld`.
 
+    **A source without a `deletion_threshold`** (0.11.0). From 0.11.0 a full read that finds more than
+    half of an object's records gone is held on every source, as if it set `percent: 50`. If a source
+    empties in the ordinary course, set `deletion_threshold: { percent: 100 }` on its connector. See
+    [Every full read has a guard](change-safety.md#every-full-read-has-a-guard).
+
+    **A streaming source** (syncrepl, a changelog, DirSync, a database stream). From 0.10.2 the hold
+    outlives a restart, which reads the source in full and judges again, and `syncd approve "source
+    <connector>/<object>"` has the stream read in full and applies what it finds gone. On 0.10.0 and
+    0.10.1 the hold vanished at the next restart with the records still in place, and an approval
+    applied nothing except on a PostgreSQL stream: after upgrading to 0.11.0 run `syncd reconcile`,
+    and see [Deletes held on a streaming source](change-safety.md#deletes-held-on-a-streaming-source).
+
+    **A truncate from Debezium** that is held cannot be released by an approval, because the object
+    never reads in full: its deletes wait for the next truncate. Set `percent: 100` on a Debezium
+    connector whose truncates should go through.
+
     **A truncated PostgreSQL table** (new in 0.5.0). A `TRUNCATE` of a table a stream follows is
     read as a full read that finds every row gone, so it lands here when the source connector has
-    a `deletion_threshold`; the source's line in `syncd status` also says `warning: truncated at
-    the source ...; read in full, N rows remain`. 0.4.1 ignored a `TRUNCATE`. A stream has no next
-    full read coming, so the approval brings one: `syncd approve "source <connector>/<object>"`
-    reads the table again at once and applies what that read finds gone. Run the same command
-    after repairing the table: the read finds nothing gone and the hold clears. Without a
-    `deletion_threshold` on the source, the deletes go through (subject to the publications'
-    thresholds): set one before you need it. The publication must publish truncates; the engine
-    warns at start (`the publication does not publish truncates`) when one made by hand does
-    not.
+    a `deletion_threshold`, and from 0.11.0 also without one; the source's line in `syncd status`
+    also says `warning: truncated at the source ...; read in full, N rows remain`. 0.4.1 ignored a
+    `TRUNCATE`. A stream has no next full read coming, so the approval brings one: `syncd approve
+    "source <connector>/<object>"` reads the table again at once and applies what that read finds
+    gone. Run the same command after repairing the table: the read finds nothing gone and the hold
+    clears. Up to 0.10.2, without a `deletion_threshold` on the source, the deletes go through
+    (subject to the publications' thresholds): set one before you need it. The publication must
+    publish truncates; the engine warns at start (`the publication does not publish truncates`)
+    when one made by hand does not.
 
     Find out why first: a source that came back empty or partial (a wrong filter, a failed view,
     an expired account) is the usual cause, and approving would delete real entries. If the
-    source is wrong, fix it; the next full read clears the hold. If the deletes are intended,
+    source is wrong, fix it; the next full read clears the hold (for a stream or a delta source,
+    `syncd approve "reread <connector>/<object>"` from 0.11.0). If the deletes are intended,
     approve them once: `sudo syncd approve "<scope>"`, with the scope exactly as `syncd status`
     shows it. For a publication, that also releases its other held changes (see
     [Held changes and change safety](#held-changes-and-change-safety)).
@@ -2135,6 +2468,39 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     connection was dropped on the way (a proxy or firewall idle timeout, a failover). A source
     whose secrets come from a vault (`vault`, `aws_secret`, `azure_keyvault`) reads them again at
     its restart. A REST source the service throttles shows `throttled=` in `syncd status`.
+
+??? warning "A source missed changes, or refuses its position for good"
+    A replication slot dropped and made again, a DirSync cookie the domain controller no longer
+    takes, a MongoDB server replaced, or a database restored from a backup: restarts do not fix it,
+    or the stream goes on without what lies between. From 0.11.0 have it read in full: `sudo syncd
+    approve "reread <connector>/<object>"`, or **Read in full again** on the source's row of the
+    console's engine page. Unchanged records write nothing, and the deletion thresholds judge what
+    is gone. The command answers once the read has started.
+
+    It is refused for a source with `mode: scrape`, which keeps no position; for Debezium, which
+    keeps its own (have it send its tables again); for a source being reread already; and for a
+    receiver of [signed packages](air-gap.md#signed-packages) (`syncd reconcile` on the sending side,
+    with `full_snapshots: true`).
+
+    Sources that may have missed changes under an earlier release, and should be read once after the
+    upgrade to 0.12.0, are listed in
+    [Upgrading from 0.11.0 to 0.12.0](install.md#upgrading-from-0110-to-0120). A SQL Server stream
+    whose database was restored or failed over to an earlier point notices it from 0.12.0 (`the
+    checkpoint is past the database's newest change ...; reading everything again`).
+
+??? warning "`warning: N entries have no <anchor> (the anchor): they were not read` (0.11.0)"
+    A full read of an LDAP or Active Directory source found entries in scope without the anchor
+    attribute. The engine cannot tell them apart, so it skips them, and because one of them may be
+    a person it holds already, such a read deletes nothing: a leaver stays until a read that skips
+    none. Up to 0.10.2 they were skipped without a word, and then deleted as unseen.
+
+    Find them with the source's base, scope and filter plus `(!(<anchor>=*))`, for example
+    `ldapsearch -b ou=People,dc=example,dc=com '(&(objectClass=inetOrgPerson)(!(uid=*)))' dn`. Give
+    them the anchor, or narrow the object's filter. A stream reads in full again by itself a day
+    later (from 0.12.0) until a read skips none; to have it at once, `syncd approve "reread
+    <connector>/<object>"`. On 0.11.0 a stream did not, and could keep leavers for good: read such a
+    source once after the upgrade. A database row or a MongoDB document without its anchor is
+    different: its record is deleted, as far as the thresholds allow.
 
 ??? warning "A source is stalled (`SyncdSourceStalled`)"
     It sent changes, but its checkpoint hasn't moved for 15 minutes. Check whether the engine is
@@ -2181,6 +2547,55 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     1. Nothing to do, if the move was a mistake.
     2. If the entry belongs somewhere else, change the publication's DN template, or the source
        data it is built from: otherwise the engine puts it back every time.
+
+??? failure "An export fails: `<dn> is held by another entry (its entryUUID is not the one exported there) ...: nothing was written; ...` (0.11.0)"
+    The entry syncd manages was moved or renamed in the target, and another entry was then made at
+    its old DN. (The id is the target's own: `objectGUID`, `nsUniqueId` or `entryUUID`.) From 0.11.0
+    the engine checks the id before it changes an entry it exported, and stops where it cannot tell
+    which entry is meant. Up to 0.10.2 the change was written to the other entry. The message says
+    where the exported entry is now, or that it is `not found by its id`.
+
+    Decide which entry should have the DN. If the other one should, change the publication's DN
+    template or the source data. If the managed one should, move or delete the other. Then `sudo syncd
+    retry`. A reconciliation, a full sync or a push does not help: each meets the same entry.
+
+    **Many at once, after the target lost its data.** The entries at the DNs can be ones syncd added
+    again itself, when the engine stopped before it had recorded their new ids. Check a few
+    (`createTimestamp` and `creatorsName`, or `whenCreated`); if they were made at the time of the
+    stop, delete them in the target, then `sudo syncd retry` adds them once more, with their groups.
+
+??? failure "A dead letter begins `outcome unknown: ...`, and `syncd retry` keeps it (`(1 kept: their outcome is unknown; ...)`) (0.11.0)"
+    An add to a REST service whose publication has no `rest.find`: the request was sent and the
+    answer was lost, or did not carry the id. The service may have made the resource, and a second
+    create could make a second account, so the engine sends neither the add nor a later write of
+    that entry by itself, not after a restart either. A write that a target gave no result
+    for, and a create that an engine of a pair gave up at the end of its lease, are treated the
+    same.
+
+    1. Look in the service for the resource, by the key the message names.
+    2. If it is there, delete it there, or add `rest.find` to the publication, so that the engine
+       can look it up and take it over. If it is not there, there is nothing to change.
+    3. Retry that one entity: `sudo syncd retry --publication <p> --entity <id>`, or **Retry** on the
+       dead letter in the console. To give up on it: `sudo syncd discard --publication <p> --entity
+       <id>`.
+
+    Add a `find` wherever the service can look a resource up by its key: such adds then recover by
+    themselves.
+
+??? warning "`the group's members cannot all be told` at the engine's start (0.11.0)"
+    The engine rebuilds each computed group's members at a start. Somebody whose person is gone, but
+    whose delete, disable or move is held or failed (`gone`), may still be a member in the target,
+    and so may somebody the group's filter failed for (`failed`). Until the engine can tell, it
+    writes only the members that join and leave, and the owner; it does not replace the member list,
+    move the group or delete it. Up to 0.10.2 it wrote the group without those people.
+
+    1. Deletes held: `syncd held <publication>`, then approve them, or put the source right.
+    2. Deletes that failed: `syncd dlq`, then `syncd retry`.
+    3. A filter that fails: the log says `group filter failed; the membership is left as it is`. Fix
+       the expression or the person's data; everybody is evaluated again at `syncd reconcile`.
+    4. None of these: `syncd push <publication>` writes the group whole. On 0.11.0 a leaver whose
+       entry was disabled or moved aside already kept the group waiting for ever; 0.12.0 does not
+       count such a leaver.
 
 ??? failure "An export fails: `find <dn> by its id: two entries have it (...)`"
     Two entries in the target share the id the engine looks entries up by: usually an entry
@@ -2231,7 +2646,9 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     column added made the source panic and restart; a column dropped, or added with `FIRST` or
     `AFTER`, shifted every value by one column, so anchors took another column's values and the
     next re-read upserted bogus records and deleted the real ones, for the life of the stream.
-    Upgrade before changing the schema of a table a stream follows. Where it happened, check the
+    Upgrade before changing the schema of a table a stream follows. Up to 0.11.0 a MySQL stream that
+    was behind and caught up over an `ALTER TABLE` could still take another column for the anchor:
+    have such a source read in full once after upgrading to 0.12.0. Where it happened, check the
     source's records and entities before approving any deletes held back by a
     `deletion_threshold`.
 
@@ -2281,7 +2698,11 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     grants.memberships.bases`, `group <dn> is one of the publication's computed groups: its filter
     decides its members`, or `the entity holds N membership grants already, the most
     grants.memberships.max_per_entity allows` (500 by default; from 0.7.0 ended grants no longer
-    count). `failed` is a write the target refused; the entity's next plan tries again. `held` is an
+    count). `failed` is a write the target refused; the entity's next plan tries again. `failed` with
+    `publication <name> no longer takes membership grants (grants.memberships): what the grant added
+    was not removed` (0.12.0): the grant ended, but its membership is still in the target. Put
+    `grants.memberships` back and the engine removes it, or remove the member by hand; up to 0.11.0
+    such a grant read `applied`. `held` is an
     export held by a change window, a threshold, a canary or report mode
     ([Held changes](#held-changes-and-change-safety)). See
     [Governance](governance.md#setting-a-publication-up-for-grants).
@@ -2301,6 +2722,11 @@ New in 0.5.0. How licensing works, its states and how to install a license are i
     `sam_account_name: { on_conflict: unique }` gives the second holder a counter instead (see
     [Unique sAMAccountName](change-safety.md#unique-samaccountname)). An initial password refused
     three times is a dead letter too (see [Passwords](#passwords)).
+
+    From 0.12.0 some SCIM and Entra ID writes that counted as done fail and are tried again: a grant
+    in a SCIM target for a person whose account is not there, a full write of a group while none of
+    its members is there yet, and a manager in Entra ID whose account was deleted. They were not done
+    before either. A group whose members are all gone for good fails until its membership changes.
 
     From 0.10.0 an LDAP write the directory refused as loaded (busy, unavailable, or an
     administrative limit reached) is sent once more after a short pause, and only a second refusal
@@ -2430,6 +2856,23 @@ New in 0.6.0. How the files move is in [Air-gapped synchronisation](air-gap.md),
     `on_gap: continue` goes on without waiting, with a warning, and leaves the entries as the
     files say until a snapshot puts them right.
 
+    **An inbox that several writers share.** From 0.12.0 each writer has its own place, so a missing
+    file holds up only the writer it belongs to. Up to 0.11.0 there was one place for the whole
+    inbox: a file whose name sorted before the last one read was never read, and `after_read: delete`
+    or `move` cleared it away. Have that writer send a snapshot.
+
+??? warning "Far side: `<file>: arrived after a file with a later name was read, so not read, and left in place; ...` (0.12.0)"
+    Files are read in the order of their names, and this one came too late. Have what it holds sent
+    again under a later name or in a snapshot, then remove it. Up to 0.11.0, and still at a start or
+    at `syncd run --once`, `after_read: delete` or `move` clears such a file away unread.
+
+??? warning "Far side: the source waits at a file whose `.done` never comes (`done_files: true`)"
+    Up to 0.11.0 a marker that could not be written, or that the engine stopped before writing, was
+    never written later. From 0.12.0 the connected side writes a missing marker at its next start or
+    attempt and shows the target as down while it cannot, and the far side's status names the file
+    it waits for. The connected side does not know of files from before the upgrade: check that the
+    file is whole, then create an empty `<file>.done` beside it.
+
 ??? failure "Far side: `<file> does not match <file>.sha256 (SHA-256 ..., expected ...): the file is damaged or still arriving; replace it to go on`"
     The file is damaged, or the transfer wrote it in place without a temporary name or done
     marker. The source stops at that file, with the error in `syncd status`, until it is replaced
@@ -2458,6 +2901,9 @@ New in 0.6.0. How the files move is in [Air-gapped synchronisation](air-gap.md),
     A snapshot is read as a full read, but one with no entries for the object, or whose search
     failed (`<file>: the search failed (result code N) ... nothing was deleted`), deletes nothing:
     far more often it is a wrong `base` or `filter`, or a failed export, than an empty population.
+    So does, from 0.12.0, a snapshot that ends early (`<file>: the snapshot has no searchResultDone,
+    so it may not hold every entry: nothing was deleted`): another tool that writes your snapshots
+    must end each search with a `searchResultDone` of result code 0.
     Check the object's `base`, `scope` and `filter` against the DNs the files carry. If the
     population really is empty, `allow_empty: true` lets the snapshot empty the source. Deletes a
     snapshot does make are subject to the deletion thresholds.
@@ -2487,6 +2933,13 @@ New in 0.6.0. How the files move is in [Air-gapped synchronisation](air-gap.md),
     says the engine runs `the file on this host`, and the console reports it. There is no
     break-glass flag. Other commands refused with `... needs the operate tier` come from a
     certificate listed under `read` only.
+
+??? failure "`syncd simulate`: `SimulateConfig needs the operate tier, ...` (0.11.0)"
+    From 0.11.0 a simulation needs the `operate` tier of the control API, where `read` was enough. It
+    reads the whole store in the one place where dry runs and assessments take turns. Only a client
+    certificate listed under `api.access.read` in strict access is affected, such as a monitoring
+    system's: list it under `operate` if it should simulate. See
+    [Control API access](operator-guide.md#control-api-access).
 
 ??? failure "`syncd correlation rebuild`: `RebuildView needs the configure tier, and this client certificate has operate (api.access on the engine's host)` (0.9.3)"
     A rebuild changes how a view correlates, as publishing a configuration does, so it takes
@@ -2554,8 +3007,11 @@ New in 0.6.0. How the files move is in [Air-gapped synchronisation](air-gap.md),
 ??? warning "Prometheus gets nothing from the engine"
     Metrics are off unless `api.metrics_listen` is set in `/etc/syncd/engine/engine.yaml`, and it
     cannot be set from the console. Set it, restart syncd, and check the log for `metrics
-    listening`. In the shipped alert rules, only `SyncdEngineDown` expects the scrape job to be
-    called `syncd`. See [Monitoring](operator-guide.md#monitoring).
+    listening`. In the shipped alert rules, `SyncdEngineDown` expects the scrape job to be called
+    `syncd`, and from 0.12.0 so does `SyncdEngineMissing`, which fires after 5 minutes without any
+    engine to scrape under that name: change it in both when your job has another, and load the rules
+    only where an engine is scraped. `SyncdConsoleDown` (0.12.0) expects `syncd-console` for the
+    console's metrics. See [Monitoring](operator-guide.md#monitoring).
 
 ## The master user record
 
@@ -2651,6 +3107,59 @@ from that release.
     emergency termination and an entry already leaving by a staged `deprovision` are not held.
     0.9.0 removes such entries at once, and adds them again when the answers arrive.
 
+??? warning "People in two sources do not become one entity"
+    A record joins the one entity its join rule finds, when that has no record of its source yet.
+    `syncd correlation explain --view <view> --source <connector/object> --anchor <anchor>` says
+    what each rule finds, and from 0.10.1 what keeps the record from it:
+
+    - **`it has a record of this source already (<anchor> on entity <id>)`**, waiting as `ambiguous`:
+      two records of the source have the same identifier (a second account, a row twice, a registry
+      that gave it twice). Correct the source or the registry; the waiting record joins by itself
+      once the other is gone.
+    - **`it holds another value of the must_agree attribute <attribute> than the record`**, waiting as
+      `conflict`. When it adds that the two differ only in letter case or in what `normalize` drops,
+      every person in both sources waits this way: a join rule ignores letter case, `must_agree` does
+      not. Flow the attribute in one form from every source (`uid: lower(source.uid)`) and publish.
+      Where case tells two people apart, set `case_insensitive: false` on the join rules instead.
+    - **Nothing waits, and there are two entities.** Two values that look the same can differ in a
+      space or in how an accent is written: add `normalize: [trim, nfc]` to the join rule. Or the
+      people were loaded before the view had its join rules. Rebuild the view in both cases
+      ([Rebuilding a view's correlation](master-user-record.md#rebuilding-a-views-correlation)).
+
+    Up to 0.11.0 a record that fitted two people went on waiting as `ambiguous` in a view with
+    `must_agree` when only one of them was left; from 0.12.0 it joins.
+
+??? failure "syncd's own registry gives no identifier: `issuance is suspended: ...`, or `authority \"...\" is not activated` (0.11.0)"
+    New people wait with a record error, and are asked about again every 5 minutes; people the
+    registry knows join as before. `sudo syncd registry status --resolver <connector/name>` shows
+    the state:
+
+    - **Not activated:** the authority waits for its decision record and a restore test. Once they
+      are approved: `syncd registry activate --resolver <connector/name> --decision-record <ref>
+      --restore-evidence <ref>`.
+    - **Suspended by itself:** its database was restored, copied or failed over, or an engine has
+      used identifiers it no longer has (`the registry is behind what an engine saw`). Do not
+      activate it straight away. List the identifiers the targets hold, run `syncd registry
+      reconcile --resolver <connector/name> --known <file> --evidence <ref>`, check the status, then
+      activate: otherwise an identifier could be given twice.
+    - **Suspended by hand** (`syncd registry suspend`): activate it again once the reason is dealt
+      with.
+
+    See [syncd's own registry](master-user-record.md#own-registry).
+
+??? warning "A person with a provisional identifier is not published: `a link proposal waits for a decision` (0.11.0)"
+    With `registry.external`, the external registry now names another identifier for this person than
+    the one syncd holds. syncd changes nothing until somebody decides.
+
+    1. `sudo syncd registry proposals --resolver <connector/name>` lists the proposals (`syncd
+       registry status` counts them as `pending links`).
+    2. Check with the external registry's owner that it is the same person. Then `sudo syncd registry
+       decide --resolver <connector/name> --proposal N --link --note "<why>"`, or `--keep` to keep
+       the identifier held. A proposal whose record changed since is refused as stale: list again.
+    3. After `--link`, `sudo syncd resolver ask <source> --all` has the engine take it at once.
+
+    See [Stewards of a registry](master-user-record.md#stewards).
+
 ??? failure "Records wait with the reason `registry`; `SyncdResolverFailing`, `SyncdResolverNoRecentSuccess` or `SyncdResolverWaitingAgeing`"
     The registry's stored procedure has not answered for the records' current values. `syncd
     status` gives each resolver's last error (`FAILING: ...`), last success and call times; `syncd
@@ -2708,7 +3217,7 @@ from that release.
     story. Another person: correct the registry or the source. The same person, with a corrected
     value: **Confirm key** on the record on the Correlation page, or `syncd identity confirm
     <view> <key> [--reason <why>]` (`--reason` is needed under `correlation.require_reason`:
-    without it, "view <view> requires a reason for each correlation decision"). On a view with
+    without it, `view <view> requires a reason for each correlation decision`). On a view with
     `correlation.four_eyes` the command is refused: **Confirm key** then proposes the
     confirmation, and another operator approves it.
 
@@ -2861,6 +3370,21 @@ from that release.
     be the first pod evicted under memory pressure. `values.yaml` sizes request and limit by the
     entities the engine holds (see [Sizing on Kubernetes](availability-and-sizing.md#sizing-on-kubernetes)).
 
+??? failure "`SyncdEngineMissing` fires on Kubernetes (0.12.0)"
+    Prometheus has had no engine to scrape for 5 minutes. `kubectl -n syncd get pods -l
+    app.kubernetes.io/component=engine` shows whether the pod is there: `Pending` (no node with the
+    memory it asks for, a volume in another zone; `kubectl describe pod` says which), or absent
+    because the StatefulSet was left at zero after a restore. When the engine runs, its metrics are
+    off or not scraped: turn `engine.metrics.prometheusRule` on only together with
+    `engine.metrics.serviceMonitor`. See
+    [Monitoring on Kubernetes](operator-guide.md#monitoring-on-kubernetes).
+
+??? failure "`helm upgrade --reuse-values` fails on a missing `startupProbe` value"
+    Values stored from a chart before 0.10.0 have no `console.startupProbe`, and those from before
+    0.5.5 no `engine.startupProbe`. Use `--reset-then-reuse-values` (Helm 3.14 or newer), which keeps
+    your values and takes the new chart's defaults for the rest. Chart 0.12.0 fills in what is
+    missing. See [Upgrade](install.md#helm-upgrade).
+
 ??? failure "The console pod restarts during an upgrade, before it listens"
     The console migrates its database before it listens, which after a release's migrations on a
     large database can take minutes, and a pod restarted in the middle starts the migration
@@ -2879,8 +3403,9 @@ from that release.
 ??? failure "The pods do not start: `ImagePullBackOff`, or `exec format error`"
     `ImagePullBackOff`: the tag is not in the registry the values name. A published release's
     images are on `ghcr.io/winllc` (`syncd:<version>`, `syncd-console:<version>` and their
-    `-fips` tags, amd64 and arm64; 0.10.0's are the newest at the time of writing), signed with
-    cosign; there is no `latest`. **There are no
+    `-fips` tags, amd64 and arm64; 0.11.0's are the newest at the time of writing), signed with
+    cosign; there is no `latest`. There are none for 0.10.1, whose release was not completed (take
+    0.10.2), and none for 0.12.0 yet. **There are no
     0.6.1 images or chart**: that tag's Container workflow failed building the amd64 binaries, so
     the job that pushes and signs was skipped. A chart taken from the source repository at
     `v0.6.1`, or `image.*.tag: 0.6.1`, asks for tags that do not exist: go to 0.7.0 (next entry),
@@ -2944,7 +3469,11 @@ from that release.
 
 ??? failure "The registration Job fails"
     `syncd-register` runs after each install and upgrade, and retries (12 times, for up to 15
-    minutes) while the engine or the console's database is not up yet. A failed Job stays, for its
+    minutes) while the engine or the console's database is not up yet. From chart 0.12.0 it may take
+    as long as the console may take to start and 5 minutes more, 65 minutes by default, so give `helm
+    upgrade` `--timeout 70m`. When Helm gave up first, the upgrade goes on by itself: wait until
+    `kubectl get job -n syncd syncd-register` shows it completed before you run `helm upgrade` again,
+    which deletes the Job, perhaps while it migrates. A failed Job stays, for its
     logs, until the next install or upgrade: `kubectl -n syncd logs job/syncd-register
     --all-containers` (with a pair, the containers are `register-0` and `register-1`, after the
     init container `rename`, new in 0.4.1). Usual causes: the console's database URL is

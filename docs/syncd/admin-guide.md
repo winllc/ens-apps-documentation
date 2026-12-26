@@ -12,8 +12,10 @@ Installing, upgrading and backing up are in the [Install guide](install.md) and 
 
 This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`,
 commit `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit
-`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and
-0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release); what each
+`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`),
+0.10.0 (tag `v0.10.0`, commit `987581d`), 0.10.2 (tag `v0.10.2`, commit `021e3bd`), 0.11.0 (tag
+`v0.11.0`, commit `feca3d6`, the latest release published) and 0.12.0 (commit `aab2c74`, not yet
+tagged or published at the time of writing, 26 December 2026); what each
 changes for administrators is at the end of this
 introduction. The biggest change for
 administrators since 0.4.1: roles are held as **assignments** that can be limited to an environment or an engine,
@@ -188,6 +190,49 @@ administrators:
   ([Settings that are not in the console](#settings-that-are-not-in-the-console)).
 - Roles and token scopes do not change; the database goes from schema 62 to 66.
 
+0.10.2 changes one thing on **Users**: when somebody else changed an account's roles since you
+opened its dialog, saving is refused (409) instead of undoing their change
+([Changing roles](#changing-roles-disabling-and-enabling)).
+
+0.11.0 brings, for administrators:
+
+- **A role on a registry**, `operator@registry:<authority>`, for the stewards who decide on a
+  [registry's](master-user-record.md#own-registry) people ([Scopes](#scopes)). Up to 0.10.2 no role
+  on one engine could be kept from deciding on people that other engines share.
+- **New pages with their own rights and audit actions**: [assessments](assessment.md),
+  [replays and Explain](replay.md), the [correlation workbench](master-user-record.md#correlation-workbench),
+  [parity comparisons](migrating-from-mim.md) and a person's
+  [relationships](relationships.md) ([Permissions matrix](#permissions-matrix),
+  [What is recorded](#what-is-recorded)).
+- **Terminating and reinstating people** is for administrators and governance administrators of
+  everything only ([Governance](governance.md#emergency-termination)).
+- **Simulations need the engine's `operate` tier** (they needed `read`): see
+  [What a designer can reach](#what-a-designer-can-reach).
+- The console's database goes from schema 66 to 75.
+
+0.12.0 closes two ways by which a designer could read more than they should, and changes what an
+administrator has to look after:
+
+- **Replace the environments' secret values that your designers must not know**, and change the
+  engine's passwords when people may edit configurations whom you would not give them
+  ([What a designer can reach](#what-a-designer-can-reach)).
+- **Look for a secret that was renamed**: up to 0.11.0 it was saved empty
+  ([Environments](#environments)).
+- **Check Git sync's address and files before the upgrade**
+  ([Configuration as code](config-as-code.md#when-the-branch-is-rewritten-or-the-address-changes)).
+- **The assistant** is new, and off. Its switch is a card on the **Users** page
+  ([The assistant](assistant.md)).
+- **A publish that the engine confirms late** is settled by the console itself: as published once
+  the engine runs the version, or as failed after ten minutes. Up to 0.11.0 it stayed
+  **publishing** until somebody opened the versions page. After a console stopped in the middle of a
+  publish, the next one to that engine is refused for two minutes at most, no longer ten.
+- **A busy console answers `503`** when it is checking other configurations, after 45 seconds, instead
+  of letting requests wait without end.
+- **What has begun is finished**: a password change, reset, unlock, publish or promotion runs to its
+  end and is recorded when the browser or a proxy closes the connection.
+- **Signing out** with unsaved edits asks first (before, they were lost whatever one answered).
+- Roles and token scopes do not change. The console's database goes from schema 75 to 112.
+
 ## Becoming an administrator
 
 The console keeps its own accounts in its PostgreSQL database. A **console administrator** is an
@@ -220,6 +265,11 @@ like any other one-time password, and `syncd-console admin reset-password` issue
 password the installer supplied keeps no such end (on Kubernetes the chart supplies the one it
 generates, so it has none either). Creating the account is recorded as
 `user.bootstrap`, with whether the password was generated, supplied or the development default.
+
+From 0.12.0 the first start fails, without making the account, when it cannot write
+`initial-admin-password`, and the next start makes it. Before, it could leave an administrator whose
+password nobody knew: such a console needs
+[`syncd-console admin reset-password`](#syncd-console-admin-reset-password).
 
 ### The navigation
 
@@ -261,7 +311,8 @@ task, which lists only the pages the account may use (see
 
 The console has seven roles (five before 0.7.0). An account holds one or more **role
 assignments**: each a role, and what it applies to (everything, one environment, one engine, or
-for `governance_admin` a governance scope). The assignments add up.
+for `governance_admin` a governance scope, and from 0.11.0 for `operator` a registry). The
+assignments add up.
 
 | Role | In short |
 |---|---|
@@ -290,6 +341,7 @@ Each assignment has a scope, written after the role in role maps and settings:
 | An environment | `operator@prod` | The engines running in that environment, and its values |
 | An engine | `designer@engine:hr-1` | That engine, wherever it runs; not its environment's values. `designer@engine:hr-1,hr-2` in a role map names several |
 | A governance scope | `governance_admin@governance:finance` | New in 0.7.0: the people and systems of one [governance scope](governance.md#delegated-administration), for `governance_admin` only. `governance_admin` is held on everything or on a governance scope, never on an environment or an engine, and `participant` on everything only. See below |
+| A registry | `operator@registry:<authority>` | New in 0.11.0, for `operator` only: deciding on the people of one [registry](master-user-record.md#own-registry), whichever engine they come through, and nothing else |
 
 - **An engine outside every assignment does not exist** for the account: it is in no list, and its
   pages and API answer `404`, as for an id never used. An action none of the account's roles allows
@@ -319,6 +371,15 @@ Each assignment has a scope, written after the role in role maps and settings:
   changes (from 0.8.0), relinking people without a source, and connected products. From 0.8.0
   the governance dashboard counts the administrator's scopes only (before, every scope). Such
   an assignment reaches no engine.
+- **A registry** (new in 0.11.0) is named by its authority: 1 to 64 letters, digits, `-` and `_`.
+  Every engine that uses a registry shares its people, so a merge, split or retirement is proposed,
+  approved, rejected and withdrawn only by somebody with `operator@registry:<authority>`, or with
+  `operator` or `admin` on everything; a role on one engine is not enough. The role gives nothing
+  else on any engine, so give a viewer or operator role beside it. When the console does not know
+  which registry an engine uses, only a role on everything decides. A token limited to an environment
+  or to engines decides on no registry. **Users** offers the registries the console knows
+  (`GET /api/v1/registries`, administrators of everything). See
+  [Stewards](master-user-record.md#stewards).
 - **Who counts as an administrator.** Only accounts with `admin` on everything manage accounts and
   settings, count for "the last admin cannot be demoted, limited to a scope or disabled" and for
   break-glass sign-in, and get the administrators' idle limit. An admin of an environment or an
@@ -355,6 +416,15 @@ environment) the role's assignment reaches; rows marked *everything* need the ro
 | **Sync now** from Git (*everything*) | ✓ | ✓ | | | |
 | Test a connection, browse a connector, read sample records, live preview | ✓ | ✓ | | | |
 | Simulate a version | ✓ | ✓ | | | |
+| From 0.11.0: profile a view's join keys, compare a version's join rules with those that run; make, read and delete [parity comparisons](migrating-from-mim.md) | ✓ | ✓ | | | |
+| From 0.11.0: read [assessments](assessment.md) and their findings, and the list of [replays](replay.md); open **Explain** for a person and download its evidence; look at a [registry](master-user-record.md#own-registry)'s person, reviews and proposals | ✓ | ✓ | ✓ | ✓ | ✓ |
+| From 0.11.0: start, cancel and expire assessments and replays (a replay with another configuration version needs designer too) | ✓ | | ✓ | | |
+| From 0.11.0: set up an assessment of one's own (starting it needs operator too) | ✓ | ✓ | | | |
+| From 0.11.0: reject a suggestion, take or give a waiting record (with a session), release it | ✓ | | ✓ | | |
+| From 0.11.0: decide on a registry's people | On everything | | On everything or on the registry | | |
+| **Read in full again** on a source, **Mark recovered** | ✓ | | ✓ | | |
+| From 0.12.0: ask [the assistant](assistant.md#who-is-offered-what) about a configuration (when it is on; with a session) | ✓ | ✓ | | | |
+| From 0.12.0: switch the assistant (*everything*) | ✓ | | | | |
 | Upload a module of custom functions; approve one (not one you uploaded) | ✓ | ✓ | | | |
 | Approve a version (not your own) | ✓ | ✓ | | | |
 | Publish a version; promote one to another environment (**Promote**, the API, `syncd config promote`; the role must reach every engine of the target environment) | ✓ | ✓ | | | |
@@ -413,7 +483,8 @@ your roles (operator@test, viewer@prod) allows this on …", or "this needs a ro
 everything; yours (…) are limited to an environment or to engines". From 0.5.1 such a refusal of a
 signed-in account is written to the audit trail as `access.denied` (the method, the path and the
 reason), at most once a minute per session, so a page that keeps asking does not flood the trail;
-0.5.0 recorded none. Refused sign-ins, refused reveals and refused API tokens (`api.token-refused`)
+0.5.0 recorded none. From 0.12.0 it is also recorded for an account with a role on a scope that asks
+for something outside it, which was refused before too but not always recorded. Refused sign-ins, refused reveals and refused API tokens (`api.token-refused`)
 are recorded too. Every action that is recorded carries the assignment that allowed it
 (`details.assignment`, such as `operator@prod`).
 
@@ -435,6 +506,9 @@ New in 0.7.0. Governance has permissions of its own; an admin on everything has 
 | See the people no identity source reads any more (`GET /api/v1/governance/unsourced`; new in 0.8.0) | ✓ | ✓ | ✓ | | |
 | Relink them to a source, previewed first (`POST /api/v1/governance/identity-sources/{isid}/relink-preview`, `.../relink`; `govern`; new in 0.8.0) | ✓ | ✓ | | | |
 | Mark one of them gone (`POST /api/v1/governance/identities/{gid}/mark-gone`; `govern`; new in 0.8.0) | ✓ | ✓ | | | |
+| From 0.11.0: terminate and reinstate people, preview a termination, mark an owner's part done, keep the emergency actions (`govern`, on everything only) | ✓ | ✓ | | | |
+| From 0.11.0: see a person's [relationships](relationships.md) (`governance:read`); preview and end one (`governance:write`); see what a termination reached (`governance:read`) | ✓ | ✓ | Reading | | |
+| From 0.12.0: see when what governance counts was read (`GET /api/v1/governance/freshness`, `governance:read`); [the assistant](assistant.md#who-is-offered-what) on the governance pages, when it is on | ✓ | ✓ | ✓ | | |
 | Remove an engine governance has records for, erasing them (`DELETE /api/v1/engines/{id}?force=true&confirm=<name>`; with a session; new in 0.8.0; see [Removing an engine](#removing-an-engine)) | ✓ | | | | |
 
 The table holds for roles on everything. `participate` and `view_governance` come with roles on
@@ -457,6 +531,42 @@ are refused (`409`); a proposed role version that changes nothing is refused (`4
 mining by an attribute nobody has is `400`. They are listed in the
 [API reference](api-reference.md#governance). How governance works is in
 [Governance](governance.md).
+
+### What a designer can reach
+
+A designer's checks make the engine read: **Test connection**, the schema browser, the live preview,
+simulations, dry runs, comparisons of join rules, replays with another version and assessments. 0.12.0
+limits what they can be made to show.
+
+- **Secret values of an environment.** Up to 0.11.0 a dry run of any kind gave the engine the
+  configuration with every secret value of its environment, and somebody with the designer role could
+  read the values that way, although the console does not show them. From 0.12.0 a secret value is
+  used only where the engine has it already: for a connector that it runs with the same server and
+  the same security settings, and in the `engine`, `api`, `passwords` and `hash_keys` sections and the
+  keys that it runs with. Elsewhere it reads `<secret name>`. A check that would have to connect
+  without the value answers `403`; a simulation or a comparison runs and a note says that a value was
+  left out, which a replay and an assessment do not say.
+    - **After the upgrade, replace the secret values that your designers must not know.** The audit log
+      shows who ran a dry run, not whether a value was shown.
+    - **A publish still gives the engine every value.** Before you replace one, have publishing need
+      somebody else's approval ([Configuration approval](#configuration-approval-four-eyes)), and look
+      at what a version's rules do with secret values. An error that an assessment or a replay reports
+      later is not masked.
+    - To try a new connector that needs a secret value, use
+      `syncd --env <file> test-connection <connector>` on the engine's host, or publish the connector
+      first.
+- **Files on the engine's host.** Up to 0.11.0 a designer could try a CSV or DSML connector on any file
+  that the engine's account can read, its passwords and keys included, and the audit log does not name
+  every file. From 0.12.0 a designer's checks read only the files that the running configuration
+  reads, others in the same directories, and the directories listed in the engine's `api.probe_paths`
+  ([Configuration](configuration.md#probe-paths)); the rest is `403`. If people may edit
+  configurations whom you would not give the engine's passwords, change those passwords and keys, and
+  run `syncd password rotate-key` once `syncd-capture` is upgraded.
+- **The `operate` tier** (from 0.11.0). Simulating, profiling join keys and comparing join rules need
+  `operate` of the engine's [control API](operator-guide.md#control-api-access), where simulating
+  needed `read`. The console's certificate has it (`configure`), and so does the command line's. Only a
+  certificate listed under `api.access.read` in strict mode that runs simulations is refused now
+  (`PERMISSION_DENIED`): list it under `operate`.
 
 ### Revealing sensitive attributes
 
@@ -497,7 +607,9 @@ reads the next ones, and **Find accounts** keeps those whose username or display
 you type, in any case (`GET /api/v1/users` with `limit`, `after` and `q`). At the top are five cards: **Local sign-in** (with the sign-in
 policy in effect), **Configuration approval**, **Banners** and **Message of the day**, described in
 the sections below, and **Support bundle** (see
-[Settings that are not in the console](#settings-that-are-not-in-the-console)).
+[Settings that are not in the console](#settings-that-are-not-in-the-console)). From 0.12.0, when
+[the assistant](assistant.md#stopping-it) is set up, a sixth, **Assistant**, stops it or limits what it
+may do, for every console on the database at once.
 Under them is the table of accounts:
 
 | Column | Shows |
@@ -520,7 +632,7 @@ Choose **New user** and fill in:
 |---|---|
 | **Username** | 1–64 characters: letters, digits, `.`, `_`, `@`, `-`. Must be unused |
 | **Display name** | Optional |
-| **Roles** | One row per assignment: a role, and **on everything**, **on an environment** or **on an engine** with its name (the field suggests the names); from 0.7.0, for **governance_admin**, also **on a governance scope**, with the scope's name. **governance_admin** and **participant** are refused on an environment or an engine (`... is held on everything only (scope all)`). **Add a role** adds a row; an account needs at least one, and holds at most 100. One row, **viewer** on everything, is preselected |
+| **Roles** | One row per assignment: a role, and **on everything**, **on an environment** or **on an engine** with its name (the field suggests the names); from 0.7.0, for **governance_admin**, also **on a governance scope**, with the scope's name; from 0.11.0, for **operator**, also a registry (see [Scopes](#scopes)). **governance_admin** and **participant** are refused on an environment or an engine (`... is held on everything only (scope all)`). **Add a role** adds a row; an account needs at least one, and holds at most 100. One row, **viewer** on everything, is preselected |
 
 **Create** shows a 20-character **one-time password** once. Give it to the user over a trusted
 channel; they must choose their own at the first sign-in. From 0.5.5 it is good for 7 days: past
@@ -535,7 +647,10 @@ record.
   **Save roles** applies them from the account's next request; the account stays signed in.
   Recorded as `user.update` with the roles before and after. For an account that signs in through
   an identity provider or a certificate, the dialog says that the roles are set from the role map at
-  each sign-in, so a change lasts until the next one.
+  each sign-in, so a change lasts until the next one. From 0.10.2 the save is refused (409, `...'s
+  roles were changed since you opened the account: open it again to see them`) when somebody else
+  changed them meanwhile; up to 0.10.1 the second save undid the first unseen. In the API that is the
+  optional `assignments_were` of `PATCH /api/v1/users/{id}`, the assignments as you read them.
 - **Disable**: after **Disable &lt;user&gt;?** is confirmed, the account can no longer sign in, by
   password, single sign-on or certificate, and its sessions end at once (a live status stream it has
   open stops too). **Enable** lets it back in.
@@ -563,7 +678,8 @@ password for a local account, good for 7 days (from 0.5.5; a sign-in with it aft
 and recorded as denied). It also clears the failed sign-in count, unlocks the account, and ends
 its sessions. From 0.5.5 it also revokes every [API token](#api-tokens) the account created: a
 reset is how an account whose password was lost or taken is given back, and what was made with the
-old password goes with it. Recorded as `user.password_reset`, with the tokens revoked
+old password goes with it. From 0.12.0 a reset stands also when the password is being changed at that
+moment; up to 0.11.0 the change could win, and the reset was lost. Recorded as `user.password_reset`, with the tokens revoked
 (`tokens_revoked`). On your own row the dialog offers **Change your
 password** instead: a reset would end this session too, with the one-time password on the screen. An
 account that signs in through single sign-on or a certificate has no console password and cannot be
@@ -989,6 +1105,10 @@ the same counts. **The grants already at the engine stay there**: the console ca
 tell it to remove them. End the assignments first, or remove the grants at the engine
 (`syncd grants`; see the [Operator guide](operator-guide.md#commands)).
 
+From 0.12.0 each database statement of a forced removal may run for up to 30 minutes, whatever
+`CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS` says. Up to 0.11.0 a removal in a larger installation could fail
+after 60 seconds. It is still one request, and more than 10,000 people were not measured.
+
 !!! warning
     Removing an engine deletes its version history from the console. Export the versions you want
     to keep first (**Export** on each version), or back up the console database.
@@ -1085,6 +1205,14 @@ or of that environment chooses **Edit**:
 | **Secret** | Sealed with the console's master key when saved and never shown again, not even to administrators. On **Edit**, a secret left blank keeps its stored value; typing replaces it. From 0.5.1 the stored secret survives unticking and ticking **Secret** again; unticking it with the value left blank is refused, since the sealed value cannot be shown |
 
 **Save** records `environment.changed`, with the keys added, removed and changed, never a value.
+
+From 0.12.0 the card asks for the value when the key of a stored secret is renamed, and refuses a key
+that is given twice, a new environment with the name of an existing one (it replaced that one's
+values), and a save when somebody else saved the environment meanwhile. **Up to 0.11.0 a renamed secret
+was saved empty**, and the next publish gave the engines an empty value: look through the environments
+for secrets whose key was changed, and type them again. A NUL character in a value is answered `400`
+with the value's name.
+
 An environment no engine runs in can be removed with the bin button, after a confirmation
 (`environment.removed`).
 Engines that are given no environment run in `default`, which needs no entry here.
@@ -1177,7 +1305,15 @@ settings are:
   **Sync now** is for designers and admins on everything (and API tokens with no limit). Nothing is
   taken in while an engine named in `CONSOLE_CONFIG_GIT_ENGINES` is not registered; the card says
   so, and administrators see a notice on the **Engines** page.
-- Audited: `config.git-synced` per commit, `config.git-failed`, and `config.git-refused` when an
+- From 0.12.0 it follows a changed address and a rewritten branch, and the card keeps the reason for a
+  commit that was not taken in or published until a later one is. **Before the upgrade, check the
+  address, the branch's configuration and the environment files**: the first pass may take in commits
+  that the old release passed over, publish them with `publish`, and set the plain environment values
+  again. If you changed an `https://` address and its token on a console that kept its clone, the old
+  host was sent the new token: replace it. See
+  [When the branch is rewritten or the address changes](config-as-code.md#when-the-branch-is-rewritten-or-the-address-changes).
+- Audited: `config.git-synced` per commit (from 0.12.0 also with `cloned_anew` for a new clone, and
+  `last_commit_gone` when the last commit it knew is gone), `config.git-failed`, and `config.git-refused` when an
   environment file carries a secret (also a webhook event).
 - The `git` program does the work. The console's image carries git and ssh; a packaged console
   needs `git` installed (the packages recommend it). The clone is kept under the console's data
@@ -1229,6 +1365,11 @@ Mail goes through an outbox in the console database: a message waits while the r
 is retried (from a minute, doubling to an hour) for a day, then given up, which raises the
 `report.failed` [webhook](webhooks.md) event. Only one console replica sends a due report, however
 many run.
+
+From 0.12.0 the console waits five minutes for the relay to accept a message, or
+`CONSOLE_SMTP_TIMEOUT_SECONDS` when that is longer. It gave up after 30 seconds and sent the same mail
+again and again to a relay that scans attachments first; one that needs longer than the wait still
+gets it again. A report's file stops at 15 MB, on a share too, and the mail and `report.sent` say so.
 
 !!! note "Limits"
     The console's SMTP client speaks STARTTLS or SMTPS, with AUTH PLAIN or AUTH LOGIN; a server
@@ -1391,6 +1532,13 @@ minutes of failures the console records an `audit.delivery-failed` alert, and
 | `ENS_AUDIT_SYSLOG_HOST`, `ENS_AUDIT_SYSLOG_PORT`, `ENS_AUDIT_SYSLOG_PROTOCOL`, `ENS_AUDIT_SYSLOG_FACILITY` | unset; `514` (`6514` for TLS), `tcp`, `local0` | Syslog, RFC 5424, over `udp`, `tcp` or `tls` |
 | `ENS_AUDIT_RETENTION_DAYS` | `0` (keep for good) | Remove events older than this, once a day: only events every enabled output has delivered, never the newest. Each run is recorded as `audit.pruned`, from 0.5.1 in the same transaction as the delete. From 0.9.4 a run deletes 50,000 events per transaction, oldest first, each chunk with its own `audit.pruned` |
 
+From 0.12.0 the console looks at a syslog connection (`tcp`, `tls`) before each batch and opens a new
+one when it was closed or unused for a minute. Up to 0.11.0, events sent after the receiver was
+restarted, or after a firewall dropped a quiet connection, could be lost while they counted as
+delivered. Syslog has no acknowledgement, so what is on its way while a receiver goes down can still be
+lost: a gap in `seq` at the receiver shows it, also from before the upgrade, and an export of the
+trail has those events as far back as retention keeps them.
+
 The Splunk and syslog TLS connections trust the public roots. A SIEM can also pull events:
 `GET /api/audit/events?after=<seq>` (or `/api/v1/audit/events`), with an
 [API token](#api-tokens) that has `audit:read`, or an admin's or auditor's session. See
@@ -1433,9 +1581,15 @@ The Splunk and syslog TLS connections trust the public roots. A SIEM can also pu
 | `webhook.created`, `webhook.changed`, `webhook.deleted`, `webhook.secret-rotated`, `webhook.test-sent` | Webhooks (URLs as scheme and host only) |
 | `password.self_service` | Self-service password changes and their refusals (from 0.5.1 a user name holding control characters is refused and recorded escaped) |
 | `support.bundle-exported` | The console's support bundle downloaded |
+| `config.compare_rules`, `explore.key_profile`, `correlation.suggestion.rejected`, `.restored`, `correlation.assignment.assigned`, `.released` | From 0.11.0: the [correlation workbench](master-user-record.md#correlation-workbench): join rules compared, join keys profiled, suggestions rejected or offered again, waiting records taken, given or released |
+| `registry.person.read`, `registry.proposal.proposed`, `.approved`, `.rejected`, `.withdrawn`, `.expired`, `.unknown` | From 0.11.0: a [registry](master-user-record.md#own-registry)'s person looked at, and the decisions on its people |
+| `engine.assessment.start`, `.cancel`, `.expire`, `.findings`, `engine.assessment.draft.save`, `.draft.delete` | From 0.11.0: [assessments](assessment.md), their findings read or downloaded, and the setups saved |
+| `explore.explain`, `engine.replay.start`, `.read`, `.cancel`, `.expire` | From 0.11.0: a person explained over an interval, and [replays](replay.md) |
+| `migration.parity.create`, `.read`, `.delete` | From 0.11.0: parity comparisons; a read is recorded when it shows keys and values |
+| `assistant.run`, `assistant.proposal.create`, `.confirm`, `.discard`, `settings.assistant` | From 0.12.0: [the assistant](assistant.md#what-is-kept-and-audited): its runs and prepared changes, never what was asked, and its switch |
 | `audit.format-upgraded`, `audit.verified`, `audit.pruned`, `audit.delivery-failed`, `audit.delivery-recovered` | The trail itself: the switch to `ens-audit/1`, a broken chain found by **Verify chain**, retention, outputs failing and recovering |
 | `password.reset`, `account.unlocked`, `password.reset_link.created` | New in 0.7.0: resets and unlocks from **My password** and reset links, and the links sent, with how the person proved who they are |
-| `governance.*` | New in 0.7.0: everything governance decides and does (assignments, requests and approvals, reviews, policies, roles, lifecycle, deliveries to the engines such as `governance.delivery.redelivered`, reports exported); from 0.8.0 also identity sources' people marked, relinked and marked gone, exclusions and skips of roles, escalations and hand-overs of approvals; from 0.10.0 a system's settings change is `governance.system.updated` (it was `governance.system.created`: update SIEM rules and saved filters), and a manual inventory run records `governance.inventory.requested` with who asked; the full list is in [Governance](governance.md#audit) |
+| `governance.*` | New in 0.7.0: everything governance decides and does (assignments, requests and approvals, reviews, policies, roles, lifecycle, deliveries to the engines such as `governance.delivery.redelivered`, reports exported); from 0.8.0 also identity sources' people marked, relinked and marked gone, exclusions and skips of roles, escalations and hand-overs of approvals; from 0.10.0 a system's settings change is `governance.system.updated` (it was `governance.system.created`: update SIEM rules and saved filters), and a manual inventory run records `governance.inventory.requested` with who asked; from 0.11.0 relationships ended and terminations' owner tasks and emergency actions; from 0.12.0 tickets told of a withdrawn task; the full list is in [Governance](governance.md#audit) |
 
 Some changes and their records are written in one transaction, so if the audit trail cannot be
 written the change is refused ("the audit log cannot be written, so this was not done"): account
@@ -1462,7 +1616,9 @@ checks an export or an audit file.
   `ens-audit/1` events).
 - **After retention**, the result says from which `seq` the chain was checked. From 0.5.1 events
   missing from the start that no `audit.pruned` record accounts for break the chain: they were
-  deleted around retention, not by it.
+  deleted around retention, not by it. Up to 0.11.0 a check could report a broken chain that was not
+  broken when retention removed events while it ran; from 0.12.0 it goes on from where the kept log
+  starts.
 
 The chain shows edits and removals of entries that have later entries after them. Removing the
 newest entries leaves a shorter chain that still verifies on its own. To catch that, the console
@@ -1488,9 +1644,10 @@ neither). The result is one of:
 
 ## Command-line administration (`syncd-console admin`)
 
-`syncd-console` has six administration commands besides `serve` (the default): `reset-password`,
-`register-engine`, `rename-engine`, and, new in 0.5.0, `license`, `config-signing-key` and
-`wrap-master-key`; from 0.7.0 also two [governance commands](#syncd-console-governance). They connect to the console database (or, for `wrap-master-key`, its key file)
+`syncd-console` has seven administration commands besides `serve` (the default): `reset-password`,
+`register-engine`, `rename-engine`, new in 0.5.0 `license`, `config-signing-key` and
+`wrap-master-key`, and new in 0.12.0 `assistant` (see
+[Stopping it](assistant.md#stopping-it)); from 0.7.0 also two [governance commands](#syncd-console-governance). They connect to the console database (or, for `wrap-master-key`, its key file)
 directly, so they need the console's settings: run them on the console host as the `syncd-console`
 user, with the console's environment file.
 
@@ -1519,7 +1676,9 @@ identity provider and every break-glass password are unavailable.
 
 Like the **Users** page, it refuses an account that signs in through single sign-on: a password
 would let it sign in without the identity provider (and its multi-factor authentication).
-`--allow-single-sign-on` gives such an account a password anyway, for recovery while the provider
+From 0.12.0 the command does everything or nothing, and is refused when its audit record cannot be
+written; before, one that stopped half way could set the new password and leave old sessions and API
+tokens valid. `--allow-single-sign-on` gives such an account a password anyway, for recovery while the provider
 is down. The account can then sign in with the password as well as through the provider, until
 it is disabled.
 
@@ -1669,6 +1828,8 @@ by a line naming the setting: "a comment at the end of the line becomes part of 
 | `CONSOLE_REPORTS_*`, `CONSOLE_EXPORTS_MAX_ROWS`, `CONSOLE_SMTP_*` | [Scheduled reports and mail](#scheduled-reports-and-mail) |
 | `CONSOLE_SELF_SERVICE_ENGINE` | [The self-service password page](#the-self-service-password-page) |
 | `CONSOLE_ESCALATION_KEEP_RESOLVED_DAYS`, `CONSOLE_CORRELATION_CSV_KEEP_DAYS`, `CONSOLE_CORRELATION_DISMISSAL_GRACE_DAYS` | From 0.9.0: how many days resolved escalation tickets (180), CSVs of correlation decisions (30) and dismissals no escalation scan has seen waiting (7) are kept; 0 keeps for ever. See [Configuration](configuration.md#escalation-records) |
+| `CONSOLE_CORRELATION_REJECTION_KEEP_DAYS`, `CONSOLE_CORRELATION_ASSIGNMENT_KEEP_DAYS` | From 0.11.0: how many days a rejected suggestion (365; after that it is made again) and who looks after a waiting record (90) are kept; 0 keeps for ever. See [Configuration](configuration.md) |
+| `SYNCD_ASSISTANT_*` | From 0.12.0: [the assistant](assistant.md#turning-it-on), off unless set |
 | `SYNCD_FIPS_MODE` | FIPS mode, which changes password hashing |
 | `SYNCD_FIPS_ALLOW_WASM_FUNCTIONS` | In FIPS mode, accept modules of custom functions (refused by default; set it on the engine too). See [Computed attributes and rules](rules.md#custom-functions-in-webassembly) |
 
@@ -1680,8 +1841,21 @@ The console's part of a support bundle (its version, settings with secret values
 database migrations applied, and the registered engines with whether each answers; no credentials
 and no entity data) is **Download support bundle** on the **Users** page's **Support bundle** card
 (new in 0.4.1), or `GET /api/v1/admin/support-bundle` (administrators of everything, signed in). It is a `.tar.zst`
-archive, recorded as `support.bundle-exported`. On a host, `syncdctl support-bundle` collects the
+archive, recorded as `support.bundle-exported`. **Look inside a bundle before you send it.** The
+engine's own bundle has, from 0.11.0, the DNs and quoted values in its error texts replaced by `<dn>` and
+`<value>` (up to 0.10.2 they were copied as they were), but a value that a target repeats without quotes is
+not recognised. From 0.12.0 the console asks up to eight engines at a time, so that several that do not
+answer no longer keep the bundle from arriving. On a host, `syncdctl support-bundle` collects the
 same from the host beside the engine's own bundle; see the [Operator guide](operator-guide.md).
+
+**What the console deletes by itself**, besides the audit log's retention: delivered webhook events after
+14 days, the records of the settings above, and [parity comparisons](migrating-from-mim.md) 30 days after they
+were made. Those hold values of people. Up to 0.11.0 they went only when somebody opened that engine's
+Parity page or made another comparison; from 0.12.0 at the console's start and once a day, but not with
+`CONSOLE_WEBHOOKS_ENABLED=false`.
+
+A stopping console finishes the requests under way and pushes the versions just saved to Git. From 0.12.0
+it is given 45 seconds before it is killed, not 30.
 
 ### The master key
 

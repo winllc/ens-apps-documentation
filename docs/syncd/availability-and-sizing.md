@@ -25,8 +25,11 @@ Neither changes the store's format or the console's schema.
 
 0.8.0, 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), 0.9.1
 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`,
-commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit
-`987581d`, the latest release) are noted where they change this page; it has not otherwise been read through again. 0.8.1 fixes lock-ups
+commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`), 0.10.0 (tag `v0.10.0`, commit
+`987581d`), 0.10.2 (tag `v0.10.2`, commit `021e3bd`), 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the
+latest release published) and 0.12.0 (commit `aab2c74`, not yet tagged or published at the time of
+writing, 26 December 2026) are noted where they change this page; it has not otherwise been read
+through again. 0.8.1 fixes lock-ups
 under load at governance's scale (a first projection pass that grew with the square of the people,
 saves waiting on it): see [Sizing the console for governance](#sizing-the-console-for-governance).
 0.9.0 adds the [master user record](master-user-record.md): the registry's calls, the identity
@@ -53,6 +56,15 @@ engine requests the memory it is limited to and the console's limit is 1Gi
 store's health ([The memory limit](#the-memory-limit)); the store keeps format 2 but a rollback to 0.9.4
 takes the upgrade's backup, and the console's schema goes from 62 to 66
 ([Rolling back an upgrade](#rolling-back-an-upgrade)).
+0.10.2 changes nothing here. 0.11.0 carries the thresholds' window across a takeover and keeps a
+list of the sources that need their data sent again
+([What happens on failover](#what-happens-on-failover)), and adds
+[recording for a replay](replay.md), which takes disk ([What drives the size](#what-drives-the-size)).
+0.12.0 sends a pair's first copy file by file, repairs the `file` lease
+([The active/passive pair](#the-activepassive-pair)), takes a failed backup again and reads a
+large one back from S3 ([What to keep, and where](#what-to-keep-and-where)), gives a stopping
+console 45 seconds, and says when the engine runs out of open files. The console's schema goes
+from 66 to 75 in 0.11.0 and to 112 in 0.12.0; the store's format stays 2.
 
 ## Sizing
 
@@ -91,9 +103,10 @@ takes the upgrade's backup, and the console's schema goes from 62 to 66
 | Persisted timers | In the store, keyed by due time: one per entity with an effective date or a leaver stage ahead, and a few per publication. Their count is kept in memory, not the timers | |
 | Data-quality failures | Per failing entity, the checks it fails with their messages, in memory and in the store | A view's `quality` checks |
 | Publishing a configuration | Recomputes every entity a page at a time: a few hundred MiB more, not a copy of every entity | |
-| Simulations | Run beside the engine on a copy of its store (hard links), with their own indexes and write buffers. Allow about 0.7 GiB per million entities, and about half the store's size on disk, while one runs. One runs at a time | |
+| Simulations | Run beside the engine on a copy of its store (hard links), with their own indexes and write buffers. Allow about 0.7 GiB per million entities, and about half the store's size on disk, while one runs. One runs at a time. From 0.11.0 one is refused, or stopped, when it would leave less than 1,024 MiB free where the store is | `SYNCD_DRY_RUN_MIN_FREE_MB` in the engine's environment |
+| Recording for a replay (from 0.11.0) | Off unless configured. A journal in the store: about 280 bytes per change before compression for people with ten attributes, 268 MiB per million changes. Base copies under `<data_dir>/replay/bases/`: each shares the store's files until they are rewritten, so it costs little at first and at worst as much as the store; about six are kept with the defaults. Backups do not include them | `engine.replay`: `keep_days` (30), `base_every_hours` (168) |
 | Backups | A store checkpoint (hard links, little disk) under the data directory while the archive is streamed; no temporary copy of the archive. CPU for the zstd compression | `engine.backup.every_secs` |
-| HA snapshots | From 0.5.0 a snapshot is a store checkpoint with a manifest of its files (sizes and SHA-256). The active engine keeps the newest two under `<data_dir>/ha/snapshots/` as hard links to the store's files, so they take the space of the files the store has replaced since. The passive engine keeps the newest one it received, a full store beside its own. The first is sent whole; after it, only the files the passive engine lacks (11 KB instead of 431 KB in the end-to-end test at 3,000 people). Larger stores were not measured | `engine.ha.snapshot_every_secs` (60; 300 before 0.5.0) |
+| HA snapshots | From 0.5.0 a snapshot is a store checkpoint with a manifest of its files (sizes and SHA-256). The active engine keeps the newest two under `<data_dir>/ha/snapshots/` as hard links to the store's files, so they take the space of the files the store has replaced since. The passive engine keeps the newest one it received, a full store beside its own. The first is sent whole (from 0.12.0 file by file, before as one archive); after it, only the files the passive engine lacks (11 KB instead of 431 KB in the end-to-end test at 3,000 people). Larger stores were not measured | `engine.ha.snapshot_every_secs` (60; 300 before 0.5.0) |
 | HA password queue | From 0.5.0 the passive engine keeps a copy of the active one's password queue in `<data_dir>/ha/password-queue.replica`, sealed as in the store | `engine.ha.password_replication_wait_ms` (2000) |
 | Grants (from 0.7.0) | Each grant the console sends is kept in the store, in column families of its own, with an index by when its state changed; the snapshots and backups carry them. Grants that ended are forgotten seven days after they ended, once the console has read that they did. The console sends them 500 to a call (the engine takes up to 2,000). Not measured on the engine | A publication's `grants` |
 | Inventories (from 0.7.0) | For the console's entitlement catalog, the engine reads a publication's target a page at a time (its accounts, its groups, each group's members) and keeps nothing of it. How long it takes is the target's time to list everything; by default the console asks for each system once a day | A publication's `grants.inventory` |
@@ -384,6 +397,12 @@ How to check and adjust:
   shipped rules alert at 15 % and 5 % free (`SyncdDiskSpaceLow`, `SyncdDiskSpaceCritical`), on a
   failed flush or compaction (`SyncdStoreBackgroundErrors`) and on writes RocksDB slows or stops
   (`SyncdStoreWritesSlowed`); see [Troubleshooting](troubleshooting.md).
+- **Open files.** The engine keeps all of its store's files open, about 16 per gigabyte. At the
+  limit it can write nothing more, and does not start again. The systemd unit sets 65536; a
+  container has its runtime's limit, often 1024, which a store of more than about 40 GB outgrows:
+  raise it on the nodes (`LimitNOFILE=` of the containerd or CRI-O service), since Kubernetes has
+  no setting for it. From 0.12.0 the engine warns when it starts with a low limit, and
+  `SyncdOpenFilesNearLimit` fires above 80 % (`process_open_fds` against `process_max_fds`).
 - **A stuck run loop.** From 0.10.0 `syncd_loop_last_turn_timestamp_seconds` and the alert
   `SyncdLoopStalled`; `syncd_source_queue_events` against `syncd_source_queue_capacity` shows
   the sources' changes piling up behind it.
@@ -462,7 +481,8 @@ The [Helm chart](install.md#install-with-helm) gives the engine's pod:
 | `engine.startupProbe` | `periodSeconds: 5`, `failureThreshold: 120` | New in chart 0.5.5: how long the engine may take to start (10 minutes by default) before Kubernetes restarts it. The control API listens once the store is open, and after a release that changes the store's format, once it is migrated: raise `failureThreshold` for such an upgrade of a large store |
 | `engine.minReadySeconds` | `0` | New in chart 0.5.5: how long a new engine pod must stay ready before it counts as available. A rollout of a pair moves on to the other pod only then |
 | `console.resources` | 100m CPU, `128Mi` requested; `1Gi` limit (`512Mi` before chart 0.10.0) | Enough for the console alone without governance; with it, not measured (see [Sizing the console for governance](#sizing-the-console-for-governance)): watch the pod's memory against the limit. A governance import of the largest file accepted takes about 700 MiB above the console's idle size while it is read |
-| `console.startupProbe` | `periodSeconds: 10`, `failureThreshold: 360` | New in chart 0.10.0: how long the console may take to start (an hour) before Kubernetes restarts it. It listens once its database is migrated |
+| `console.startupProbe` | `periodSeconds: 10`, `failureThreshold: 360` | New in chart 0.10.0: how long the console may take to start (an hour) before Kubernetes restarts it. It listens once its database is migrated. From chart 0.12.0 the registration Job waits as long, and 5 minutes more, so give `helm upgrade` `--timeout 70m`, and more when you raise this |
+| `console.terminationGracePeriodSeconds` | `45` | New in chart 0.12.0: how long a stopping console may take (see [What else keeps syncd running](#what-else-keeps-syncd-running)) |
 
 The memory limit acts as `MemoryMax` does on a host: past it the kernel stops the engine, and
 Kubernetes restarts the pod from its last commit. The engine reports the limit as
@@ -492,15 +512,19 @@ expansion (`kubectl get storageclass <class> -o jsonpath='{.allowVolumeExpansion
 
     ```bash
     kubectl delete statefulset -n syncd syncd-engine --cascade=orphan
-    helm upgrade syncd oci://ghcr.io/winllc/charts/syncd -n syncd --reuse-values \
-      --set engine.persistence.size=50Gi
+    helm upgrade syncd oci://ghcr.io/winllc/charts/syncd --version <version> -n syncd \
+      --reuse-values --set engine.persistence.size=50Gi
     ```
 
+    `<version>` is the one installed (`helm list -n syncd`): without it Helm takes the newest
+    chart, and upgrades syncd too.
+
 Without volume expansion, the store moves to a new volume through a backup: back the engine up,
-delete the StatefulSet and the engine's claims, run `helm upgrade` with the new size, scale the
-engine to zero at once (`kubectl scale statefulset -n syncd syncd-engine --replicas=0`), restore
-the backup into the new volume as [Backups on Kubernetes](#backups-on-kubernetes) says, and scale
-it up again. The source repository's KUBERNETES.md documents this from 0.5.5.
+delete the StatefulSet and the engine's claims, run `helm upgrade` with the new size and the
+installed `--version`, scale the engine to zero at once (`kubectl scale statefulset -n syncd
+syncd-engine --replicas=0`), restore the backup into the new volume as [Backups on
+Kubernetes](#backups-on-kubernetes) says, and scale it up again. The source repository's
+KUBERNETES.md documents this from 0.5.5.
 
 ## High availability
 
@@ -518,7 +542,11 @@ engine: it runs the sources and the exports. The other is passive:
 - it keeps a warm copy of the store: every `snapshot_every_secs` (60 from 0.5.0; 300 before) the
   active engine takes a consistent checkpoint of its store, with its key material and
   configuration file, and the passive engine pulls it over the control API (mutual TLS). From
-  0.5.0 only the files it does not hold yet are sent, after the first. From 0.9.4 the passive
+  0.5.0 only the files it does not hold yet are sent, after the first. **From 0.12.0 the first
+  copy, too, comes file by file**, in place of one archive of the whole store, once both engines
+  run it: a passive engine of 0.11.0 still asks for the archive. A first copy that is cut off
+  starts again at the next pull, and a snapshot that cannot be taken in file by file is asked for
+  as one archive. From 0.9.4 the passive
   engine loads the CA and the secrets again only when a new snapshot arrives; before, it did so
   every five seconds, at the cost of two key derivations of 600,000 iterations each, and a KMS
   call when the passphrase is wrapped by one;
@@ -532,7 +560,7 @@ engine: it runs the sources and the exports. The other is passive:
 | Lease backend | Where | Expiry judged by | For |
 |---|---|---|---|
 | `postgres` | A row per pair in the table `syncd_lease`, taken and renewed in one statement that succeeds only for its holder or over an expired row. The console's database works (its migrations create the table); in another, the engine creates it if its role may | The database's clock | Production, on hosts and on Kubernetes |
-| `file` | A file on a file system both hosts share, locked while it is read and written | The hosts' clocks: keep them in NTP sync | Tests and simple setups |
+| `file` | A file on a file system both hosts share, locked while it is read and written | The hosts' clocks: keep them in NTP sync | Tests and simple setups. Up to 0.11.0 a renewal held up by the file system could overwrite the lease of the engine that had taken over since, so that both took themselves for the active one; from 0.12.0 a late renewal does nothing. Not tested on a mount that hangs |
 | `kubernetes` (new in 0.5.0) | A `coordination.k8s.io/v1` Lease object, written with the `resourceVersion` it read, so the API server refuses the second of two writes | Each engine's own clock: an engine takes the lease once the object has stood unchanged for its whole duration as it saw it, so the nodes' clocks need not agree. From 0.5.1 a clock NTP cannot step | Pairs on Kubernetes, so that they depend on nothing but the cluster's API. Tested in kind (the release's CI), not on a cloud cluster |
 
 - **TTL.** `engine.ha.lease.ttl_secs`, 15 by default, at least 3. The holder renews every third
@@ -604,7 +632,12 @@ again:
 - **Debezium sources are the exception:** Debezium keeps its own position and moves on once an
   engine answered, so what the old engine took in after its last snapshot is not sent again.
   After a takeover, have Debezium send the tables again with an incremental snapshot (an
-  `execute-snapshot` signal through its signal table); the engine skips what it already has. From
+  `execute-snapshot` signal through its signal table); the engine skips what it already has.
+  **From 0.11.0** the engine keeps each such source as `recovery required` in `syncd status` and
+  on the console's engine page, across restarts, and holds what the thresholds judge for the
+  views it feeds, until somebody says that it was sent again: `sudo syncd approve "recovery
+  <connector>/<object>"`, or **Mark recovered**. A restore from a backup does the same. From
+  0.12.0 the metric `syncd_source_recovery_required` tells of it. From
   0.5.5 the engine that takes over logs a warning naming those sources (`taking the pair over:
   changes the other engine took from Debezium after its last snapshot are not sent again; ...`);
 - a `dsml` target (from 0.6.0) numbers its files from the snapshot's sequence number, so its next
@@ -623,10 +656,18 @@ again:
 
 **Thresholds after a takeover.** From 0.9.3 an engine that restarts carries on with the
 deletion, modification and add thresholds' window of its last run, if it changed less than an
-hour before, so a mass change streamed across a restart is judged whole. An engine that takes a
-pair over does not: the other engine's counts, in the snapshot, are dropped, and it counts from
-zero. A mass change streamed across a takeover is therefore judged in two parts, each against
-the threshold, as every restart was up to 0.9.2.
+hour before, so a mass change streamed across a restart is judged whole. **From 0.11.0 so does an
+engine that takes a pair over**, with the other engine's window from the snapshot (its log:
+`thresholds: carrying on with the last run's window`, with `takeover=true`); the age is measured
+without comparing the two hosts' clocks. Where the window is not known (a snapshot from before
+0.9.3, or a view fed by a Debezium source that needs its data sent again), what a threshold judges
+is held until `sudo syncd approve "publication <name>"` or until the sources go quiet. An engine
+of 0.10.2 or older that takes over drops the counts and starts from zero, so a mass change
+streamed across the takeover is judged in two parts.
+
+**A target that is down.** From 0.12.0 a SCIM or Entra ID target that does not answer when an
+engine starts or takes over is reported `UNREACHABLE` (`SyncdTargetDown`) and connected later, as
+an LDAP one has been since 0.5.1; up to 0.11.0 it kept the engine from starting.
 
 So nothing is lost, Debezium sources and `dsml` targets aside, but a takeover after a long
 interval has more to read and reconcile. From 0.5.0
@@ -658,7 +699,8 @@ engine is enough. When they differ, it runs its own: publish to both.
   the key files as they are (see [The password keys](operator-guide.md#the-password-keys)). A
   change of passphrase was not run on a pair.
 - **Measured small.** Incremental snapshots were measured at 3,000 people, never near the 1.6 GB
-  archive a store of 3 million entities made before 0.5.0. A pair of mixed versions (during an
+  archive a store of 3 million entities made before 0.5.0, and nor was 0.12.0's first copy file by
+  file. A pair of mixed versions (during an
   upgrade) is designed to fall back to whole snapshots, but was not run.
 - **`syncdctl ha` opens no firewall port**: open 7443 between the hosts yourself (see
   [Installation](install.md#an-activepassive-pair-on-hosts)).
@@ -701,6 +743,9 @@ Deployment can be rescheduled anywhere, as it keeps nothing in its pod.
 - **Supervised sources.** A source that fails is restarted from its last committed checkpoint,
   with waits that double from 1 second up to `engine.source_retry_max_secs` (60). Other sources
   keep flowing.
+- **A console that stops** (a restart, an upgrade, a rollout) lets the requests under way end for
+  up to 15 seconds, pushes the versions just saved to Git for up to 10, and ends within 5 more.
+  From 0.12.0 systemd and the chart give it 45 seconds for that, 30 before.
 - **Directory failover.** LDAP and Active Directory connections take `failover_urls`, tried in
   order when `url` does not answer (see [Connectors](connectors.md)).
 - **Target outages.** When a target directory goes away, the engine keeps reading and committing
@@ -746,7 +791,7 @@ still be running, or both engines export.
 | The password-key passphrase (the file `SYNCD_PASSWORD_KEY_PASSPHRASE_FILE` names), when the password keys are sealed | Opens the sealed password keys and agents' CA key, in the store and in every backup and snapshot. With `SYNCD_PASSWORD_KEY_PASSPHRASE_KMS` (new in 0.5.0) the file holds it wrapped, and the KMS key is needed to open it | A copy kept apart from the backups: a restore needs it. Keep the file outside `/etc/syncd`, for example in `/etc/syncd-keys/`: from 0.5.0 `syncdctl backup --to` leaves a passphrase file inside `/etc/syncd` out of its archive, with a warning |
 | `/etc/syncd` | `console.env`, `engine.env` (secrets, S3 keys, how to reach a vault), `engine/engine.yaml`, and the control API's CA and certificates; from 0.5.0, a license installed with `syncdctl license install` (`license.lic`) and the console's signing key for signed configurations (`pki/console-signing.pub`) | `syncdctl backup --to` (`<name>.etc.tar.gz`), `syncdctl backup`, or your configuration management. It holds secrets |
 | nginx's configuration and certificate, or the console's own (`CONSOLE_TLS_CERT`) | HTTPS for the console | Your configuration management |
-| The release | The bundle or package you installed | Keep the download, with `SHA256SUMS` (and `SHA256SUMS.asc` for a signed release; 0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1 and 0.7.0 are unsigned). The portal's **Downloads** page keeps earlier versions too, as does the GitHub release. On Kubernetes, the newest published images are 0.7.0's, signed with cosign, and the newest published chart is 0.6.0's (chart 0.7.0 was not published, and 0.6.1 published neither): keep the chart you install from, or its source at the tag |
+| The release | The bundle or package you installed | Keep the download, with `SHA256SUMS` (and `SHA256SUMS.asc` for a signed release; no release from 0.5.0 to 0.11.0 is). The portal's **Downloads** page keeps earlier versions too, as does the GitHub release. On Kubernetes, the newest published images and chart are 0.11.0's, signed with cosign (0.6.1 and 0.10.1 published neither, and chart 0.7.0 was not published): keep the chart you install from, or its source at the tag |
 | A `dsml` connector's files (from 0.6.0) | On the connected side, the target's sequence number and the exports waiting for its next file, which are in the store; the files written, in the outbox and on their way. On the far side, the source's checkpoint (the last file read, each writer's last sequence number), in its store | The store's backups carry the sequence number, the waiting exports and the checkpoint. A store restored from a backup carries on from them as they were then: read [Recovery](air-gap.md#recovery) in the air-gap guide (on the connected side, [When the connected side's numbers go back](air-gap.md#when-the-connected-sides-numbers-go-back)) before restoring either side |
 | People, accounts, groups | The source systems and the target directories | Their own backups. The engine reads the sources again |
 | The audit trail | Also in your SIEM, when the console sends it there (the journal, `ENS_AUDIT_*`) | The SIEM's own retention |
@@ -776,6 +821,34 @@ Add the console's database and `/etc/syncd` with `syncdctl backup --to` from a t
 or your own database and configuration backups. `SyncdBackupStale` alerts when no scheduled backup
 has succeeded for two intervals. Commands and S3 credentials are in
 [Backups](operator-guide.md#backups).
+
+What a backup does when something goes wrong:
+
+- **A failure that may pass.** From 0.12.0 a request to S3 is made up to five times, and a role's
+  credentials are looked up again when they expire during an upload. A scheduled backup that fails
+  all the same is taken again after 10 minutes, then after 20, 40 and so on, never later than the
+  next one was due; each failed attempt sends `backup.failed`.
+- **Older backups that cannot be removed** (credentials that may write and not delete, for one).
+  From 0.12.0 the new backup counts as taken: `syncd status` says `OLDER ONES NOT REMOVED` with
+  the reason, and `SyncdBackupPruneFailed` fires, while `backup.failed` and `SyncdBackupStale` do
+  not. The console does not show it. Up to 0.11.0 such a backup counted as failed, though it was
+  good.
+- **An engine that stops while it writes one** gives it 25 seconds, then removes what it wrote;
+  the next run takes one a minute after it starts. One that is killed removes nothing: in a
+  directory the next backup of the same host does, once the leftovers are a day old.
+- **Give an S3 bucket a lifecycle rule for incomplete multipart uploads**
+  (`AbortIncompleteMultipartUpload`, a few days). The parts of an upload that never ended are
+  stored, and billed, until something removes them, and `keep` does not see them.
+- **Large stores.** From 0.12.0 an archive can be about 250 GiB (10,000 parts), about 156 before.
+  No archive near that size was tried, nor the new behaviour on Amazon's S3 itself.
+- **Reading a large backup back.** From 0.12.0 a restore from S3 takes as long as data keeps
+  coming, and goes on where a lost connection left it. **Up to 0.11.0 a download ended after 10
+  minutes**, however far it was, so a large backup could be taken and not restored. To restore one
+  with such a release, fetch the backup's files (`syncd-<host>-<time>.*`) into a directory with
+  another S3 client, and give that directory to `--from`.
+
+**Try a restore of your largest store once**, on a host of its own: it is the only way to know
+how long it takes.
 
 On Kubernetes, see [Backups on Kubernetes](#backups-on-kubernetes).
 
@@ -912,12 +985,14 @@ is kept by `helm uninstall`.
 
 **S3 credentials** reach the engine's pod the way they reach any AWS client:
 
-- **IRSA or EKS Pod Identity:** from 0.5.0 give the engine a service account of its own with the
+- **IRSA:** from 0.5.0 give the engine a service account of its own with the
   role's annotation (`engine.serviceAccount`, see [Service accounts](install.md#service-accounts));
   the engine exchanges the web identity token with STS itself. On EKS the pod identity webhook
   adds the projected token and `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN` to the pods of an
   annotated account; without it, mount a projected token with `engine.extraVolumes` and
   `extraVolumeMounts` and set the two variables in `engine.env`. This was not run on EKS.
+  **EKS Pod Identity is not supported**, though this page said so up to 0.10.0: it hands out
+  credentials in another way, which the engine does not read.
 - **Static keys:** a Secret with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, as
   `engine.envFromSecret` (the same Secret as the sources' passwords, or another).
 - **An S3-compatible store** in the cluster (MinIO): `endpoint: http://minio.minio.svc:9000` in
@@ -1019,6 +1094,28 @@ sudo syncdctl rollback
   console files in beside the live ones, and restores the data before it switches the programs
   back, so a rollback whose restore fails can be run again. The automatic rollback of a failed
   upgrade removes the failed release's store first, and needs no more room than the backup took.
+
+**From 0.12.0 to 0.11.0**, the console's schema changed (75 to 112), so the rollback restores the
+console's database from the backup taken before the upgrade, and loses everything recorded in the
+console since. The store's format is the same (2) and the store comes back from the same backup.
+Publish a configuration without `api.probe_paths` first where the store is kept. See
+[Rolling back 0.12.0 to 0.11.0](install.md#rolling-back-0120-to-0110).
+
+Going *forward* takes time in proportion to the database: the console's 37 migrations build 30
+indexes on tables that grow with the people and the events, without blocking writes, and the
+console answers only when they are done. **How long that takes on a large database was not
+measured.** For a very large one, allow more than the 10 minutes `syncdctl` waits
+(`SYNCD_HEALTH_TIMEOUT`) or the hour the chart does (`console.startupProbe`, with Helm's
+`--timeout`), and time it on a restored copy first. A console stopped half-way goes on at its
+next start.
+
+**From 0.11.0 to 0.10.2**, the console's schema changed (66 to 75), so the same holds; 0.10.2 also
+refuses a configuration with 0.11.0's settings. See
+[Rolling back 0.11.0 to 0.10.2](install.md#rolling-back-0110-to-0102).
+
+**From 0.10.2 to 0.10.0**, nothing changes: the store's format, the console's schema (66) and the
+settings are the same. See
+[Rolling back 0.10.2 to 0.10.0](install.md#rolling-back-0102-to-0100).
 
 **From 0.10.0 to 0.9.4**, the console's schema changed (62 to 66), so the rollback restores the
 console's database from the backup taken before the upgrade, and the store from the same

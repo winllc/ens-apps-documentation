@@ -1,8 +1,11 @@
 # Migrating from IdentityIQ
 
 This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`); 0.8.1, 0.9.0, 0.9.1, 0.9.2,
-0.9.3, 0.9.4 and 0.10.0 (the latest release) change nothing in the import, except that 0.8.1 answers `503` "busy" to a
-request that cannot get what it needs in time. The import is new in 0.7.0,
+0.9.3, 0.9.4, 0.10.0, 0.10.2 and 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest release
+published) change nothing in the import, except that 0.8.1 answers `503` "busy" to a
+request that cannot get what it needs in time. 0.12.0 (commit `aab2c74`, not yet tagged or published at
+the time of writing, 26 December 2026) no longer stops at an object the console refuses
+([Objects the console refuses](#objects-the-console-refuses)). The import is new in 0.7.0,
 with the rest of [Governance](governance.md). The review before 0.7.0 changed nothing in the
 import itself; it held the parallel run to a scoped governance administrator's people (see
 [Delegated administration](governance.md#delegated-administration)). 0.8.0 fixes two things
@@ -40,7 +43,7 @@ unmapped_applications: manual # unmapped applications become manual systems (def
 | Option | |
 |---|---|
 | `--dry-run` | Everything in one transaction, rolled back: the report without a change |
-| `--strict` | Exit non-zero when anything needs a person's work (for a pipeline) |
+| `--strict` | Exit non-zero when anything needs a person's work (for a pipeline). From 0.12.0 a script needs it to notice an object the console refused |
 | `--archive-dir DIR` | Past certifications, access requests and audit events as CSV and NDJSON files, kept for retention (not loaded) |
 | `--apply-links` | Where IIQ links an account to another person than the catalog does, link it as IIQ does |
 | `--report-dir DIR` | Where `import-report.md` and `import-report.json` go (the current directory) |
@@ -71,6 +74,20 @@ includes. An application, role, policy or certification definition without a nam
 as skipped (from 0.8.0; before, it stopped the import). The import is recorded in the audit trail as `governance.iiq.imported`, with the
 counts per class.
 
+### Objects the console refuses
+
+Up to 0.11.0 the import stopped at the first object the console refused, such as a role whose name was
+already taken, and nothing was imported. From 0.12.0 that object is reported as `needs_work` with the
+reason, together with what depends on it, and the rest is imported. The command then ends without an
+error: **a script that relied on the failure has to give `--strict`**.
+
+Two things to read in the report:
+
+- **Groups a rule of the engine decides** are left out of an imported role and reported. A
+  separation-of-duties policy that names the role still covers them.
+- **An entitlement a role lacks for another reason**, for example because the catalog does not have it, is
+  missing from the policy too. Read the report's lines for every role a policy names.
+
 ## The parallel run
 
 **Parallel run** (`/governance/parallel-run`, `GET /api/v1/governance/reports/parallel-run`)
@@ -87,6 +104,14 @@ shows, per system:
 Each list shows up to 500 rows; the totals count them all. A governance administrator scoped
 to some people sees only theirs, and from 0.8.0 only in the systems of the same scope (see
 [Delegated administration](governance.md#delegated-administration)).
+
+From 0.12.0 the CSV files of these lists are guarded against spreadsheet formulas: a value that could
+be one begins with an apostrophe, and the files have a byte-order mark and CRLF line ends. A script that
+reads them has to expect that.
+
+To check the import independently of the console, compare two LDIF files with
+[`syncd migrate compare`](migrating-from-mim.md#compare-the-two-systems): what the target holds, and what
+the import grants, one entry for each entitlement with its holders as members.
 
 ## Cutover
 

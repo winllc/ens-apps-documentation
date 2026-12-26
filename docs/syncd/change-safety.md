@@ -6,8 +6,20 @@ engine can also act at a set time: an attribute that applies from a start date, 
 disabled at once and deleted ninety days later, a group that expires. All of this is new in syncd
 0.4.0. This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`,
 commit `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit
-`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and
-0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release); 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
+`fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`),
+0.10.0 (tag `v0.10.0`, commit `987581d`), 0.10.2 (tag `v0.10.2`, commit `021e3bd`), 0.11.0 (tag
+`v0.11.0`, commit `feca3d6`, the latest release published) and 0.12.0 (commit `aab2c74`, not yet
+tagged or published at the time of writing, 26 December 2026). 0.10.1 changes nothing here, and
+0.10.2 keeps held deletes of a streaming source across a restart
+([Deletes held on a streaming source](#deletes-held-on-a-streaming-source)). 0.11.0 can hold
+changes that are out of the ordinary for a publication
+([Holding unusual changes](#holding-unusual-changes)), guards every full read
+([Every full read has a guard](#every-full-read-has-a-guard)), counts disables into the deletion
+threshold's window and carries that window over an HA takeover
+([Modification and add thresholds](#modification-and-add-thresholds)), and narrows what an
+approval lets through ([Approving](#approving)). 0.12.0 writes nothing to any target until a new
+source has been read once
+([Exports wait for a new source's first read](#exports-wait)). Of the earlier releases, 0.7.1, 0.8.0, 0.8.1 and 0.9.0 change nothing on it (0.9.0's [master user
 record](master-user-record.md) uses its thresholds: an `add_threshold` holds a first load's adds,
 and a `modification_threshold` the values a hash key's change rewrites). 0.9.1
 changes three things for a publication whose view asks a registry: the thresholds
@@ -40,7 +52,8 @@ groups; and memberships granted by the console's governance layer, whose last me
 `groupOfNames` or `groupOfUniqueNames` group gives way to `group_policy.placeholder_member`
 (see [Group lifecycle](#group-lifecycle)).
 
-Every setting on this page goes on a publication (or, for effective dates, in a rule).
+Every setting on this page goes on a publication (or, for effective dates, in a rule), except
+the `anomaly` section, which stands on its own.
 [Configuration](configuration.md) lists each key in one line; this page explains how they work
 together. The rule functions `effective()` and `effective_until()` are in
 [Computed attributes and rules](rules.md).
@@ -52,6 +65,7 @@ together. The rule functions `effective()` and `effective_until()` are in
 | `deletion_threshold` | As before, for deletes and (since 0.5.5) a leaver's disable or move aside. Its holds now show among the held changes | `deletions` |
 | `canary` | A few entities go first; the rest follows after a soak | `canary`, `canary_failed` |
 | `mode: report` | Nothing is written; every planned change is recorded | `report` |
+| `anomaly: { mode: enforce, hold: [...] }` | A change far from what the publication's changes normally bring waits for a decision (from 0.11.0; a section of its own, not a publication's setting) | `unusual` |
 | `deprovision: { disable_after, ... }` | A leaver goes through stages, each at a set time | (timers) |
 | `groups[].expires`, `group_policy` | Groups have owners, expire and are reviewed | `expired` |
 | `sam_account_name: { on_conflict: unique }` | A second holder of a login gets a counter instead of a dead letter (new in 0.5.0) | |
@@ -80,8 +94,8 @@ guards, instead of waiting for it to end. A pass also no longer drops a hold tha
 an entity after the pass had gone by it (0.4.1 could lose such a hold): the change stays in
 `syncd held` until it is applied. Source changes still wait during the end-of-pass checks of
 thresholds and canaries, the release of held changes, the reconciliation `syncd approve` runs, a
-full read's deletes, the first export after an initial load, drift checks, dead-letter retries
-and write-back. See
+full read's deletes, drift checks, dead-letter retries and write-back, and up to 0.11.0 during the
+first export after an initial load. See
 [Troubleshooting](troubleshooting.md#the-engine-at-work).
 
 | Reason | Why it is held | How it ends |
@@ -93,6 +107,7 @@ and write-back. See
 | `deletions` | The pass crossed `deletion_threshold` | An approval, or a later pass under the threshold |
 | `canary` | Waiting for the canary entries to soak | By itself, at the end of a clean soak |
 | `canary_failed` | A canary entry dead-lettered or drifted | An approval |
+| `unusual` | From 0.11.0. Out of the ordinary for the publication, with `anomaly.mode: enforce` | An approval of its decision (`syncd approve ... --decision`), or the source put right. See [Holding unusual changes](#holding-unusual-changes) |
 | `report` | The publication is in report mode | Switching to `mode: apply` |
 | `expired` | A computed group expired with `on_expiry: report` | A review of the group, not an approval |
 
@@ -101,12 +116,17 @@ and write-back. See
 | Where | What |
 |---|---|
 | `syncd status` | A `held:` line under the publication: the count by kind and reason and the oldest, when the window opens next, the canary under way, and the approval to give. A report-mode publication prints `report mode: N adds, M modifies, K moves, L deletes would be sent` instead |
-| `syncd held <publication> [--kind K] [--reason R] [--limit N]` | The held changes, one per line, in entity id order. `--kind` is one of `add`, `modify`, `move`, `delete`, `disable`, `strip_groups`, `password`; `--reason` one of the reasons above (`window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed`, `expired`, `report`). `--limit` is 100 by default. (The 0.4.0 help left out `password` and `expired`, which it already accepted) |
-| The console's engine page | A **Held** column per publication, and a **Held changes** card with the list and an **Approve and apply** button when an approval is needed |
+| `syncd held <publication> [--kind K] [--reason R] [--limit N]` | The held changes, one per line, in entity id order. `--kind` is one of `add`, `modify`, `move`, `delete`, `disable`, `strip_groups`, `password`; `--reason` one of the reasons above (`window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed`, `expired`, `report`, and from 0.11.0 `unusual`, which the command's help does not list). `--limit` is 100 by default. (The 0.4.0 help left out `password` and `expired`, which it already accepted) |
+| The console's engine page | A **Held** column per publication, and a **Held changes** card with the list and an **Approve and apply** button when an approval is needed (none for changes held as `unusual`, whose decision is approved on the command line) |
 | Prometheus | `syncd_held_changes{publication,reason}` (every reason, so a hold that clears reads 0), `syncd_window_opens_timestamp_seconds{publication}`, `syncd_canary_failed{publication}`, `syncd_shadow_planned{publication,kind}` (report mode) |
-| Alerts | `SyncdChangesNeedApproval` (warning: changes held as `modifications`, `additions`, `deletions`, `overdue` or `canary_failed`) and `SyncdCanaryFailed` (critical). See [Alert rules](operator-guide.md#alert-rules) |
+| Alerts | `SyncdChangesNeedApproval` (warning: changes held as `modifications`, `additions`, `deletions`, `overdue` or `canary_failed`, and with the rules file of 0.12.0 also `unusual`, which 0.11.0's left out) and `SyncdCanaryFailed` (critical). See [Alert rules](operator-guide.md#alert-rules) |
 | Webhooks | `hold.created` and `hold.released`. See [Webhooks](webhooks.md) |
 | Reports | Held changes and would-dos are rows of the [reconciliation report](reports-and-data-quality.md) |
+
+From 0.12.0, where a publication builds its DNs from a sensitive attribute, its held changes show
+`<hidden>` in place of the DN, with the entity's id beside it: open the entity in the explorer,
+which reveals the value to those who may see it. The entity of a delete that waits may be gone,
+and then has no page there.
 
 ### Approving
 
@@ -115,11 +135,25 @@ syncd held people_to_ad --reason modifications     # look first
 syncd approve "publication people_to_ad"           # then release
 ```
 
-An approval releases every held change of the publication except report-mode would-dos and
-expired groups. The entities are planned again from their current state and applied as one pass,
+An approval releases every held change of the publication except report-mode would-dos,
+expired groups and, from 0.11.0, changes held as `unusual`, which wait for their own
+[decision](#holding-unusual-changes). The entities are planned again from their current state and applied as one pass,
 window, thresholds and canary notwithstanding. The publication is then reconciled, so deletes
 held by its deletion threshold go through once too. The approval is used up by that release:
 the thresholds stay in force for later changes.
+
+**What an approval lets through** is narrower from 0.11.0:
+
+- **Only the changes it releases.** Up to 0.10.2, every change of the publication that arrived
+  while the release ran went through with it, past a closed window too. Now those are judged by
+  the guards as usual, and a hold that arrives during the release is kept. The same goes for what
+  a passed canary or an opened window releases.
+- **No more deletes than were held.** Up to 0.10.2, approving 100 held deletes let through
+  whatever number the reconciliation that followed found. Now more than were held are held again,
+  as a new hold, for a new approval.
+
+**While exports wait for a new source** (from 0.12.0) approvals of held changes are refused, with
+the source's name: see [Exports wait for a new source's first read](#exports-wait).
 
 **An approval while a registry's answers come in** (from 0.9.1). With the
 [master user record](master-user-record.md), a registry's answers arrive after the sources are
@@ -159,6 +193,112 @@ engine is busy (releasing held changes, a full sync, a drift check), then is ref
     never blocks approving or rejecting held changes, dead-letter retries and discards, or joins:
     held changes can always be released. Nor does it block publishing again a version that ran on the
     engine before: a rollback is always allowed, and is audited as one.
+
+## Holding unusual changes { #holding-unusual-changes }
+
+New in 0.11.0. The thresholds on this page are numbers you choose. The engine also keeps
+**baselines**: what each source's full reads and each publication's changes normally bring. A
+change far outside its baseline is *unusual*. By default syncd only says so. With
+`mode: enforce` it also holds the kinds of change you name until someone approves them.
+
+```yaml
+anomaly:
+  mode: enforce                        # observe (the default), enforce or off
+  hold: [deprovisions, protected]      # what enforce holds; required with it
+  protected:                           # accounts whose every change is unusual
+    - publication: people_to_ad
+      under: ["OU=Admins,DC=corp,DC=example,DC=com"]
+      dns: ["CN=svc-backup,OU=Services,DC=corp,DC=example,DC=com"]
+  expected:                            # a planned change, said in advance
+    - scope: publication people_to_ad
+      metric: deprovisions
+      max: 300
+      until: "2027-01-31T00:00:00Z"
+      reason: CHG-1234 site closure
+```
+
+| Key | Default | What |
+|---|---|---|
+| `mode` | `observe` | `observe` keeps baselines and reports. `enforce` also holds what `hold` names. `off` keeps no baselines |
+| `hold` | none | Any of `adds`, `modifications`, `deprovisions` (disables, moves aside and deletes) and `protected`. Required with `enforce`; with `observe` the status says what would be held |
+| `min_history` | 14 | Complete runs a baseline needs before it judges |
+| `history` | 60 | Runs a baseline keeps, 365 at most |
+| `multiplier` | 3 | A count is unusual above this many times the median of its runs ... |
+| `floor` | 50 | ... and above this many changes, so a publication that normally changes two entries does not alert on eight |
+| `rate_floor` | 0.05 | For the share of a source's records that lost an attribute's value: unusual above the median plus this share, and above `multiplier` times the median |
+| `season`, `season_zone` | `none`, UTC | `weekday` keeps a baseline per day of the week, in the zone named (an IANA name) |
+| `protected` | none | Accounts any change of which is unusual, history or not: per publication, at or `under` a base, or named in `dns`. Accounts only: a change to a group is not held |
+| `expected` | none | Up to `max` of a `metric` in a `scope` (`publication <name>` or `source <connector>/<object>`) until a time is reported as planned, and not learnt from |
+| `approval_expires_after` | `1h` | How long a first approval waits for the second, for protected accounts; `5m` to `7d` |
+
+- **What is judged.** For a publication, the change from one moment the sources are quiet to the
+  next, when a full read or a reconciliation took part. A change that only streamed in is judged
+  for protected accounts alone. For a source, each full read: the records found gone, attributes
+  whose values went missing (`missing:<attribute>`) and attributes it never carried before
+  (`schema`). What is unusual in a source is reported and never held here: its deletes have
+  [a guard of their own](#every-full-read-has-a-guard). Nor is the number of group memberships
+  that change.
+- **Before there is history** the status says `learning` and nothing is unusual, with two
+  exceptions: changes to protected accounts, and deprovisions above `floor`. So a truncated feed
+  is held by an enforcing engine from its first day.
+- **What a baseline learns from.** Complete runs that nothing held. A change of the publication's
+  rules, its view or its source starts a new baseline; a change of its thresholds does not. A
+  change held as unusual is learnt once its decision is approved, so a large change that comes
+  back every month is held once.
+- **A termination** from [governance](governance.md) is never held by the baselines.
+
+Run `mode: observe` with `hold` set for a month or more first, a month end included. The status
+and the log then say of each change `would be held (mode enforce)`. If a publication's ordinary
+changes come in bursts, try `season: weekday` or a larger `multiplier` before you enforce.
+
+### A decision
+
+What is held as unusual on a publication is one **decision**, with an id. `syncd status` shows it,
+with the risk, what approving would do and up to five of the changes; `syncd held <publication>
+--reason unusual` lists them all.
+
+```text
+baselines: enforce, holding what `hold` names: 3 normal, 1 unusual, 0 planned, 0 learning
+  decision 7f3a9c0e12b4d566 on publication out, open 4m10s: 250 changes held as unusual (250 deprovisions against a normal of up to 50); approve with: syncd approve "publication out" --decision 7f3a9c0e12b4d566
+```
+
+Look at the source first: a file cut short, a renamed column, a feed run twice. Then:
+
+| | |
+|---|---|
+| The change is wrong | Put the source right. What the next read no longer needs is dropped from the hold. When the rest is back within the normal range the hold ends by itself (`cleared`); when nothing is left the decision is `withdrawn` |
+| The change is right | `syncd approve "publication <name>" --decision <id>`. The changes are planned again from the current state, and every other guard still judges them: a deletion threshold they exceed holds them |
+| The change is wrong, and that should be on record | `syncd reject "publication <name>" --decision <id> --reason "..."`. The changes stay held, that id can no longer be approved, and nothing of it is released by itself. `--withdraw` takes a rejection back, and the record keeps both |
+
+- **An approval is for what you looked at.** The id changes when the held changes, their values or
+  the publication's configuration do, and an older id is refused. A plain `syncd approve
+  "publication <name>"` does not release unusual changes, and says so.
+- **The console** says on the engine's page that changes wait for a decision, and offers no button
+  for them.
+- **Changes to protected accounts** need two different approvers, and never clear by themselves.
+  Each approver calls with a client certificate of their own, listed under
+  [`api.access.approvers`](configuration.md#approvers); in strict
+  [control API access](operator-guide.md#control-api-access) it also needs the `operate` tier.
+  List certificates one person holds, never the console's or the command line's. The control
+  socket does not count, so an engine without that list cannot release such a decision. The first
+  approval releases nothing, and lapses after `approval_expires_after`. Name your certificate
+  with `--api-cert` and `--api-key`.
+- **Protected accounts and the other guards.** With `hold: [protected]`, a change to a protected
+  account that a threshold, the window or a canary held is held again, for its own decision, when
+  that hold is released.
+- **If an approved change turns out wrong**, `syncd status` keeps the last decision with what to
+  do, in order. Every export its release wrote begins `decision <id>` in the entity's history
+  (`syncd lineage`), and the change listed before it holds the earlier values. syncd keeps no copy
+  of what it does not manage: before approving many deletes, take the target's own backup.
+- **Changing the mode does not release anything.** With `mode: observe` or `off`, without the
+  section, or with the publication in report mode, what is held stays held for its decision.
+
+The commands need an engine of 0.11.0 or later, and refuse an older one before they send
+anything.
+
+!!! warning "Before going back to 0.10.2 or earlier"
+    Those releases do not open a store that holds an `unusual` change. Approve or wait out every
+    decision first, until `syncd held <publication> --reason unusual` lists nothing.
 
 ## Change windows
 
@@ -247,10 +387,18 @@ configuration with `syncd validate` and the new binary before the upgrade.
   modification or an add into a publication's thresholds now stores the counts, and the next
   start carries on with them if they changed less than an hour before, logging `thresholds:
   carrying on with the last run's window` with each publication's counts. Not carried on: a
-  window older than an hour (what comes after a long stop is a new change), one after an HA
-  takeover (the other engine's counts, in the snapshot it shipped, are dropped), and an
-  approval ([Approving](#approving)). `syncd run --once` starts its own count: its run is its
+  window older than an hour (what comes after a long stop is a new change), up to 0.10.2 one
+  after an HA takeover, and an approval ([Approving](#approving)). `syncd run --once` starts its own count: its run is its
   own change. The first start of 0.9.3 finds no stored count and counts from zero.
+- **Across an HA takeover** (from 0.11.0). The engine that takes over carries on with the other
+  engine's counts, from the snapshot it was sent, by the same hour; the two hosts' clocks are not
+  compared. Up to 0.10.2 they were dropped, so 60 leavers before a takeover and 50 after it passed
+  a limit of 100. When the counts are not known, whatever a threshold judges for the publication
+  is held until `syncd approve "publication <name>"` or until the sources go quiet, and the log
+  says `the thresholds' window is not known`. That happens after a takeover from an engine older
+  than 0.9.3, and for a view with a Debezium source until its
+  [recovery is approved](operator-guide.md#failover). Upgrade the passive engine of a pair first,
+  then stop the active one.
 - **A registry's answers count with their load** (from 0.9.1). A registry's answers
   ([master user record](master-user-record.md)) arrive after the sources went quiet. In 0.9.0
   every commit of answers is a change of its own, judged alone. From 0.9.1 the count is kept
@@ -272,7 +420,10 @@ configuration with `syncd validate` and the new binary before the upgrade.
 - **Leavers count as deletes** (since 0.5.5). A leaver's entry disabled or moved aside
   (`disable`, `move_to`, `disable_and_move_to`, and the stages of a staged policy that disable or
   move) counts under `deletion_threshold`, not `modification_threshold`: a mass disable from a
-  bad read is the same mistake as a mass delete. 0.5.4 counted them as modifications.
+  bad read is the same mistake as a mass delete. 0.5.4 counted them as modifications. Up to
+  0.10.2 only the batch counted them so: a mass disable spread over several batches was judged a
+  batch at a time. From 0.11.0 the count between two quiet moments has them too, each entry once
+  whatever its later stages.
 - **Each publication on its own** (since 0.5.5). A batch that crosses one publication's deletion
   threshold holds that publication's deprovisions only; the batch's changes to other
   publications go through. 0.5.4 held the whole batch.
@@ -284,6 +435,40 @@ configuration with `syncd validate` and the new binary before the upgrade.
   none to make (see [Approving](#approving)): an entry is deleted only for an entity the old
   join rules made and the new ones do not, or for a record still waiting for the registry,
   and the second is not what the rebuild was for.
+
+### Every full read has a guard
+
+From 0.11.0 a source connector without a `deletion_threshold` is judged as if it set
+`deletion_threshold: { percent: 50 }`. When one full read finds more than half of an object's
+records gone, nothing is deleted: the deletes are held as `source <connector>/<object>`, `syncd
+status` shows them, and `syncd approve "source <connector>/<object>"` lets them through once. Up
+to 0.10.2 such a connector deleted whatever a full read did not find, so a file cut short or a
+view that returned a fraction of its rows could empty a directory.
+
+- A threshold the connector sets is used instead of the guard.
+- A source that does lose most of its records in the ordinary course (a list emptied and filled
+  again) needs `deletion_threshold: { percent: 100 }` on its connector, best set before the
+  upgrade.
+- The guard also judges the full read of a stream that starts over, and a truncated table.
+- A read that stops part way deletes nothing, whatever the threshold.
+
+### Deletes held on a streaming source
+
+A stream (syncrepl, a change log, DirSync, a database stream) reads in full only when it starts
+without a position. While the deletes of such a read are held, its later changes still flow.
+
+**From 0.10.2** its position is not stored meanwhile: a restart during the hold reads the source
+in full again and judges the deletes again. `syncd approve "source <connector>/<object>"` restarts
+the stream, which reads in full and applies what that read finds gone; a PostgreSQL stream reads
+its table again without a restart. **Up to 0.10.1** the hold vanished at the next restart while the
+records stayed in the targets, and an approval applied nothing, except on a PostgreSQL stream.
+
+**Deletes that 0.10.0 or 0.10.1 lost.** Those two could also forget deletes a stream had sent and a
+publication's own `deletion_threshold` had stopped: the entries stay in the target and nothing
+lists them. Once you run 0.11.0 or later, `syncd reconcile` finds them and holds them for your
+approval.
+
+### Deletes put right, and tables emptied
 
 **A mass delete put right at the source** (since 0.5.5). When a source came back empty and its
 deletes were held, fix the source: the next full read, or the next reconciliation of the held
@@ -301,8 +486,9 @@ any other delete. 0.5.0 left those records on the entities.
 **A truncated PostgreSQL table** (new in 0.5.0). A `TRUNCATE` of a table a PostgreSQL stream
 follows is read as a full read that finds every row gone (rows the same transaction put back
 excepted), so its entities are deleted in the targets, subject to the deletion thresholds; 0.4.1
-ignored a `TRUNCATE`. Give the source connector a `deletion_threshold` to have an emptied table
-held for approval as `source <connector>/<object>`. The stream has no next full read to clear the
+ignored a `TRUNCATE`. An emptied table is held for approval as `source <connector>/<object>`: from
+0.11.0 always, unless the connector turns [the guard](#every-full-read-has-a-guard) off, and up to
+0.10.2 only when the source connector sets a `deletion_threshold`. The stream has no next full read to clear the
 hold, so `syncd approve "source <connector>/<object>"` reads the table in full at once and applies
 what it finds gone; after repairing the table, the same command finds nothing gone and clears the
 hold. The PostgreSQL publication must publish truncates (`truncate` in its `publish` list,
@@ -315,10 +501,73 @@ PostgreSQL's default): the engine warns at start when one made by hand leaves it
   longer there are deleted, subject to the deletion thresholds. A dropped table fails the read,
   and the stream with it, until the table is back. 0.5.0 did not notice these statements.
 - **Debezium.** A truncate event deletes every row staged from the table, as a full read that
-  finds nothing would, under the source connector's `deletion_threshold`. 0.5.0 logged it and
+  finds nothing would, under the source connector's `deletion_threshold` (or, from 0.11.0, the
+  default guard). 0.5.0 logged it and
   left the rows for a full read, which a Debezium object never makes. **Known limitation:** a
   Debezium truncate held by the threshold cannot be released with `syncd approve`, because the
-  object never reads in full; its deletes wait for the next truncate.
+  object never reads in full; its deletes wait for the next truncate. From 0.11.0 the default guard
+  holds such a truncate on every Debezium connector: set `deletion_threshold: { percent: 100 }` on
+  one whose truncates should go through.
+
+## Exports wait for a new source's first read { #exports-wait }
+
+From 0.12.0. When a configuration adds a source to a view, or an engine starts for the first
+time, **nothing is written to any target until every source the views use has been read in full
+once**. `syncd status` says so, and names the source:
+
+```text
+health: catching up
+  exports wait for the first full read of hr/person; every publication is reconciled once it ends
+```
+
+Without that source, what the views compute would clear the attributes it is to give and delete
+the entries only it keeps in a publication. Up to 0.11.0 the engine did just that when a new
+source could not be read: it went on without it.
+
+**What waits.** Every export to every target, also for people the new source has nothing to do
+with, leavers and time-limited access that runs out included. The other sources are read and
+stored meanwhile, and all of it follows once the read has ended, through the guards on this page.
+`syncd reconcile`, `push`, `retry`, `check-drift`, `adopt`, a group's review and approvals of held
+changes are refused with the same message. Joins decided by hand are carried out, and exported
+afterwards.
+
+**What still goes out at once:**
+
+- a termination, whole, as at any other time;
+- what a grant gave, when the grant is revoked or ended by a command: its group membership, its
+  values, and the entry itself when only the grant kept it;
+- what a person had only through a [relationship](relationships.md) that is ended;
+- password changes.
+
+Nothing else of the person is written with these. Computed groups and entries that name the person
+follow after the read. When that cannot wait, terminate the person.
+
+**When it does not end**, the source is failing, or its read brings nothing:
+
+1. Find the source in `syncd status` and look at its last error: a missing file, a refused
+   credential, a database that does not answer. A read that fails does not count, and nor does one
+   that ends without a record.
+2. If the source is rightly empty, say so where its type allows it: `allow_empty: true` for a CSV
+   file with only its header, or for a `dsml` inbox.
+3. If exports cannot wait for it, publish the previous configuration, or this one without the new
+   source. Nothing has been written with the new one yet. Do not go back to 0.11.0 meanwhile: it
+   would go on without the source.
+
+Two kinds of source end their first read in their own way. A **`dsml` inbox** has been read once
+no readable file is left in it and it holds an entry. Two engines that read each other's files
+wait for each other at their first start: set `allow_empty: true` on one side until its first file
+has come. A **Debezium** object has been read with the last row of Debezium's snapshot, or with
+the first change after it. An incremental snapshot marks no row as its last: once it is through,
+change a row of the table.
+
+**Before you upgrade to 0.12.0**, look for a source the running engine has never read in full: it
+would stop all exports. In `syncd status` it is `FAILED` or `RETRYING` with `last=never`, or a CSV
+source with the warning `the file has no rows`. Repair it, set `allow_empty`, or take it out of
+the configuration first.
+
+A source that has been read in full before does not hold exports like this: after a start they
+wait for its read for 30 minutes at most, and not once it fails. No alert is raised for the wait
+itself; `SyncdSourceDown` fires when the source fails.
 
 ## Canary publishing
 
@@ -384,7 +633,14 @@ or out of groups meanwhile.
 
 `syncd simulate`, the console's preview and golden-file tests ([Configuration as
 code](config-as-code.md)) leave change safety out: they show what a configuration would do, not
-when.
+when. From 0.11.0 there is one exception: a simulation holds the deletes a publication's
+`deletion_threshold` would hold, and shows them as `held back` rather than among its deletes. A
+simulation counts nothing for a publication in report mode, and from 0.12.0 a note says so:
+simulate it with `mode: apply` to see what it would send.
+
+The baselines of [unusual changes](#holding-unusual-changes) are judged beside the thresholds:
+what a fixed guard holds is held for that guard, and an approved decision's changes go through the
+fixed guards again.
 
 **A push** (`syncd push`, from 0.9.2; see [Commands](operator-guide.md#commands)) writes a
 publication's exported entries to its target again, for a target that lost its data. It
@@ -656,8 +912,9 @@ audited as `group.reviewed`; API tokens need `runs:run`.
 **A due review reaches a person** (new in 0.5.0). When `review_every` falls due, a timer fires
 and:
 
-- the engine logs `computed group review is due: review it (syncd group review <publication>
-  <group>)`, and again at a start while it stays due;
+- the engine logs
+  `computed group review is due: review it (syncd group review <publication> <group>)`, and again
+  at a start while it stays due;
 - the console raises the webhook event `group.review-due` (whether or not anyone is named), and
   mails the group's `reviewers` (or the publication's `group_policy.reviewers`) once each time the
   review falls due. The mail needs the console's mail settings, and the addresses must be inside
@@ -788,13 +1045,17 @@ starts another ninety days.
   or `syncd held`; and only the removal waits, not a DN, an attribute or a computed group's
   filter that reads the identifier.
 - **Thresholds across a restart** (0.9.3): the count is carried on for an hour after its last
-  change, not after an HA takeover, and an approval is not carried on at all.
+  change, over an HA takeover from 0.11.0 only, and an approval is not carried on at all.
+- **Unusual changes** (0.11.0): a decision is approved on the command line, not in the console;
+  groups cannot be protected; and up to 256 attributes of a source are followed.
+- **A new source** (0.12.0) that cannot be read stops every export, not only those of its view.
 - **A push** goes round the modification and add thresholds, canaries and the change window
   for what it writes again, by design: it is an operator's command, taken when the target
   needs it.
 - **Long operations:** source changes still wait during the end-of-pass checks of thresholds and
   canaries, the release of held changes, `syncd approve`'s reconciliation, a full read's deletes,
-  the first export after an initial load, drift checks, dead-letter retries and write-back.
+  drift checks, dead-letter retries and write-back, and up to 0.11.0 during the first export
+  after an initial load.
 - **A canary's drift check** follows the publication's drift policy, reverts included. There is
   no stricter "flag only" check for canaries.
 - **Leavers:** a leaver moved aside is not taken over by a new entity at its old DN;
@@ -809,3 +1070,4 @@ starts another ninety days.
 - **Rollback:** syncd 0.3.0 ignores the timers and held changes that 0.4.0 keeps, and refuses the
   0.4.0 settings (see the warning under [Persisted timers](#persisted-timers)); 0.4.1 refuses the
   store 0.5.0 migrates, so a rollback from 0.5.0 restores the backup taken before the upgrade.
+  0.10.2 and earlier refuse a store that holds an `unusual` change.

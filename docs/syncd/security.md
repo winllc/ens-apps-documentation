@@ -70,7 +70,7 @@ Entra ID response bodies are capped at 64 MiB, a secret store that cannot be rea
 holds up every read ([Engine secrets](#engine-secrets)), a reload refuses a changed Kerberos
 keytab, and rotating the agent CA no longer stalls agents' handshakes.
 
-0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release) brings the fixes of a full-stack
+0.10.0 (tag `v0.10.0`, commit `987581d`) brings the fixes of a full-stack
 audit, and of a follow-up review of the governance scope filters; the source repository's
 `docs/audit/SECURITY_REPORT.md` has each finding (SEC-001 to SEC-013), its fix and its test.
 The controls it changes:
@@ -96,6 +96,45 @@ The controls it changes:
   accepted: the separation-of-duties check counts access in every system.
 - **Supply chain**: each accepted risk carries an end date that CI checks
   ([Supply chain](#supply-chain)).
+
+0.10.2 (tag `v0.10.2`, commit `021e3bd`) changes no security control. Two of its fixes are near
+one: two administrators who change one account's roles no longer overwrite each other (the second
+is refused with `409`), and a search text with a NUL character is a `400` instead of an error.
+
+0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest release published) adds controls and closes
+gaps:
+
+- **New**: [two approvers for protected accounts](#two-approvers-for-protected-accounts), DSML
+  packages that are signed ([DSML files across an air gap](#dsml-files-across-an-air-gap)), and
+  the role of a registry's steward ([Authorization](#authorization)).
+- **Simulations need the `operate` tier** of the control API, where they needed `read`
+  ([Access tiers](#access-tiers)).
+- **A configuration being tried could send the engine's credentials to another server**, up to
+  0.10.2 ([What a designer can reach](#what-a-designer-can-reach)).
+- **Attributes made from a sensitive source field were shown** in previews, simulations and the
+  explorer, up to 0.10.2 ([Sensitive attributes and reveal](#sensitive-attributes-and-reveal)).
+- **Support bundles carried DNs** in error texts, up to 0.10.2 ([Support bundle](#support-bundle)).
+- **An account linked to a person counts as that person** for an emergency termination, and its
+  sessions end with it.
+
+0.12.0 (commit `aab2c74`, not yet tagged or published at the time of writing, 26 December 2026)
+adds the [assistant](#the-assistant), off by default, and closes what a review of the whole code
+found. Four of its findings leave something to do after the upgrade:
+
+| What was possible up to 0.11.0 | What to do |
+|---|---|
+| A designer, or a caller of the control API with the `operate` tier, could read files on the engine's host that the engine's account can read, passwords and keys included | If anyone could edit configurations whom you would not give the engine's passwords: change the passwords and keys the engine uses, and run `syncd password rotate-key` once `syncd-capture` is upgraded |
+| A designer could get the secret values of an environment through a dry run | Require [configuration approval](#configuration-approval-four-eyes) first, then replace the values that designers must not know |
+| After `CONSOLE_CONFIG_GIT_URL` was changed, a console that still had its clone went on using the old repository and sent the token to the old host | If you changed an `https://` address together with the token: replace the token |
+| With `HTTP_PROXY` set, and no `NO_PROXY` for 169.254.169.254, the engine asked the proxy for its cloud machine's credentials | The credentials are short-lived. If the proxy is not one you trust with them, look at what the role allowed and at what was done with it |
+
+The first two are described in [What a designer can reach](#what-a-designer-can-reach), the third
+in [Git sync credentials](#git-sync-credentials) and the last under [Connections](#connections).
+0.12.0 also hides DNs built from sensitive attributes, and more that derives from them
+([Sensitive attributes and reveal](#sensitive-attributes-and-reveal)); keeps a terminated person
+from getting a new password ([Terminated people and passwords](#terminated-people-and-passwords));
+and tightens governance ([Authorization](#authorization)). How to upgrade is in
+[Upgrading from 0.11.0 to 0.12.0](install.md#upgrading-from-0110-to-0120).
 
 The source repository's `SECURITY.md` says how to report a vulnerability (GitHub's private
 vulnerability reporting) and that fixes go to the latest minor version only; its
@@ -140,6 +179,9 @@ penetration test of either has been done.
   [pre-publish hook](#the-pre-publish-hook), [signed configurations](#signed-configurations), and
   who may push to a repository the console takes configuration from
   ([Git sync](#git-sync-credentials)).
+- **Trying a configuration is less than publishing it**, from 0.12.0: a configuration that is not
+  published reaches only the files, credentials and secret values the engine uses already
+  ([What a designer can reach](#what-a-designer-can-reach)). A published one gets them all.
 
 ## Authentication
 
@@ -242,7 +284,7 @@ From 0.4.0, scripts, pipelines and SIEM collectors call the console's API with a
 | Scopes | `engines:read`, `configs:read`, `configs:write`, `configs:publish`, `runs:run`, `audit:read`, `environments:read` (from 0.4.1), from 0.7.0 `governance:read` (also the SCIM interface), `governance:write`, `governance:delegate` (the Directory Services Portal) and `governance:request` (a service-desk tool), and `admin`. Each needs a role of the creator, to be granted and at every use |
 | Limits | From 0.5.0 a token can be limited to an environment or to named engines. The creator must be an administrator of all the token reaches (everything, for a token without a limit). A limited token does nothing on the console as a whole (no audit pull or export, no Git sync), and an engine outside its limit answers `404` |
 | Never more than its creator, now | Each use reads the creator's account and role assignments (a good answer is reused for at most a minute and dropped when the account changes; a refusal never is): a creator that is gone or disabled refuses the token, a demoted creator's token loses what the new roles cannot do, and one whose creator was moved to another environment reaches nothing |
-| Endpoints that stay with people | Accounts, settings, tokens, webhooks, changes to environments, approvals (of versions and of WebAssembly modules), simulations, previews, connector checks, the object explorer and lineage, scheduled reports, the license, the support bundle and every sign-in take a session only: a token gets `403 insufficient_scope` |
+| Endpoints that stay with people | Accounts, settings, tokens, webhooks, changes to environments, approvals (of versions and of WebAssembly modules), simulations, previews, connector checks, the object explorer and lineage, from 0.11.0 comparisons of join rules, key profiles, parity comparisons, drafts of an assessment, the approval of a registry's proposals and the explanation of an entity, from 0.12.0 the assistant, scheduled reports, the license, the support bundle and every sign-in take a session only: a token gets `403 insufficient_scope` |
 | Lifetime | At most `CONSOLE_API_MAX_TOKEN_LIFETIME` (`365d`): the expiry of a token created without one, the most that may be asked for, and the age at which any token stops working |
 | Creators who sign in through single sign-on | From 0.5.1 a token whose creator signs in through single sign-on stops working (`401`) once the creator has not signed in for `CONSOLE_API_SSO_CREATOR_MAX_IDLE` (`35d` by default, the inactivity after which NIST SP 800-53 AC-2(3) disables an account; counted from the token's creation at the earliest; `0` turns it off), and works again after their next sign-in. The identity provider decides who may use the console, and the console hears it only at a sign-in: someone it removed never signs in again. Disabling the account still stops its tokens at once |
 | Rate limit | `CONSOLE_API_REQUESTS_PER_MINUTE` (300) per token, per console process; then `429` with `Retry-After` |
@@ -409,6 +451,19 @@ sessions ended and is refused on their own pages, while their sign-in and API to
 revoked where the account lives (at the identity provider or directory, or on **Users** and
 **Integrations** for an account kept in the console).
 
+**0.12.0 corrects more in governance.** Up to 0.11.0:
+
+- somebody who submitted an access request for another person, from an account linked to a person
+  with another login, could approve it or override a policy for it. The console now looks at the
+  person, not at the account's name. A request submitted with an API token still counts as the
+  token's: whoever created the token is not kept from approving it;
+- in the web pages, a reason typed to override a policy for one person or entitlement was sent for
+  the next one chosen as well, which then got the access with nobody shown that a policy forbids
+  it. Look through the audit events `governance.policy.overridden` for access given this way;
+- two administrators who saved the same policy, lifecycle rule, workgroup, governance scope or
+  environment undid each other's change without a word. The second is now told (`409`);
+- renaming a secret of an environment saved it empty: type such a secret again.
+
 | Role | Can |
 |---|---|
 | `viewer` | Read engines, status, held changes, dead letters, data quality, configuration versions, diffs and the environments' names, the object explorer and lineage exports, the reconciliation report export, rule previews and the function catalogue |
@@ -424,6 +479,7 @@ revoked where the account lives (at the identity provider or directory, or on **
 | everything | `operator` or `operator@*` | Every engine and environment, and the console itself |
 | an environment | `operator@prod` | The engines running in it, and its values |
 | engines | `designer@engine:hr-1` (several: `designer@engine:hr-1,hr-2` in a role map) | Those engines, wherever they run; not their environment's values |
+| an identity registry (from 0.11.0, `operator` only) | `operator@registry:people` | Decisions on the people of the registry with that authority, through whichever engine; no engine, and nothing else on it. An operator or administrator of an engine or an environment does not decide on a registry; one of everything does. See [Master user record](master-user-record.md#stewards) |
 
 - **An engine outside every assignment does not exist** for the caller: `404`, as for an id
   never used, and it is in no list. What the caller's roles could not do on any engine is `403`.
@@ -466,6 +522,42 @@ tier: they get the running configuration without the values its environment mark
 their simulations run without those values, reading rule packages only inside the configuration's
 directory (see [Access tiers](#access-tiers)). Before, a `read` certificate (a monitoring system's,
 say) got the rendered text whole.
+
+### What a designer can reach
+
+A designer may try a configuration before anyone publishes it: a connector check, schema
+discovery, a preview, a simulation, a first-load dry run, from 0.11.0 a comparison of join rules,
+a replay with another version, or a draft of an assessment. The engine does this with its own
+account, files and credentials. What such a configuration reaches was narrowed in two releases;
+the same limits hold for a certificate with the `operate` tier.
+
+| | Up to | From | Now |
+|---|---|---|---|
+| **Credentials** | 0.10.2: a candidate had to name secrets that the running configuration uses, but could change where a connection sent them | 0.11.0 | A secret goes only where the running connector sends it, `hash_keys` are the running configuration's, and errors do not quote secret values |
+| **Secret values of `--env` (`SYNCD_ENVIRONMENT`)** | 0.11.0: a connector check looked at the connection, not at the path, query or filter of its objects, so such a value could go to another server | 0.12.0 | Both are looked at; the rest is refused (`403`) |
+| **Files on the engine's host** | 0.11.0: any file that the engine's account can read, its passwords and keys included, with nothing saved or approved | 0.12.0 | The files the running configuration reads, others in the same directories, and what is below `api.probe_paths`. Refused always, listed or not: the engine's data directory, the directory of its configuration, and the password and key files the running configuration names |
+| **Secret values of the console's environments** | 0.11.0: a dry run was given all of them, could show them, and could have them sent to another server | 0.12.0 | A value is used only where the engine uses it already: for a connector with the same server and security settings, and in the `engine`, `api`, `passwords` and `hash_keys` sections. Elsewhere it reads `<secret name>`, and what would have to connect without it answers `403` |
+
+`api.probe_paths` lists directories that designers may browse. It is empty by default and belongs
+to the `api` section of the engine's own file, which a published configuration cannot change. Keep
+it to directories of data files ([Configuration](configuration.md#probe-paths)).
+
+**Limits that remain:**
+
+- **A publish gives the engine every value and every file its account can read.** Have somebody
+  else approve versions, and look at what their rules do with secret values.
+- An environment file or another file of secrets kept outside the configuration's directory is not
+  recognised: do not keep it beside data files, and do not list its directory.
+- An engine with `api.assessment_drafts: true` still reads any other data file that a draft or a
+  check names, but nothing below `/etc` or `/run` that its own configuration does not read
+  ([Read-only assessment](assessment.md)).
+- An error that an assessment or a replay reports later is not masked, and neither says when a
+  secret value was left out of a rule.
+- The audit log shows who ran a dry run, not whether it showed a value, and it does not name every
+  file that was read.
+
+`syncd test-connection` and `syncd discover`, run by an administrator on the engine's host, have
+none of these limits.
 
 Revealing sensitive values is separate: see [Sensitive attributes](#sensitive-attributes-and-reveal).
 The per-route roles and token scopes are in the [API reference](api-reference.md#console-rest-api).
@@ -532,7 +624,7 @@ on the process's TLS provider (the FIPS module in a FIPS build) and without a ve
 | Reference | Store | How the engine signs in (settings in `engine.env`) |
 |---|---|---|
 | `{ vault: { path, key } }` | HashiCorp Vault, KV 1 or 2, with namespaces | `VAULT_ADDR`, `VAULT_CACERT`, and a token file (`SYNCD_VAULT_TOKEN_FILE`), AppRole (`SYNCD_VAULT_ROLE_ID`, `SYNCD_VAULT_SECRET_ID_FILE`) or Kubernetes auth (`SYNCD_VAULT_KUBERNETES_ROLE`) |
-| `{ aws_secret: { id, key } }` | AWS Secrets Manager | The usual `AWS_*` variables, a web identity token (IRSA, EKS Pod Identity), the shared credentials file, or the EC2 instance's role |
+| `{ aws_secret: { id, key } }` | AWS Secrets Manager | The usual `AWS_*` variables, a web identity token (IRSA), the shared credentials file, or the EC2 instance's role. **EKS Pod Identity does not work**, though this page said so until 0.12.0: with only that association the engine goes on to the role of the node. Use IRSA |
 | `{ azure_keyvault: { vault, name } }` | Azure Key Vault | A federated token (AKS workload identity) or the VM's managed identity |
 
 - A value read is reused for the reference's `cache_secs` (300 by default) and dropped when a
@@ -663,6 +755,12 @@ takes to be the version's author.
   (`config.git-refused`, in the trail with the keys, never the values, and as a webhook event).
 - Git sync uses the host's (or image's) `git` and `ssh`, not syncd's crypto module: see
   [FIPS 140-3 and DISA STIG](fips-and-stig.md).
+- **A changed `CONSOLE_CONFIG_GIT_URL` takes effect from 0.12.0**: the console makes a new clone
+  when the setting names another repository, and records it (`config.git-synced` with
+  `cloned_anew`). Up to 0.11.0 a console that still had its clone, as on hosts, went on reading,
+  publishing from and pushing to the old repository, and sent the token to the old host, while the
+  Git card showed the new address. If you changed an `https://` address and the token on such a
+  console, replace the token.
 
 ## The engine control API
 
@@ -686,10 +784,10 @@ missing from the table is refused to everyone):
 
 | Tier | What it allows |
 |---|---|
-| `read` | The status, the lists (dead letters, held changes, quarantine, data quality, unjoined records, queued password changes), the running configuration, simulations, the reconciliation report. From 0.5.5 the running configuration comes without its environment's secret values, and simulations run without them, below `configure`. From 0.7.0 also `ListGrantStates` (the grants' states, read back by the console) and `GetPasswordPolicy` |
-| `operate` | Runs, approvals, drift and unmanaged-entry checks, adopting an entry, dead-letter actions, joins, group reviews, a person's own password change (the self-service page), revoking a capture agent, backups and HA snapshots, connector checks, schema discovery and previews, and sensitive values (`reveal`). From 0.7.0 also `ListInventory` (the accounts, groups and members of a target, for the entitlement catalog) |
+| `read` | The status, the lists (dead letters, held changes, quarantine, data quality, unjoined records, queued password changes), the running configuration, up to 0.10.2 simulations, the reconciliation report. From 0.5.5 the running configuration comes without its environment's secret values, and simulations run without them, below `configure`. From 0.7.0 also `ListGrantStates` (the grants' states, read back by the console) and `GetPasswordPolicy`. From 0.11.0 also the assessments and their findings, relationships and the preview of ending one, the registry's records and reviews, what replays cover, and the explanation of an entity over an interval |
+| `operate` | Runs, approvals, drift and unmanaged-entry checks, adopting an entry, dead-letter actions, joins, group reviews, a person's own password change (the self-service page), revoking a capture agent, backups and HA snapshots, connector checks, schema discovery and previews, and sensitive values (`reveal`). From 0.7.0 also `ListInventory` (the accounts, groups and members of a target, for the entitlement catalog). From 0.11.0 also **simulations** (`SimulateConfig`), rejecting an anomaly decision, starting, cancelling and expiring an assessment, key profiles, comparisons of join rules, replays and their results, and `ApplyRegistryDecision`, which takes only an approval the console signed |
 | `operate` and `passwords` | Setting a password of the caller's choosing, and deciding who else can: `SubmitPasswords`, adding or binding a capture agent, rotating the password key or the agent CA, and `ForwardPasswordIngest` (the passive engine of a pair speaking for agents); from 0.7.0 `ResetPassword` and `UnlockAccount`. From 0.5.1, on an engine that holds password key material, also the calls that hand the keys out with the store: `Backup`, `PullSnapshot`, `PullSnapshotFiles` and `FollowPasswordQueue` |
-| `configure` | `ApplyConfig` (the console's publish, `syncd apply-config`) and `SetLicense`; from 0.7.0 `ApplyGrants` (access the governance layer grants and ends, which the engine writes to its targets) |
+| `configure` | `ApplyConfig` (the console's publish, `syncd apply-config`) and `SetLicense`; from 0.7.0 `ApplyGrants` (access the governance layer grants and ends, which the engine writes to its targets); from 0.11.0 `EndRelationship`, which ends access for good |
 
 `api.access` in `engine.yaml` names who has which tier:
 
@@ -701,11 +799,17 @@ api:
     operate: [syncd command line]      # the command line's (cli.crt)
     read: []                           # e.g. a monitoring system's certificate
     passwords: []                      # who may set passwords, besides the control socket
+    approvers: []                      # from 0.11.0: whose approvals count for protected accounts
 ```
 
 - **Identities** are a client certificate's subject common name, one of its URI subject
   alternative names with a `uri:` prefix, or `*` for every certificate the client CA signed. A
   certificate has the highest tier it is listed under.
+- **Simulations moved from `read` to `operate` in 0.11.0.** They hold the engine's one slot for
+  work on the whole store, so a caller who may only read could hold off every dry run, and a
+  configuration can be written to tell whether two people's values of a sensitive attribute are
+  equal. A certificate listed under `read` in strict mode that simulated, a monitoring system's for
+  example, is refused (`PERMISSION_DENIED`): list it under `operate` if it should.
 - **Strict mode**: a certificate gets the tier it is listed under, and nothing, not even the
   status, when it is listed nowhere. Each refusal is logged with the caller and the RPC. Setting
   passwords is a permission of its own: a certificate must also be listed under `passwords`
@@ -744,6 +848,25 @@ api:
   versions (TLS 1.2 and 1.3), and TLS handshakes time out after 10 seconds.
 
 Switching an installation to strict mode is in the [Install guide](install.md#control-api-access) and the [Operator guide](operator-guide.md#control-api-access).
+
+### Two approvers for protected accounts
+
+From 0.11.0 `anomaly.protected` names accounts whose changes the engine treats with more care
+([Holding unusual changes](change-safety.md#holding-unusual-changes)). A decision that holds
+changes to them, whatever held it, is released only once **two different people** have approved it:
+
+- Each calls the engine with a client certificate of their own, and both certificates are listed
+  under `api.access.approvers`, by common name or, for a URI name, with `uri:`. `*` is refused, and
+  so is a name listed twice. The list works in strict and in compatible mode
+  ([Configuration](configuration.md#approvers)).
+- The control socket, a certificate that is not listed and a caller without one never count. An
+  engine without the list cannot release such a decision at all.
+- The first approval releases nothing, and stops counting after `anomaly.approval_expires_after`
+  (`1h` by default, `5m` to `7d`) or when the decision changes or is rejected.
+- **The console cannot approve these decisions**: use `syncd approve --decision`.
+
+Two approvals prove two certificates, not two people: issue each approver their own, and keep the
+key where only that person can use it. The command line's shared `cli.crt` is no approver.
 
 ### Signed configurations
 
@@ -1037,6 +1160,27 @@ without the current password, after proving who they are another way. See
   without its credentials). Covered by the password-sync threat model's draft (T-RS-1 to
   T-RS-5), which is not signed off; no penetration test.
 
+### Terminated people and passwords
+
+An emergency termination ends the person's console sessions and holds their access
+([Governance](governance.md)). **Up to 0.11.0 they could still get a new directory password**: with
+a reset link, on their own password page after a single sign-on that still worked, and on the
+public page if they knew the current one. From 0.12.0:
+
+- no link is made for them (`409`), and a link mailed before the termination stops working for good
+  (`410`);
+- a reset or an unlock of their own account is refused (`403`);
+- the public page answers `401`, as for a wrong password, with the reason in the audit log.
+
+This also holds for a console account that has their login but is linked to somebody else, and
+after the person is gone from the identity source. **Two limits remain:** the public page
+recognises the login only in the form that the identity source uses, and a change sent in the very
+moment of the termination can still get through. Sign-in is not syncd's to end: disable the person
+at the identity provider or in the directory too, and look for API tokens they created.
+
+For somebody terminated under an earlier release, look in the audit log for `password.reset`,
+`account.unlocked` and `password.self_service` after the time of the termination.
+
 ## The pre-publish hook
 
 Publishing a configuration can be made to carry a change-ticket reference
@@ -1090,6 +1234,10 @@ is `false`. The post goes to the address that was checked (no DNS rebinding), th
 (from 0.5.1), verifies the certificate against the URL's host, and never follows a redirect. See
 [Webhooks](webhooks.md#where-a-webhook-may-go).
 
+From 0.12.0 names that end up in a Slack message are escaped; up to 0.11.0 somebody who could name
+an account or a group could put a link into an alert or call everybody in the channel. Names in
+Teams cards are still not escaped.
+
 ### Connections
 
 | Connection | Protection |
@@ -1114,6 +1262,37 @@ is `false`. The post goes to the address that was checked (no DNS rebinding), th
 | syslog | `ENS_AUDIT_SYSLOG_PROTOCOL`: `tls` (checked against the public roots), or `tcp` and `udp` in plain text |
 | SMTP (scheduled reports, group review mail) | STARTTLS by default, or from 0.5.0 TLS from the first byte (`CONSOLE_SMTP_IMPLICIT_TLS`, SMTPS), checked against the public roots or `CONSOLE_SMTP_CA_FILE`; AUTH PLAIN or, from 0.5.0, AUTH LOGIN (`CONSOLE_SMTP_AUTH`), only over TLS. `CONSOLE_SMTP_STARTTLS=false` sends in plain text: a relay on the host or a private network only. Mail goes only to `CONSOLE_REPORTS_RECIPIENT_DOMAINS`, checked again at every run |
 | Git sync | `https://` or `ssh://` through the `git` and `ssh` programs (not syncd's crypto module) |
+| The assistant's model provider (from 0.12.0, only when it is configured) | HTTPS only, to the one address set, checked against the Mozilla root set plus `SYNCD_ASSISTANT_CA_FILE`; no redirect followed, no proxy used. See [The assistant](#the-assistant) |
+
+**A proxy set for the engine** (`HTTP_PROXY`, `HTTPS_PROXY`). Up to 0.11.0 the engine also asked
+the proxy for the credentials of its cloud machine (the EC2 instance role, the Azure managed
+identity), unless `NO_PROXY` named 169.254.169.254. Usually that failed, and backups to S3 or a
+secret store with it; a proxy that did answer could see short-lived credentials, or give the engine
+those of its own machine, and they crossed the network unencrypted. From 0.12.0 the engine asks the
+metadata service directly, and other hosts still go through the proxy. This was not tried on a real
+EC2 or Azure machine.
+
+## The assistant
+
+From 0.12.0 the console can offer an [assistant](assistant.md) that explains and prepares changes
+with a language model that you provide. It is **off** until somebody configures it, and an upgrade
+does not turn it on; while it is off, nothing is sent and the provider's name is not even looked
+up. The engine has no part in it.
+
+| Question | Answer |
+|---|---|
+| What can it change? | Nothing by itself. It cannot approve, publish, grant, revoke or start anything. A person saves or proposes what it prepared, in a new request, and the console works everything out again first. Four eyes then refuse that person as the approver |
+| Who may use it? | Signed-in people only: an API token is refused, whatever its scope. Every step asks for the role that the page itself asks for, and asks again when it is carried out |
+| What leaves the console? | The names of common attributes, labels that mean something in one run only, counts, and the console's own codes. What people type only with `SYNCD_ASSISTANT_FREE_TEXT=true` (off by default). Never a configuration's text, connections, environment values, records, names or logins ([What is sent](assistant.md#what-is-sent-and-what-never-is)) |
+| What does the check of typed text miss? | A first or last name alone, a name the console does not know, an engine's name, and on an engine's configuration page every person's name. Leave the setting off where that matters |
+| Where is the provider's key? | In a file (`SYNCD_ASSISTANT_API_KEY_FILE`), read at every run; never shown, logged or sent to a browser |
+| What is kept? | No questions or answers. A prepared change waits sealed with the console's master key, and runs, requests and tokens are counted by day and account for 40 days |
+| What is audited? | `assistant.run`, `assistant.proposal.create`, `.confirm` and `.discard`, and `settings.assistant` |
+| How is it stopped? | On **Users**, or with `syncd-console admin assistant --set off`: for every console of the database, without a restart. A restore of an older backup brings the switch back as it was |
+
+What the provider keeps, where and for how long is between you and the provider: syncd can neither
+see nor limit it. The assistant was tested against scripts that speak a provider's protocol, and
+against no real provider.
 
 ## DSML files across an air gap
 
@@ -1129,7 +1308,8 @@ own; the settings are in [Connectors](connectors.md#dsml-files-air-gap).
 | Where the files are | A directory on the engine's host (a mounted transfer volume, an appliance's inbox), or an SFTP server. A file is written under a temporary name and renamed into place when complete, so nothing sees half a file |
 | The SFTP server | Trusted by its **pinned host key only** (`host_keys`: a `.pub` or `known_hosts` line, or the `SHA256:` fingerprint `ssh-keygen -lf` prints). There is no trusting a key on first use, and a host certificate is not taken; a server that presents another key is refused, and the refusal names the key it presented |
 | Signing in to it | A password, or an OpenSSH **Ed25519 or ECDSA** key (with its passphrase). RSA keys are not taken: the SSH client is built without RSA. Every secret is a secret reference (a file, an environment variable, a vault), as for other connectors. In FIPS mode an `sftp://` location is refused: see [FIPS 140-3 and DISA STIG](fips-and-stig.md) |
-| Integrity | Each file has a `.sha256` beside it, written first, as `sha256sum` prints it. The source checks it (`require_checksums: true` waits for one), and a file that does not match stops the source, with an error naming it, until it is replaced. **A checksum detects damage, not tampering**: a DSML file carries no signature, and whoever can write a file can write its checksum. Integrity across the gap rests on the transfer path: the diode or appliance, the media, and who can write to the outbox and the inbox |
+| Integrity | Each file has a `.sha256` beside it, written first, as `sha256sum` prints it. The source checks it (`require_checksums: true` waits for one), and a file that does not match stops the source, with an error naming it, until it is replaced. **A checksum detects damage, not tampering**: whoever can write a file can write its checksum. Without signed packages (below), integrity across the gap rests on the transfer path: the diode or appliance, the media, and who can write to the outbox and the inbox |
+| Signed packages (from 0.11.0, opt in with `transfer:`) | The sending side signs a manifest for each file (ECDSA P-256 and SHA-256, the only kind of key taken) that names its writer, destination, stream, number, expiry, length and SHA-256. The receiving side applies a file only once its manifest verifies against a key it trusts and every attribute in it is one it accepts, in the order of the manifests, once each; it never falls back to unsigned files. The sending side releases only the attributes it lists, and never writes a value that looks like a password hash or a private key. Set it on both sides ([Signed packages](air-gap.md#signed-packages)) |
 | Order | A file's name carries the target's sequence number. A missing file holds the ones after it (`on_gap: wait`, the default) until it arrives, or until a snapshot from the same target supersedes it |
 | What the reader refuses | A document type declaration (so no entity expansion and no external entities), an `anyURI` value, a request a file cannot carry (a search), and a file over `max_bytes`: each stops the source with an error naming the file. A file of changes is read whole before anything in it is applied |
 | Passwords | The files carry no passwords: validation refuses `passwords` on a publication to a `dsml` target. An attribute mapped like any other is written as it is, so keep password hashes and other secrets out of those publications |
@@ -1139,6 +1319,12 @@ own; the settings are in [Connectors](connectors.md#dsml-files-air-gap).
 The DSML support was tested against OpenSSH 9.6 and OpenLDAP 2.6, with a script carrying the files
 across; not against a commercial DSML gateway or a data diode's transfer software.
 
+Signed packages are **signed, not encrypted**, and they are not an approved cross-domain solution:
+the transfer's approval, the custody of the keys and the list of attributes released are for the
+authority of your deployment to decide. No transfer appliance has been tested. The rules about old
+values (`freshness:`) go by the host's clock, so keep it synchronised; from 0.11.0 the packaged
+engine starts after `time-sync.target`.
+
 ## Sensitive attributes and reveal
 
 `attributes.sensitive` in the engine configuration lists attributes whose values are personal
@@ -1147,8 +1333,26 @@ explorer, previews, simulations, connector samples, entity history, lineage expo
 suggestions and the reconciliation report (which names a sensitive attribute that differs, without
 its values). Data-quality failures carry the check's message, never a value. What derives from
 sensitive attributes is hidden too: computed attributes that read them, source fields that flow
-into them, and target attributes built from them. DNs are not masked, so do not build DNs from
-sensitive attributes. Golden-file test output masks them as well.
+into them, and target attributes built from them. Golden-file test output masks them as well.
+
+What counts as derived has grown, and earlier releases showed the difference to people who may not
+reveal:
+
+| Shown up to | What | Now |
+|---|---|---|
+| 0.10.2 | A second attribute made from the same source field (`nid: national_id` beside a sensitive `ssn: national_id`), and a field compared with a sensitive attribute to join, in previews, simulations and the explorer | Hidden from 0.11.0 |
+| 0.11.0 | **DNs built from a sensitive attribute**, to everybody who may read the engine: in an entity's history, dead letters, held changes, decisions on unusual changes, drift findings, group owners and the reconciliation report (0.11.0 hides them in an entity's exports, in previews and partly in simulations; 0.10.2 and earlier nowhere) | `<hidden>` from 0.12.0, also in `syncd status`, `syncd held` and `syncd report`. The entity's id stands beside it, so entries can be told apart; a script that read the DN has to go by the id |
+| 0.11.0 | References matched on a sensitive attribute, target attributes such as `manager` or `member` that hold DNs built from one, and a computed attribute that takes a value from another entity's sensitive attribute | Hidden from 0.12.0, and not found by a search without a reveal |
+| 0.11.0 | Sensitive values in connector checks, schema discovery and previews of a configuration that shows them under another name, as an anchor or in an error text, to a designer who may not reveal | Left out from 0.12.0, with a note that says why, wherever the names cannot tell what is sensitive (a new query, a new REST field, a CSV file read another way, another database on the same server) |
+| 0.11.0 | The text of a CSV cell that did not fit its column's type, in the source's status, the engine's log and warnings | The line and the column only, from 0.12.0. **Logs written before still hold such values** |
+
+**It is still better not to build DNs from sensitive attributes.** The entries that syncd does not
+manage, the accounts that governance lists from a target and the engine's own log still name DNs;
+who may reveal sees them in the explorer and the history, and `syncd dlq` on the engine's host
+shows them. When a designer tries a configuration, the names in the running configuration's own
+queries are trusted, the tables and columns of another database are still listed, and a filter can
+still tell something about a value. With nothing in `attributes.sensitive`, none of this changes
+anything.
 
 | Layer | Who may reveal |
 |---|---|
@@ -1201,6 +1405,11 @@ and severity from 0.5.1), the message of the day (`settings.message_of_the_day`)
 minute per session (a token's refusals are `api.token-refused`). See
 [Audit logging](../audit-logging.md).
 
+From 0.12.0 a request for something outside the scope of an account's roles is always recorded as
+`access.denied` (up to 0.11.0 some were refused without a record), still at most once a minute per
+session. New actions of 0.11.0 and 0.12.0 are named beside the routes that write them in the
+[API reference](api-reference.md#console-rest-api).
+
 - **Roles in the record (from 0.5.0).** Sign-in records carry the account's `roles` (a list of
   assignments) instead of `role`, `actor.roles` lists them, and each event written for a request
   carries `details.assignment`, the assignment the request was allowed under. **Update SIEM
@@ -1220,6 +1429,8 @@ minute per session (a token's refusals are `api.token-refused`). See
 - **Verification.** `GET /api/v1/audit/verify` (admins and auditors, or **Verify chain** on the
   Audit log page) recomputes the chain in place and returns the entries checked, the first broken
   one if any, and the head. A broken chain is itself recorded, as an `alert`.
+  Up to 0.11.0 it could report a break that was not one, when retention removed old events while it
+  ran; from 0.12.0 it goes on from where the kept log starts.
 - **Entries removed from the end.** Removing the newest entries leaves a chain that still
   verifies. So the console writes the chain's head to its log as `audit log head`, at startup and
   every hour when it has changed: keep those lines outside the database. Verifying against a
@@ -1252,6 +1463,13 @@ From 0.5.5:
   stopping. So the stdout and file outputs hold the whole trail on whichever console sends them,
   not a part of it on each, and Splunk and syslog get each event once (at least once across a
   takeover). Before, every console sent every output from the one cursor.
+
+From 0.12.0 the console looks at a syslog connection over TCP or TLS before each batch and opens a
+new one when it was closed or unused for a minute. Up to 0.11.0, after a restart of the receiver or
+a firewall that dropped a quiet connection, the next events went to the dead connection and counted
+as delivered: a gap in `seq` at the receiver shows them, and an export of the audit log has them as
+far back as retention kept them. Syslog acknowledges nothing, so what is on its way while a receiver
+goes down can still be lost.
 
 | Output | Setting |
 |---|---|
@@ -1299,7 +1517,7 @@ submitted the change). From 0.5.0 its status also says who applied the configura
 - **Protect the destination accordingly.** syncd does not encrypt backups itself. Protect a
   directory destination, and the share it is on, as you would the data directory. For S3, ask for server-side
   encryption (`--sse AES256` or `aws:kms[:key]`, `engine.backup.sse`), restrict the bucket's
-  policy, and prefer an IAM role (IRSA, EKS Pod Identity) to static keys. S3 credentials come
+  policy, and prefer an IAM role (IRSA; EKS Pod Identity does not work) to static keys. S3 credentials come
   from the engine's environment (`AWS_*` in `/etc/syncd/engine.env`), the shared credentials
   file or, from 0.5.0, last, the EC2 instance's role (`AWS_EC2_METADATA_DISABLED=true` skips
   it). From 0.5.5 a backup written to a directory (the archive and every file beside it) is
@@ -1342,9 +1560,14 @@ letters as counts and error texts, metrics, store statistics, host limits and jo
   with their values redacted (`PASSWORD`, `SECRET`, `TOKEN`, `KEY`, `_URL`, `CREDENTIAL`); the
   console's database URL counts as a secret.
 - **No entity data**: no attribute values, no DNs, no anchors, no entity ids, no store, no keys
-  or certificates.
-- The journals can still hold DNs and the names of accounts (in error messages): read the bundle
-  before you send it.
+  or certificates. **Up to 0.10.2 it broke that promise for DNs**: the error texts of dead letters
+  and sources, and a held change's detail, were copied as they were, and a dead letter's error
+  starts with its entry. From 0.11.0 the entry's DN, anything shaped like a DN and anything quoted
+  become `<dn>` and `<value>` there. Two limits remain: a target's message that repeats a value
+  without quotes is not recognised, and a DN whose last value has spaces keeps the words after the
+  first.
+- The journals can still hold DNs and the names of accounts (in error messages): **look inside a
+  bundle before you send it.**
 
 ## High availability
 
@@ -1460,6 +1683,8 @@ the sign-in limit see client addresses.
       matched: the locked `zstd` 0.13.4 and `zstd-safe` 7.4.0 are listed as patched. `npm audit`
       reports two DOMPurify advisories for its `SAFE_FOR_TEMPLATES` mode, which the code editor
       does not use; no editor release ships the fixed version yet.
+    - 0.10.2, 0.11.0 and 0.12.0 move no third-party crate and no package that ships in the console's
+      web pages; 0.12.0 moves tools the web pages are built with (`vite`, `rolldown`, `postcss`).
     - **Accepted risks have an end date** from 0.10.0: every entry of `.trivyignore`, and every
       ignore in `deny.toml` or `.cargo/audit.toml` written "until" a date, carries one, and
       `scripts/check-accepted-risks.sh`, run by the advisories workflow and by the container
@@ -1507,8 +1732,8 @@ the sign-in limit see client addresses.
     the pinned nfpm and check its SHA-256.
 - **Container images and chart.** A `v*` tag also pushes `ghcr.io/winllc/syncd:<version>`,
   `ghcr.io/winllc/syncd-console:<version>`, their `<version>-fips` variants and the chart
-  (`oci://ghcr.io/winllc/charts/syncd`). The newest published images and chart are **0.10.0's**
-  (the images also as `0.10.0-fips`), signed with cosign, the images with their SBOM
+  (`oci://ghcr.io/winllc/charts/syncd`). The newest published images and chart are **0.11.0's**,
+  signed with cosign, the images with their SBOM
   attestations. 0.6.1's images and chart were not published: the tag's Container workflow failed
   building the amd64 binaries, so its push-and-sign job was skipped (0.6.1 changes only the host
   installer). 0.7.0's push-and-sign job pushed and signed the images, then failed uploading a
@@ -1516,7 +1741,8 @@ the sign-in limit see client addresses.
   attached to the GitHub release either. To run 0.7.0 itself, use the chart from the
   source repository at `v0.7.0`, or chart 0.6.0 with the 0.7.0 image tags, whose templates and
   values are the same (see [Installation](install.md#1-install-the-chart)). From 0.7.1 the
-  images and the chart of each release are published.
+  images and the chart of each release are published, except 0.10.1, a tag without files. There are
+  none of 0.12.0 yet.
     - **Multi-arch:** `linux/amd64` and `linux/arm64` (amd64 alone when the arm64 runners are
       off); from 0.5.0 the FIPS images too. Tagged by version only (no `latest`).
     - **Signed:** each image and the chart are signed with cosign (keyless, the release
@@ -1525,7 +1751,8 @@ the sign-in limit see client addresses.
     - **SBOM:** an SPDX SBOM of each image, per platform, attached as a signed cosign
       attestation (`cosign verify-attestation --type spdxjson`).
     - **Scanned:** on every pull request CI builds the standard and FIPS images, amd64 and (with
-      arm64 runners) arm64, and scans the amd64 ones, standard and FIPS, with Trivy; a fixable
+      arm64 runners) arm64, and scans the amd64 ones, standard and FIPS, with Trivy (at 0.12.0 also
+      the arm64 ones, on `main` and at a release); a fixable
       HIGH or CRITICAL finding fails the build. Accepted risks are listed in `.trivyignore`, each with its reason, who accepted
       it and until when. At 0.5.4, and still at 0.7.0, it holds one: CVE-2026-84782 (OpenSSL's
       DTLS, in the distroless base's `libssl3`, which syncd does not link), accepted until
@@ -1534,7 +1761,7 @@ the sign-in limit see client addresses.
       base's `libc6`; the images hold no setuid program, have no shell and run as uid 65532),
       published on 2026-12-08 and accepted until 2027-01-08. 0.9.2, 0.9.3 and 0.9.4 change
       neither entry. 0.10.0 renews the first until 2027-01-13: the images' pinned base has not
-      moved, so the fix is not in them yet. The accepted-risk check (above) fails CI once either
+      moved, so the fix is not in them yet. 0.11.0 and 0.12.0 change neither entry. The accepted-risk check (above) fails CI once either
       date has passed.
     - **Pinned:** the base images are referenced by digest, and Dependabot proposes updates.
 
@@ -1568,6 +1795,13 @@ is not validated, and the settings a STIG deployment needs.
       the Git branch protected when Git sync is on (a commit's author is who approval takes to be
       the version's author); a ticket pattern and pre-publish hook where change management
       requires them
+- [ ] After an upgrade from 0.11.0 or earlier: the passwords, keys and secret environment values
+      that designers could reach replaced, where they must not know them
+      ([What a designer can reach](#what-a-designer-can-reach))
+- [ ] `api.probe_paths` empty, or limited to directories of data files with no secret below them,
+      and `api.assessment_drafts` off unless drafts are in use
+- [ ] With accounts that matter most: `anomaly.protected` naming them, and at least two people,
+      each with a certificate of their own, under `api.access.approvers`
 - [ ] `CONSOLE_REVEAL_ROLES` as narrow as your policy allows (`none` if nobody needs to see values),
       and `attributes.sensitive` listing every personal-data attribute
 - [ ] API tokens with the narrowest scopes, limited to an environment or engines where they can
@@ -1581,14 +1815,16 @@ is not validated, and the settings a STIG deployment needs.
       refused
 - [ ] The control API on loopback with mTLS (as packaged), `local_control` and `local_reveal` off,
       and the `syncd` group kept to administrators
+- [ ] Nothing but reading under `api.access.read`: a client that simulates is listed under
+      `operate` (from 0.11.0)
 - [ ] An upgraded engine switched to strict access (`sudo syncdctl api-access strict`), and,
       where configurations must only come through the console, signed configurations required
       (`engine.require_signed_config`)
 - [ ] With password synchronisation: the keys sealed (`SYNCD_PASSWORD_KEY_PASSPHRASE_FILE`, its
       file outside `/etc/syncd` and kept where a restore can find it), the engine's data directory
       readable by the engine only, the ingest listener open only to the directory servers, every
-      agent bound to its source, unused agents revoked, the keys rotated now and then, and no
-      `passwords.allow_cleartext`
+      agent bound to its source, unused agents revoked, the keys rotated now and then (once
+      `syncd-capture` is at 0.12.0 on every directory server), and no `passwords.allow_cleartext`
 - [ ] The master key (`/var/lib/syncd/console/master.key`) stored securely, with a copy kept
       apart from the backups
 - [ ] Off-host backups to a protected destination: S3 with server-side encryption and a narrow
@@ -1599,9 +1835,11 @@ is not validated, and the settings a STIG deployment needs.
       engine only (`root:syncd`, mode 0640), renewed when the service account's password
       changes, and `tls: verify_full` on the connection
 - [ ] With DSML files across an air gap: SFTP host keys pinned, the outbox, the inbox and the
-      transfer media protected (the files hold the exported attributes in clear text, with a
-      checksum but no signature), `require_checksums: true` on the far side, and no secret
-      attributes in publications to a `dsml` target
+      transfer media protected (the files hold the exported attributes in clear text), signed
+      packages on both sides from 0.11.0 (`transfer:`), or `require_checksums: true` on the far
+      side where they are not used, and no secret attributes in publications to a `dsml` target
+- [ ] The assistant left off, or its provider, what it may keep and `SYNCD_ASSISTANT_FREE_TEXT`
+      decided first ([The assistant](#the-assistant))
 - [ ] `api.metrics_listen` on loopback or a management network
 - [ ] The console database reached over TLS when it is on another host
       (`sslmode=require` or stricter in `CONSOLE_DATABASE_URL`), and its owner role kept private

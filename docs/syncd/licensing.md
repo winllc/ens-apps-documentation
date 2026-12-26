@@ -25,6 +25,10 @@ is a clock, from the first start of 0.5.0:
 
 Install a license before day 60. Removing a license does not start a new evaluation.
 
+**Upgrading from 0.7.0 or later to 0.12.0 needs no new license.** The file format, the signing key
+and the packs have not changed since 0.7.0, and the installation id stays the same. A license issued
+before 0.7.0 may lack the [Governance pack](#the-governance-pack), which only governance needs.
+
 ## Getting a license
 
 1. **Find the installation id.** On the console's **License** page, with
@@ -71,6 +75,8 @@ id: install the newest one.
 The console gives every engine it manages the license and its assessment, after an upload,
 before each publish, and whenever an engine shows something else. Each engine verifies the
 signature itself and keeps the license in its store, so it starts and runs without the console.
+From 0.12.0 the console gives it to up to eight engines at a time, so one engine that does not
+answer no longer holds up the others.
 An engine's own `engine.license_file` is ignored once a console manages it.
 
 Since 0.5.1, that holds only while the console has a license to give. When the console has none,
@@ -174,8 +180,11 @@ and as a target.
 
 0.8.1 (tag `v0.8.1`, commit `f102341`) changes no pack, and neither do 0.9.1 (tag `v0.9.1`,
 commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit
-`5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`,
-the latest release). 0.9.2's `syncd push`
+`5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`), 0.10.0 (tag `v0.10.0`, commit `987581d`),
+0.10.2 (tag `v0.10.2`, commit `021e3bd`), 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest
+release published) and 0.12.0 (commit `aab2c74`, not yet tagged or published at the time of
+writing, 26 December 2026); what the last two add is
+[below](#what-0110-and-0120-add). 0.9.2's `syncd push`
 is in no pack of its own: it writes to targets the license already allows. 0.9.3's Windows
 authentication (`auth: kerberos`) is a setting of a `sql_server` connector, so it is in
 **Enterprise Database** with the connector. **0.9.0** (tag `v0.9.0`, commit `4a9a6ab`)
@@ -196,13 +205,30 @@ evaluation and its grace period) nothing is locked. A configuration that already
 running when a new license leaves a pack out, and may be published again as a rollback; a change
 to it needs the pack, or the locked parts removed.
 
+### What 0.11.0 and 0.12.0 add
+
+Neither release adds a pack or moves anything between packs. What is new needs:
+
+| New | Pack |
+|---|---|
+| [Read-only assessments](assessment.md), [replays and explanations](replay.md), [holding unusual changes](change-safety.md#holding-unusual-changes), the [correlation workbench](master-user-record.md#correlation-workbench), [migration from Microsoft Identity Manager](migrating-from-mim.md) (0.11.0) | Core |
+| [Signed DSML packages](air-gap.md#signed-packages) (0.11.0) | Core, as the `dsml` connector |
+| [Identity registries](master-user-record.md#own-registry) (0.11.0) | The pack of the connector that holds the resolvers: Core for `postgres`, which syncd's own registry uses, Cloud and SaaS for `rest`, Enterprise Database for `sql_server` |
+| [Relationships](relationships.md) (0.11.0) | Core in the engine's configuration; **Governance** to see and end them in the console |
+| [The assistant](assistant.md) (0.12.0) on configurations | None of its own. A change that it prepares is checked against the license like any other version |
+| The assistant on governance's pages and on a person's own access (0.12.0) | **Governance** |
+
+A configuration still needs the packs of the connectors that it uses, whichever of these it turns on.
+
 ### The Governance pack
 
 New in 0.7.0, a seventh pack, id `governance`. The ENS licensing portal issues it with
 enterprise licenses, evaluations and pilots, as it does syncd's other packs. It covers the entitlement
 catalog, access requests and workflows, access reviews, roles, separation-of-duties policies,
 lifecycle rules and emergency termination, fulfilment and ticket systems, connected products,
-delegated administration and the IdentityIQ migration tools, in two places:
+delegated administration and the IdentityIQ migration tools, from 0.11.0 people's
+[relationships](relationships.md) in the console, and from 0.12.0 the [assistant](assistant.md) on
+governance's pages and on a person's own access. It works in two places:
 
 - **On the engine,** `grants` on a publication. A configuration with a `grants` section is locked
   without the pack like any other feature (above), and an engine refuses every grant for a
@@ -210,8 +236,9 @@ delegated administration and the IdentityIQ migration tools, in two places:
 - **In the console,** governance changes (all of the above): without the pack the console
   refuses them, with `409` and a message naming the pack (`not done: this needs the Governance
   pack, which the license does not include`), and likewise once the license blocks changes (its
-  grace period over). **Reads are never refused**: what governance recorded stays visible, its
-  reports included, whatever the license says.
+  grace period over). **What governance recorded stays readable**, its reports included, whatever
+  the license says. A person's relationships are the exception: the console reads them from the
+  engine, and refuses that too without the pack or while the license blocks changes.
 
 Granted access already delivered keeps being enforced, and ends on time, when a new license
 leaves the pack out: the engine runs its published configuration, grants included, whatever the

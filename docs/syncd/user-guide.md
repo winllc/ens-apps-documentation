@@ -21,8 +21,11 @@ in a view's **Precedence** ([Visual: forms](#visual-forms)) in 0.9.2; **Rebuild 
 [Correlation review](#correlation-review-enginesidcorrelation), **Discard all** on
 [Dead letters](#dead-letters-enginesiddead-letters), and **Sign-in** and **Keytab** for a SQL
 Server connector in 0.9.3; and **More** under a check's failing entities on
-[Data quality](#data-quality-enginesidquality) in 0.9.4. 0.10.0 (tag `v0.10.0`, commit
-`987581d`, the latest release), marked "from 0.10.0", comes from an audit of the web UI among
+[Data quality](#data-quality-enginesidquality) in 0.9.4. 0.10.2 (tag `v0.10.2`, commit
+`021e3bd`), 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest release published) and 0.12.0 (commit
+`aab2c74`, not yet tagged or published at the time of writing, 26 December 2026) are at the end of this
+introduction. 0.10.0 (tag `v0.10.0`, commit
+`987581d`), marked "from 0.10.0", comes from an audit of the web UI among
 the rest: the first page loads 0.28 MB of JavaScript, compressed, instead of 5.3 MB, and the code
 editor loads only on the pages that use it; a page that fails says why inside the layout
 ([The page layout](#the-page-layout)); the explorer's way back from an entity keeps your search,
@@ -77,6 +80,27 @@ card on [Data quality](#data-quality-enginesidquality); a **First-load dry run**
 [Simulate](#simulate-designers) tab; the new settings in the editor's forms; and the built-in
 functions on the [Functions](#custom-functions-enginesidfunctions) page.
 
+0.10.2 repairs buttons inside forms that also sent the form: **New identity** on
+[Correlation review](#correlation-review-enginesidcorrelation) joined the record to an entity id typed
+beside it, without a confirmation, and **Copy** in the product dialog saved the product.
+
+0.11.0 adds these screens, marked "from 0.11.0" below: [Assessments](#assessments-enginesidassessments),
+[Parity](#parity-enginesidparity), [Explain](#explain-from-0110) for a person,
+the [correlation workbench](#what-0110-adds-to-correlation-review), a registry's part of
+[Identities](#identities-enginesididentities), and on [an engine's page](#an-engines-page-enginesid) its
+health, **Signed transfers** and what waits for recovery.
+
+0.12.0 adds [the assistant](#the-assistant-from-0120), when your administrator has set it up, and
+**Sync and governance evidence**; and repairs many pages:
+
+- A list that is cut says so, a report or export that is refused leaves you on the page with the
+  reason, and a search field shows what the results beside it are for after **Back** or **Forward**.
+- When somebody else saved the same thing since you opened it, you are told and what you typed stays.
+- **Sign out** with unsaved edits asks first: **Stay**, or **Sign out and discard**. Before, they were
+  lost whatever you answered.
+- A cancelled dialog no longer passes its reason or choice on to the next one.
+- The [Studio's](#the-computed-attribute-studio) blocks change only what you edit.
+
 ## Roles at a glance
 
 | You can | Role needed |
@@ -85,6 +109,10 @@ functions on the [Functions](#custom-functions-enginesidfunctions) page.
 | Edit, check, save, preview, simulate, import, approve, publish and promote configuration; run connector checks; upload and approve modules of custom functions; sync from Git; from 0.9.3 rebuild a view's correlation (signed in) | **designer** or **admin** |
 | Run reconciliations, full syncs, pushes (from 0.9.2), drift checks and unmanaged-entry checks; adopt an entry; approve held-back deletes and held changes; review groups; retry and discard dead letters; join, unjoin and accept suggestions; schedule reports | **operator** or **admin** |
 | See the scheduled reports | **operator**, **auditor** or **admin** |
+| Start and cancel [assessments](#assessments-enginesidassessments) and replays; have a source read in full again (from 0.11.0) | **operator** or **admin** |
+| Set up an assessment, compare join rules and exports ([Parity](#parity-enginesidparity)), profile join keys (from 0.11.0) | **designer** or **admin** |
+| Decide on a [registry's](master-user-record.md#stewards) people (from 0.11.0) | **operator** on that registry, or **operator** or **admin** on everything |
+| Ask [the assistant](#the-assistant-from-0120) (from 0.12.0) | Depends on the page: see [The assistant](assistant.md#who-is-offered-what) |
 | Reveal sensitive attribute values | A role listed in `CONSOLE_REVEAL_ROLES` (by default **admin** only) |
 | Publish a version that changes the `passwords` settings; manage an engine's **Password agents** | **admin**, signed in (new in 0.7.0) |
 | Use **My access**: your own access, requests, approvals, reviews, tasks and **My password** | Any role on everything (new in 0.7.0). From 0.8.0 it is offered to accounts that are people of the governance identity source, and to `participant` |
@@ -228,7 +256,9 @@ identity provider does not prove it asked you again, the sign-in is refused with
 [Troubleshooting](troubleshooting.md#passwords)). Without single sign-on or a certificate, ask
 your manager: on **My team** a manager sends a direct report a **reset link**, mailed to an
 address that does not depend on the forgotten password, which works once, within 15 minutes, on
-a page that needs no console account.
+a page that needs no console account. From 0.12.0 a person who was
+[terminated](governance.md#emergency-termination) gets no link and can set no password, and links sent
+before stop working.
 
 ## The page layout
 
@@ -274,7 +304,9 @@ A card per registered engine, showing:
 - its name and control API address, with a padlock for mutual TLS (open padlock: plain text to an
   engine on the same host), and its environment when it is not `default`;
 - a badge: **checking**, **running**, **attention** (a source failed, or a deletion threshold held
-  deletes back), **unreachable**, or **passive** for the standby engine of an HA pair;
+  deletes back), **unreachable**, or **passive** for the standby engine of an HA pair. From 0.11.0 an
+  engine that says how it is shows **healthy**, **catching up** (work that it finishes by itself),
+  **held** (writes wait for an approval) or **needs an operator** instead, with the reasons on hover;
 - the number of **Sources** (and how many failed), **Exports** and **Dead letters**;
 - **Data quality**, when the engine has quality checks: how many checks are failing with errors
   (in red) and with warnings (in amber);
@@ -314,7 +346,8 @@ Choose a card to open the engine. Administrators also have **Register engine** h
 The header shows the engine's address, its version, uptime, the configuration it runs and
 **FIPS** if it runs in FIPS mode, with buttons to **Metrics**, **Explore**, **Correlation**,
 **Data quality**, **Unmanaged entries**, **Configuration**, **Dead letters** and **Custom
-functions** (from 0.9.0 also **Identities** and **Source mismatches**), the report downloads **Report CSV**, **Excel** and **PDF** (see
+functions** (from 0.9.0 also **Identities** and **Source mismatches**, from 0.11.0 **Assessments** and,
+for designers, **Parity**), the report downloads **Report CSV**, **Excel** and **PDF** (see
 [Downloading the reconciliation report](#downloading-the-reconciliation-report)), **Password
 agents** for administrators whose role reaches the engine (new in 0.7.0: the capture agents that
 may submit password changes, to add, bind to their sources and revoke; see
@@ -342,6 +375,10 @@ Notices at the top:
 - **Target X: N exports refused for users synced from on-premises** (an Entra ID target): Entra
   Connect owns those users' properties, so syncd writes only their groups and licences. The refused
   exports are in the dead-letter queue.
+- **Engine catching up**, **Engine held** or **Engine needs an operator** (from 0.11.0), with what made
+  it so, worst first. A healthy engine shows a **healthy** badge.
+- **Writes to the targets are stopped** (from 0.11.0), with the reason. Sources are still read; what is
+  planned meanwhile is written once writes resume.
 - **HA role** (an engine of a pair): **active**, holding the lease, or **passive**, naming the active
   engine; and how old the newest store snapshot is. A passive engine serves its API only, and
   refuses runs and other commands: use the active engine's page. A red **no engine holds the lease**
@@ -371,6 +408,12 @@ record and the rehearsal against the store already loaded are commands of the en
   API's access mode.
 - **License**: what the running configuration uses that the license leaves out, or the license's
   problems.
+
+**Sources that need recovery** (from 0.11.0) lists sources whose events were lost in a takeover or a
+restore, such as what Debezium sent after the last snapshot. Until each has sent its data again (for
+Debezium an incremental snapshot), the deletion thresholds of the views it feeds hold at every start.
+Then an operator chooses **Mark recovered**. Do so only once the data was sent: what the source missed
+is otherwise never applied.
 
 ### Run (operators)
 
@@ -427,9 +470,21 @@ once, now. The threshold stays in force for later changes.
   [Password synchronisation](password-sync.md)).
 - **Sources**: each source object with its mode (scrape, delta or stream), its state (**starting**,
   **reading**, **streaming**, **idle**, **retrying** with the time to the next try, **failed** with
-  the error), restarts, events read, the last event and its checkpoint. A warning (in amber) says,
-  for example, that a CSV file had rows skipped.
-- **Publications**: each with its target, its dead letters (a link to the queue), what it holds
+  the error), restarts, events read, the last event and its checkpoint (from 0.11.0 with its age). A
+  warning (in amber) says, for example, that a CSV file had rows skipped. **Read in full again**
+  (from 0.11.0, for operators, on a stream or delta source) has the source forget its position and
+  start with a full read, after a confirmation. It is for a position that can no longer be used, such
+  as a replication slot that was dropped. The deletes that the read finds go through the deletion
+  thresholds. It is not offered for a source read by scrape or through Debezium, one that is being
+  read, or the receiver of signed packages.
+- **Signed transfers** (from 0.11.0, with [signed packages](air-gap.md#signed-packages) for DSML files):
+  each side that this engine has, **verified** or **not verified** and why; per stream the generation
+  and package last written or applied, how old the data is, and whether it is **in order**, **waiting**,
+  **held** or **missing** packages; what was refused; and what to do next. The other network's engine
+  shows the other side.
+- **Publications**: each with its target, its dead letters (a link to the queue; from 0.11.0 with how
+  many are **of unknown outcome**: the target may have carried those writes out, so look there before
+  you retry each one), what it holds
   back (**Held**), its **Leavers** and the last **Drift** check:
     - a **Report** badge marks a publication in report mode, which plans every pass and writes
       nothing. Its **Held** column counts what it **would be sent**, by kind (adds, modifies,
@@ -471,6 +526,10 @@ change held for that publication again from the current state and applies it now
 window, thresholds and canary say. Deletes held by its deletion threshold go through once too. It is
 recorded in the audit trail. Changes that only wait for a window or a soak need nothing: they go
 when it opens or ends.
+
+**Changes held as unusual** (from 0.11.0) are not released by **Approve and apply**, and the console
+cannot approve them: it is done with `syncd approve --decision` on the engine's host. See
+[Holding unusual changes](change-safety.md#holding-unusual-changes).
 
 How windows, thresholds, canaries and report mode are set is in
 [Change safety and lifecycle](change-safety.md#held-changes).
@@ -641,6 +700,32 @@ With Git sync, a module can instead sit in the repository beside its package fil
 reviewed with the change that adds it. When the license does not include the Extensibility pack,
 custom functions are locked (see [Licensing](licensing.md)).
 
+## Assessments (`/engines/{id}/assessments`)
+
+New in 0.11.0. An assessment is a **read-only run** that judges the accounts an engine sees against its
+people: accounts of leavers, accounts without a person, privileged access that nobody can be named for.
+A run changes nothing. What it finds and what the findings mean is in [Assessment](assessment.md).
+
+- **Assessments** lists the runs with their state, how many people and how many findings (any role that
+  reaches the engine).
+- A run's page shows what was read and whether each source was read in full, the **Coverage** of each
+  detector, the **Findings** with filters, and **Downloads**. **Data is missing: fewer findings here does
+  not mean fewer problems** stands at the top when something could not be read. A finding's details say
+  why it was raised, how sure it is, which records it rests on and what to do.
+- **Set up an assessment** (designers) goes through the steps with sample data or with sources of your
+  own, read only, and keeps your drafts. It names the variable that holds a password, never the
+  password. Starting the run needs the operator role as well.
+
+## Parity (`/engines/{id}/parity`)
+
+New in 0.11.0, for designers, when syncd replaces another system. **New parity comparison** takes the old
+system's export (the **Baseline export**, LDIF), what syncd would write (the **Candidate**, LDIF) and a
+**Specification** (YAML), and shows a **Recommendation**, the counts by impact, and the differences with
+what to do about each. Nothing is sent to an engine or a directory. The two exports are not kept; the
+counts and rows are, for 30 days. Values show only to those who may reveal sensitive attributes, and each
+look is recorded. One comparison runs at a time; from 0.12.0 a second one is refused as busy (`503`). See
+[Migrating from MIM](migrating-from-mim.md).
+
 ## Configuration versions (`/engines/{id}/configs`)
 
 An engine's configuration is managed here as **versions**. A version never changes once saved:
@@ -660,7 +745,7 @@ and:
 | Status | Meaning |
 |---|---|
 | **draft** | Saved, never published |
-| **publishing** | Sent to the engine, waiting for it to report that it runs it |
+| **publishing** | Sent to the engine, waiting for it to report that it runs it. From 0.12.0 the console settles it by itself, as **published** once the engine runs it, or as failed after ten minutes |
 | **published** | The version published most recently |
 | **superseded** | Published before, replaced since |
 
@@ -682,7 +767,8 @@ Designers have:
 
 When the console takes configuration from Git, a **Git** card above the list shows the repository,
 branch and file, what a new commit becomes (a draft version, a validated one or a published one),
-the last commit seen, the last sync and the last error. The repository holds every engine's
+the last commit seen, the last sync and the last error (from 0.12.0 the reason why a commit was not taken
+in or published stays until a later one is). The repository holds every engine's
 configuration, so the card shows only to accounts with a role on everything; designers on everything
 have **Sync now**, which fetches at once and says how many commits were taken in. See
 [Configuration as code](config-as-code.md#git-sync).
@@ -698,6 +784,9 @@ published.
 It has four tabs: **Visual**, **YAML**, **Compare**, and, for designers on a saved version with no
 unsaved edits, **Simulate**. **Visual** and **YAML** edit the same text: switch between them at any
 time without losing anything.
+
+From 0.12.0, when [the assistant](#the-assistant-from-0120) is on, designers of the engine have **Ask the
+assistant** on a saved version.
 
 ### Visual: forms
 
@@ -734,6 +823,11 @@ a form changes one place in the YAML, so comments, key order and settings the fo
 
 Connector checks (designers): the engine runs these against the text being edited, saved or not,
 and writes nothing.
+
+From 0.12.0 a check that would need a secret value of the environment, or a file, which the engine does
+not use already is refused (`403`): see
+[What a designer can reach](admin-guide.md#what-a-designer-can-reach). The environment's plain values and
+approved function modules now work in the checks, the live preview and simulations.
 
 - **Test connection** on a connector: connects and reports the server and how long it took, or why
   it cannot connect.
@@ -813,7 +907,8 @@ environment, and the **Check** panel shows:
 
 - **Compiles: N connectors, N views, N publications**, or **Does not compile** with the errors;
 - **All N test cases pass**, or which fail. The rule packages' own tests count too. A version whose
-  test cases fail can be saved but not published (the engine refuses it too);
+  test cases fail can be saved but not published (the engine refuses it too). From 0.12.0 test cases
+  that take longer than 30 seconds count as failed;
 - **Golden tests: N of M publications as expected (at commit …)**, when the console takes
   configuration from Git and the repository has golden files (`tests/golden`). Each publication
   that differs opens with its diff. A failing golden test blocks publishing like a failing test
@@ -886,7 +981,11 @@ why.
 From 0.9.0 the Compare tab, the approval view and the Publish dialog also show the
 diff's warnings, such as a [hash key](master-user-record.md#hashed-join-keys) whose reference
 changed or that was removed ("hash key national_id: its secret reference changed"): every value
-made with it will change.
+made with it will change. From 0.12.0 they also warn when a publication no longer writes an attribute:
+the values it wrote stay at the target (see
+[Going back to an earlier version](config-as-code.md#going-back-to-an-earlier-version)). A block that is
+added or removed empty, such as `grants: {}`, is shown as a change; up to 0.11.0 the page said that the
+two are the same by meaning.
 
 ### Saving a version (designers)
 
@@ -912,6 +1011,9 @@ to the targets. It reports how many entities change and any rule errors, then pe
 - the operations themselves (the first 100 per publication; all are counted);
 - **Attribute impact**: for each attribute, how many entries get a new value, the distribution of
   the new values, and samples.
+
+A publication in report mode counts nothing here; from 0.12.0 a note says so, and to simulate it with
+`mode: apply` to see what it would send.
 
 Sensitive values are hidden. If your role may reveal them, **Show sensitive values (audited)** shows
 them, and the reveal is recorded. Every simulation is recorded in the audit trail.
@@ -957,7 +1059,7 @@ version. See [Admin guide → The pre-publish hook and change tickets](admin-gui
 fails, or while it awaits approval; hover over it for the reason. The server checks the test cases
 and golden tests again on every publish, also one through the API, Git sync or promotion. Since
 0.5.1 golden tests that cannot be read from Git count as failing, so the publish is refused, saying
-why. To roll back, open an earlier version and publish it.
+why. To roll back, open an earlier version and publish it; look at the warnings first (above).
 
 Since 0.5.1 one publish to an engine runs at a time: a second one waits for the first to be
 recorded, and is refused ("another publish to … is still under way") after 150 seconds.
@@ -1024,6 +1126,27 @@ secrets come from. It carries a SHA-256 of
 the configuration that catches a truncated or edited file; it is not a signature. Within one
 console, environments do the same job without files.
 
+## The assistant (from 0.12.0)
+
+When your administrator has set it up and your role allows it, **Ask the assistant** opens a panel on a
+saved configuration version, on **Access search**, a role, **Policies** and **Access reviews**, and on
+**My access** and **Request access**. It is off unless it was set up, and then no page mentions it.
+
+- Before the first request the panel says what leaves the console, and to which host.
+- What the console found out itself and **In the model's words** are shown apart. The model can be wrong:
+  go by the console's part.
+- A prepared change waits for you, 30 minutes by default. Look through what it changes, what it would do
+  and which other changes wait too, write a comment, then **Save reviewed change** (a new, unpublished
+  version) or **Propose reviewed change** (a role's version). **Discard** throws it away. Whoever saved it
+  cannot approve it.
+- On **Request access** it only fills in the form. You write the reason and submit.
+
+What it can do, what it never does, and what is sent is in [The assistant](assistant.md).
+
+**Sync and governance evidence** (`/evidence`) shows, side by side, what an engine and governance know of
+one system. **Beside governance** on a publication's row and **Beside its engine** on a system in the
+Catalog open it, while the assistant is on. It asks no model.
+
 ## The Computed Attribute Studio
 
 `/engines/{id}/configs/{version}/studio`, opened with **Studio** from a saved version (or from a
@@ -1038,7 +1161,9 @@ and designers can edit.
   same key gets them again), **On error** (**skip**, **default** with a **Default value**, or **quarantine** to
   hold the entity's exports for review), its **Steps** (move them up and down) and its **Output**.
   Each expression can be written as **CEL**, in an editor with completions, hover help and error
-  markers, or as **Blocks** (if / then / else). The test cases kept with the rule are listed with
+  markers, or as **Blocks** (if / then / else). (From 0.12.0 the blocks change only what you edit. Up to
+  0.11.0 changing one block could round a whole number above 9,007,199,254,740,991 elsewhere in the
+  expression, or drop a backslash: look again at such rules saved from the blocks.) The test cases kept with the rule are listed with
   **passes** or **fails**.
 - **Right (Preview input)**: preview every step on a **Real entity** (**Find** one by search, or
   **Random entity**) or on **Hand-written** input. With a result, designers can **Keep as a test
@@ -1061,7 +1186,9 @@ and designers can edit.
   version. A check added here only reports; quarantine and skipping publications are set in the
   YAML.
 
-The preview uses the engine's own rules crate, so it computes what the engine would. From 0.10.0
+The preview uses the engine's own rules crate, so it computes what the engine would. From 0.12.0 it is
+stopped after 5 seconds and says so, one preview runs at a time in a console, and whole numbers above
+9,007,199,254,740,991 are previewed as text, which the page says. From 0.10.0
 the Studio sends only the rule and its inputs: the console reads the version's packages (their
 WebAssembly modules included) itself and keeps them a minute, rather than the page sending them
 with every preview (`POST /api/v1/engines/{id}/configs/{version}/rules/preview`). **Save as new
@@ -1121,6 +1248,17 @@ Each download is recorded in the audit trail. See
 From 0.10.0 the link back to the explorer from an entity returns to the search you opened it
 from, with its text, rather than to an empty search, and searching again for the same text reads
 the results again from the first page.
+
+### Explain (from 0.11.0)
+
+**Explain** on an entity's page says why a person is as they are, over an interval that you choose: what
+their sources sent and the targets answered, what the engine made of it, which configurations were
+applied, and their publications, groups and relationships **At the start** and **At the end**. **Not all
+of this interval is recorded** lists what is missing; nothing is filled in. The evidence can be
+downloaded as JSON. An operator can replay the interval, and with the designer role too, with another
+saved version, and compare. See [Replay](replay.md).
+
+### Unjoining
 
 Operators can **Unjoin** a source record from an entity that has more than one: the record leaves
 the entity and never joins it again by itself. It then correlates anew: it may join another entity,
@@ -1247,6 +1385,21 @@ From 0.9.0, for the [master user record](master-user-record.md#escalation):
 - The engine must be 0.9.0 too: an older one refuses reasons, proposals, CSVs and splits
   ("needs an engine of 0.9.0 or later").
 
+### What 0.11.0 adds to correlation review
+
+The [correlation workbench](master-user-record.md#correlation-workbench):
+
+- **Who looks after a record**: operators **Take** a waiting record, give it to another console user who
+  may operate the engine, or **Release** it. The record also shows its open escalation ticket, and a
+  proposal that awaits approval.
+- **Reject** a suggestion, with a reason: it is not made again while its evidence is the same. Rejected
+  ones stay listed under the record, with **Suggest again**. Nothing changes on the engine.
+- **Join key profile** (designers) reads a view's sources and says of each field whether it can serve as a
+  join key: how many records have a value, how many share one, how old it is.
+- **Compare join rules** (designers) builds a view under the rules that run and under a saved version's,
+  and lists the pairs joined and parted, merges, splits and records newly waiting, with the flagged
+  merges first. It approves and changes nothing.
+
 Suggestions are joins within one view only (other views are only pointed to) and compare text only.
 Since 0.5.0 they also find a typo in a value's first characters, and values one typo apart (a
 character replaced, dropped or added, or two neighbours swapped) from five characters on, so
@@ -1272,7 +1425,11 @@ MUID, such as `M1042`) and open it:
 - **At a point in time**: choose a date and time to see the identity's records and values then,
   rebuilt from the entity history (a note says when history was pruned before then);
 - links to the entity in the explorer and to its lineage export. "No entity holds this key now."
-  for a retired or merged identity.
+  for a retired or merged identity;
+- from 0.11.0, **Identity registry**, for a view whose keys come from syncd's
+  [own registry](master-user-record.md#own-registry): the person's anchors and aliases, who was merged into
+  them, open reviews, and the decisions with their reasons. A steward of the registry proposes a merge, a
+  split or a retirement there, and another one approves it.
 
 Each look is audited (`explore.identity`). Confirming a reused key and erasing an identity are not
 on this page: a reused key is confirmed from its waiting record on
@@ -1340,7 +1497,19 @@ An approval that goes to a team (a workgroup) shows to every member until one cl
 member cannot claim one of a request they made or that is for them ("you asked for this access
 or it is for you: another member of the team takes it"). Managers see their reports' access,
 roles included, on **My team**, and can send each a password reset link there (see
-[My password](#my-password-mypassword)).
+[My password](#my-password-mypassword)). From 0.11.0 **My team** lists every report, a page at a time, with
+**Show more people**; before, it stopped at 500.
+
+From 0.12.0, **My approvals** and **My requests** say when they show only a part (the newest 250 and 200).
+Approving or rejecting several at once goes on with those not yet decided when you try again after a
+failure. The same request sent twice at one moment is taken once (from 0.10.2); the second is refused as
+asked for already.
+
+**My tasks** has two additions. **Emergency holds** (from 0.11.0) lists what you, as the owner of a system
+or of an [emergency action](governance.md#what-a-termination-reached), have to do when somebody is
+terminated: do it, then **Mark done**. And a fulfilment task for access that starts later says so in its
+title, `from 2027-01-04` (from 0.12.0): do not complete it before that day, because completing it makes the
+access active.
 
 ### While I am away (`/my/delegation`)
 
@@ -1374,6 +1543,10 @@ your tasks, one per campaign, with how many items you have decided and when they
    be handed their own access.
 5. When every item is decided, choose **Done**.
 
+A review of more than 200 items is read in parts, with **Load more**. Up to 0.11.0 the page could say that
+every item was decided while more were waiting, when **Undecided only** was ticked; from 0.12.0 it offers
+them.
+
 Until the campaign closes you can change a decision, unless the revocation was already
 carried out. An item about your own access cannot be decided by you, whatever task it is in.
 Everything works from the keyboard: Tab to the boxes, Space to tick them.
@@ -1391,6 +1564,7 @@ the engine found at its last checks. Sensitive attributes are named, never shown
 
 - A download holds at most 200,000 rows by default; a cut one says so. Since 0.5.5 a **PDF** of
   more than 20,000 rows is refused: download the CSV or Excel file, or one publication at a time.
+  From 0.12.0 the page stays and says why there is no file.
 - The CSV opens in a spreadsheet as UTF-8. Cells that would start a formula get a leading `'`.
   Since 0.5.0 it has seven more columns at the end: six for the unmanaged-entries pass, and
   `adopted` last.
@@ -1432,8 +1606,8 @@ governance on everything, for governance reports:
 On your own reports (administrators: on anyone's) the row has **Send now**, **Edit** and **Delete**
 (after a confirmation). Each run checks again that the owner is still an administrator or operator
 and that every recipient is allowed; a run that fails a check sends nothing. A scheduled report's file
-holds at most 50,000 rows by default (a PDF, since 0.5.5, at most 20,000); the mail says when it
-was cut. Since 0.5.5 a run that failed because the engine or the share did not answer is tried
+holds at most 50,000 rows by default (a PDF, since 0.5.5, at most 20,000), and from 0.12.0 at most
+15 MB; the mail says when it was cut. Since 0.5.5 a run that failed because the engine or the share did not answer is tried
 again 15 minutes later, until the next scheduled run.
 
 ## Errors you may see
@@ -1458,6 +1632,9 @@ again 15 minutes later, until the next scheduled run.
 | "not published: another publish to X is still under way; try again once it has finished" | Another publish to the engine had not finished within two seconds (since 0.5.5; 0.5.4 waited up to 150). Try again once its outcome shows |
 | "the console is busy: every connection to its database is in use; try again in a moment", "not done: what it changes is held by work under way; try again in a moment" (`503`) | From 0.8.1 the console waits a bounded time for its database, the audit log and the row it changes, then says so rather than waiting without end. Nothing was changed: try again. The page does not retry it by itself |
 | "The console did not answer within a minute. What was asked may still be under way: look again before trying it once more." | From 0.8.1 a page's reads give up after 60 seconds (publishing, inventory runs, imports and other long actions keep 10 minutes, as in 0.5.5). Look again; if it keeps happening, the console is busy with long work |
+| "…'s roles were changed since you opened the account: open it again to see them", or another dialog that says that somebody changed it meanwhile (`409`) | Two people edited the same thing (from 0.10.2 for roles; from 0.12.0 for policies, lifecycle rules, workgroups, governance scopes and environments). Nothing was saved and what you typed stays: open it again to see it as it is. It also shows when the answer to your own save was lost |
+| The console says that it is checking other configurations (`503`) | From 0.12.0: a check, save or publish waited 45 seconds for its turn. Try again |
+| A check, preview or dry run refused with `403` for a secret value or a file | From 0.12.0: see [What a designer can reach](admin-guide.md#what-a-designer-can-reach) |
 | A save that ran past 2 minutes says the version may already be saved | From 0.8.1. Look at **Configuration versions** before you save again |
 | "view X requires four-eyes for correlation decisions: propose the decision in the console, where another operator approves it" (`409`) | From 0.9.0: the view needs two operators for correlation decisions; use **Propose** and have someone else approve |
 | "… needs an engine of 0.9.0 or later" (`409`) | From 0.9.0: the console is 0.9.0, the engine older; ask whoever runs it to upgrade |

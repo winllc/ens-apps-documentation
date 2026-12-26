@@ -20,19 +20,34 @@ It has two parts:
     Everything in this section comes from the `ldap-sync-merge-view` source repository: the
     engine and console code, the packaging under `deploy/packaging/`, the container images and
     Helm chart under `deploy/container/` and `deploy/helm/`, and the repository's `docs/`. The
-    latest release is **0.10.0** (the tag `v0.10.0` at commit `987581d`); before it come 0.9.4
+    latest release published is **0.11.0** (the tag `v0.11.0` at commit `feca3d6`). **0.12.0** is
+    described here from commit `aab2c74`: at the time of writing, 26 December 2026, it is not yet
+    tagged or published. Before 0.11.0 come 0.10.2 (`v0.10.2`, `021e3bd`), 0.10.1 (`v0.10.1`,
+    `1775244`, a tag without files), 0.10.0 (`v0.10.0`, `987581d`), 0.9.4
     (`v0.9.4`, `d124a62`), 0.9.3 (`v0.9.3`, `5379f8b`), 0.9.2 (`v0.9.2`, `fb61cab`), 0.9.1
     (`v0.9.1`, `7919791`) and 0.9.0 (`v0.9.0`, `4a9a6ab`). What is new in 0.9.0 is marked as
     such, and the [Master user record](master-user-record.md) is from 0.9.0. What 0.9.1, 0.9.2,
-    0.9.3, 0.9.4 and 0.10.0 change is marked "from 0.9.1", "from 0.9.2" and so on. Where the
+    0.9.3, 0.9.4, 0.10.0, 0.10.2, 0.11.0 and 0.12.0 change is marked "from 0.9.1", "from 0.9.2" and so on. Where the
     code and a README disagree, these pages follow the code and say so. Each page names the
     release it describes. A few long pages (sizing and availability, reports) were not read
-    through again for 0.8.0 or later: the changes of 0.8.0 to 0.10.0 are noted where they
+    through again for 0.8.0 or later: the changes of 0.8.0 to 0.12.0 are noted where they
     apply.
 
 !!! info "Releases"
-    The latest release is **0.10.0** (tag `v0.10.0`, commit `987581d`), published on 13 December
-    2026 (see [Getting the release](install.md#getting-the-release)). It brings the fixes of a
+    The latest release published is **0.11.0** (tag `v0.11.0`, commit `feca3d6`, 24 December 2026;
+    see [Getting the release](install.md#getting-the-release)). The store's format stays 2 and
+    the console's database schema goes from 66 to 75, so an earlier console needs the backup the
+    upgrade made; see
+    [Upgrading from 0.10.2 to 0.11.0](install.md#upgrading-from-0102-to-0110).
+    **0.12.0** (commit `aab2c74`) is **not yet tagged or published**: there is no bundle, package,
+    image or chart of it to install yet. It takes the console's database schema to 112; read
+    [Upgrading from 0.11.0 to 0.12.0](install.md#upgrading-from-0110-to-0120) before you plan it,
+    since several sources and targets need a look before or after.
+    0.10.2 (tag `v0.10.2`, commit `021e3bd`, 19 December 2026) fixes what a review of 0.10.1 found;
+    the store's format and the console's schema (66) are unchanged; see
+    [Upgrading from 0.10.0 to 0.10.2](install.md#upgrading-from-0100-to-0102). 0.10.1
+    (17 December 2026) is a tag with notes and no files: its fixes are in 0.10.2.
+    0.10.0 (tag `v0.10.0`, commit `987581d`, 13 December 2026) brings the fixes of a
     full-stack audit of the engine, the console and its web UI, and of a follow-up review of the
     console's governance scopes (below); the store's format stays 2, but going back to 0.9.4
     takes the backup the upgrade made, and the console's database schema goes from 62 to 66;
@@ -82,8 +97,46 @@ It has two parts:
     repositories are not published yet: install from the files. See
     [Getting the release](install.md#getting-the-release).
 
+!!! tip "New in 0.12.0: an assistant, and the repairs of a review of the whole code"
+    0.12.0 (not yet published) adds an [assistant](assistant.md) to the console, **off** until an
+    administrator configures a model provider. It explains a configuration or what governance
+    recorded, tries a change out with the engine's own simulations and prepares one change for a
+    person to look through and save; it cannot approve, publish, grant or revoke. It was tested
+    against scripts that speak a provider's protocol, and against no real provider.
+    The rest is repairs: accounts and group members that could be lost or left behind, backups
+    that could not be restored, access reviews that nobody could decide. What an earlier release
+    missed or wrote wrongly is not always put right by the upgrade alone, so several sources and
+    targets need one command afterwards. Before upgrading, look for **a source that was never
+    read**: it now [holds every export](change-safety.md#exports-wait) until it has been read once.
+    An `identity` ledger with `retain_for` can erase overdue history about an hour after the start.
+    Up to 0.11.0, people who may only edit configurations could read files on the engine's host
+    and an environment's secret values: change those that they should not have known. See
+    [Upgrading from 0.11.0 to 0.12.0](install.md#upgrading-from-0110-to-0120).
+
+!!! tip "New in 0.11.0: look before you write, and look back afterwards"
+    0.11.0, the latest release published (24 December 2026), adds a
+    [read-only assessment](assessment.md) of who holds what, [syncd's own
+    registry](master-user-record.md#own-registry) of permanent identifiers with
+    [stewards](master-user-record.md#stewards), [relationships](relationships.md) with their own
+    dates and accounts, a [correlation workbench](master-user-record.md#correlation-workbench),
+    [holds for unusual changes](change-safety.md#holding-unusual-changes),
+    [replays and explanations of the past](replay.md), [signed DSML
+    packages](air-gap.md#signed-packages) and a
+    [migration from Microsoft Identity Manager](migrating-from-mim.md), tested against synthetic
+    exports only. Each is off, or changes nothing, until it is configured or used. Simulations now
+    need the `operate` tier of the engine's control API, where they needed `read`. See
+    [Upgrading from 0.10.2 to 0.11.0](install.md#upgrading-from-0102-to-0110).
+
+!!! tip "New in 0.10.2: held deletes that were lost"
+    0.10.2 (19 December 2026) fixes deletes that a deletion threshold held on a **streaming source**
+    and a restart then forgot, deletes that were applied when a source stopped and never
+    exported, and buttons inside the console's forms that submitted them. An Active Directory
+    source in `mode: delta` resumes from its checkpoint again instead of reading in full at every
+    start, and calls to the engine made one at a time no longer wait 40 ms each. See
+    [Upgrading from 0.10.0 to 0.10.2](install.md#upgrading-from-0100-to-0102).
+
 !!! tip "New in 0.10.0: the audit's fixes"
-    0.10.0, the latest release (13 December 2026), comes from a full-stack audit of the engine,
+    0.10.0 (13 December 2026) comes from a full-stack audit of the engine,
     the console and its web UI, and a follow-up review of the governance scopes. Fixes that
     protect data: a stop during a full read's deletes no longer commits its checkpoint with
     deletes still to do, and a **group of over 1,000 members written in full** (a drift revert,
@@ -281,15 +334,18 @@ It has two parts:
 |---|---|
 | **Sources** | PostgreSQL, MySQL and MariaDB, Microsoft SQL Server (from 0.9.3 also with Windows authentication, Kerberos), MongoDB, CSV and flat files, OpenLDAP and other LDAP directories, Active Directory, Entra ID, REST and OData services with presets for Workday, SAP SuccessFactors and UKG Pro, plus Oracle, Db2 and other databases through a Debezium Server sidecar or the JDBC bridge. See [Connectors](connectors.md). |
 | **Targets** | OpenLDAP, 389 Directory Server / Red Hat Directory Server, Ping / UnboundID and other LDAP directories, Active Directory (with Exchange addresses, account control, home paths, UPN and `sAMAccountName` helpers), Entra ID through Microsoft Graph (users, groups, licences, app roles), and SaaS applications through SCIM 2.0. From 0.7.0 also the tables of PostgreSQL, MySQL and MariaDB, SQL Server, and Oracle, Db2 and other databases through the JDBC bridge ([SQL tables as targets](connectors.md#sql-tables-as-targets)), JSON REST services ([REST services as targets](connectors.md#rest-services-as-targets)), and connectors written with the [connector SDK](connector-sdk.md). |
-| **Air gaps** | Since 0.6.0, DSML v2 files carry the changes across a gap between networks: written on the connected side in order, numbered and checksummed, read on the far side in order with gaps held and snapshots to resynchronise, in a directory or over SFTP with pinned host keys. See [Air-gapped synchronisation](air-gap.md). |
+| **Air gaps** | Since 0.6.0, DSML v2 files carry the changes across a gap between networks: written on the connected side in order, numbered and checksummed, read on the far side in order with gaps held and snapshots to resynchronise, in a directory or over SFTP with pinned host keys. From 0.11.0 the files can travel as [signed packages](air-gap.md#signed-packages). See [Air-gapped synchronisation](air-gap.md). |
 | **Full reads and live streams** | Each source object is read in full on a schedule (scrape), read incrementally (delta), or streamed from the source's change log: PostgreSQL logical replication, the MySQL binlog, SQL Server change data capture or change tracking, MongoDB change streams, LDAP syncrepl or a changelog, Active Directory DirSync, Entra ID delta queries. A stream resumes from its checkpoint after a restart. |
-| **Correlation and merge** | Join rules link the records from each source that describe one entity. Attribute precedence decides which source wins for each attribute, and the console's correlation review shows the links and the records left unjoined. From 0.9.0, a [master user record](master-user-record.md): identifiers looked up in a registry's SQL Server stored procedures, why each waiting record waits, an identity ledger per lifetime identifier, survivorship strategies per attribute with each value's provenance, four-eyes decisions, tickets for the records that wait, and a first-load dry run; from 0.9.1 a registry can be added to sources already loaded, with a rehearsal first; from 0.9.3 a view's correlation can be rebuilt from scratch after its join rules or resolvers changed. |
+| **Correlation and merge** | Join rules link the records from each source that describe one entity. Attribute precedence decides which source wins for each attribute, and the console's correlation review shows the links and the records left unjoined. From 0.9.0, a [master user record](master-user-record.md): identifiers looked up in a registry's SQL Server stored procedures, why each waiting record waits, an identity ledger per lifetime identifier, survivorship strategies per attribute with each value's provenance, four-eyes decisions, tickets for the records that wait, and a first-load dry run; from 0.9.1 a registry can be added to sources already loaded, with a rehearsal first; from 0.9.3 a view's correlation can be rebuilt from scratch after its join rules or resolvers changed; from 0.11.0 [syncd's own registry](master-user-record.md#own-registry) can issue the identifiers, and a [workbench](master-user-record.md#correlation-workbench) shows what a field would do as a join key. |
+| **Relationships** | From 0.11.0: a person's affiliations, each with its own dates, source of authority and account. When one ends, the access the others justify stays. See [Relationships](relationships.md). |
 | **Computed attributes** | Rules written in CEL, compiled to native code, with a function library, multi-step transforms, lookup tables, cross-entity references and computed groups. Effective dates, versioned rule packages shared between configurations, custom functions in WebAssembly, and data-quality checks. Each rule carries its own test cases, golden-file tests cover whole publications, and a configuration whose tests fail cannot be published. See [Computed attributes and rules](rules.md). |
 | **Publishing** | Publications write a view's entities to a target: DN templates, attribute mapping, renames and moves (including entries someone else moved or renamed in the target, found again by its own id), group membership with referential integrity, a staged leaver policy (disable, strip groups, move, delete, each after its own delay) with rehires restored, group lifecycle (manual members, owners, expiry), drift detection, reconciliation and write-back of changes made in the target, and from 0.9.2 a push that writes a publication's entries again to a target that lost its data. Target profiles for Active Directory, OpenLDAP, 389 Directory Server / Red Hat Directory Server and Ping / UnboundID. |
 | **Passwords** | Initial passwords set as accounts are created (on Active Directory with `unicodePwd`), people changing their own password on the console's self-service page, and password changes captured on OpenLDAP and 389 Directory Server by the `syncd-capture` agent and delivered to every linked target, encrypted end to end, with the engine's keys sealed at rest and rotated on demand. From 0.7.0 a forgotten password is reset, and a locked account unlocked, after a fresh single sign-on or with a link the person's manager sends; from 0.10.0 only for a console account an administrator has confirmed as the person's directory login. See [Password synchronisation](password-sync.md). |
 | **Governance** | From 0.7.0: the entitlement catalog (accounts, groups and members read from each target, linked to people), assignments, access requests with approval workflows, certification campaigns, separation-of-duties and rule policies, roles with versions a second person approves, joiner, mover and leaver rules, manual systems with CSV imports and tickets (ServiceNow, Jira, a webhook), access history, risk scores and ten reports, delegated administration, a read-only SCIM interface, governance webhooks, and an import from IdentityIQ. Assignments reach the targets as grants the engine enforces and reports back. See [Governance](governance.md). |
-| **Change safety** | Per publication: change windows, deletion, modification and add thresholds, canary publishing, and a report mode that writes nothing. Changes that wait are held and re-planned, never replayed. See [Change safety and lifecycle](change-safety.md). |
+| **Change safety** | Per publication: change windows, deletion, modification and add thresholds, canary publishing, and a report mode that writes nothing. Changes that wait are held and re-planned, never replayed. From 0.11.0 [unusual changes](change-safety.md#holding-unusual-changes) can be reported or held for a decision. See [Change safety and lifecycle](change-safety.md). |
 | **Safe configuration changes** | Every configuration is a version: compiled by the engine as you type, compared with any other version or with what the engine runs, previewed on sample records, simulated against a copy of the engine's store to show what each target would receive, optionally approved by a second person (four eyes), then published, optionally only with a change ticket or a change-management system's approval. Configuration as code: semantic diff, environments, Git sync and promotion between environments. A configuration that does not start rolls back by itself. See [Configuration as code](config-as-code.md). |
+| **Assistant** | From 0.12.0, optional and off by default: explains configurations and governance's records, simulates a change and prepares it for a person to save, through a model provider you choose. See [Assistant](assistant.md). |
+| **Looking first, looking back** | From 0.11.0: a [read-only assessment](assessment.md) of accounts nobody accounts for, privilege without a reason and leavers' enabled accounts, and, where recording is on, a [replay](replay.md) of a past interval and an explanation of one person's state at a past time. |
 | **Evidence** | Reconciliation reports (CSV, Excel, PDF, scheduled by e-mail or to a share), one person's lineage (JSON, PDF), [target entries no publication manages and privileged-group members syncd does not account for](reports-and-data-quality.md#unmanaged-entries-and-unaccounted-privileged-members), history retention, and the ENS audit trail with Splunk, syslog and file outputs. See [Reports, lineage and data quality](reports-and-data-quality.md) and [Audit logging](../audit-logging.md). |
 | **Licensing** | Managed identities and packs, in a signed file from the ENS licensing portal, checked offline. Running sync never stops because of a license: only publishing configuration changes can be blocked, after warnings and a grace period. See [Licensing](licensing.md). |
 | **Operations** | Live status of every source and publication, the engine's CPU and memory, entities held back by a failing rule (quarantine), a dead-letter queue for failed exports with retry and discard (from 0.9.3 also in bulk), threshold approvals, Prometheus metrics with shipped alert rules, signed webhooks (JSON, Slack, Teams, PagerDuty), scoped API tokens, off-host and scheduled backups to a directory or S3, a support bundle, and a command line (`syncd`, `syncdctl`) for everything the console does. |
@@ -365,7 +421,7 @@ flowchart LR
 | Console UI | React 19, TypeScript, Vite, TanStack Router and Query, Tailwind CSS, Monaco editor |
 | Cryptography | rustls with aws-lc-rs; the AWS-LC FIPS module in a FIPS build |
 | JDBC bridge (optional) | Java 17+, run separately, with your databases' JDBC drivers |
-| Delivery | Bundles for x86_64 and aarch64, each also as a FIPS bundle, `.deb` and `.rpm` packages (RHEL 8 and 9+) and, once releases are signed, apt and dnf repositories, the `syncd-capture` agent package for directory servers, CycloneDX SBOMs, and `SHA256SUMS` (GPG-signed once the release key is set); systemd units `syncd` and `syncd-console`. arm64 builds need the release workflow's arm64 runners, on by default. Container images `ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console` (amd64 and arm64, with `-fips` variants; distroless, Trivy-scanned, cosign-signed with SPDX attestations) and the Helm chart `oci://ghcr.io/winllc/charts/syncd`. Published on a release tag: the files to the ENS licensing portal's release bucket, the images and chart to `ghcr.io`. From 0.5.4 the GitHub release carries the same files. The GPG signature and the apt and dnf repositories need the release key, which every release published so far (0.5.0 to 0.10.0) was built without. 0.7.0's chart was not published (above) |
+| Delivery | Bundles for x86_64 and aarch64, each also as a FIPS bundle, `.deb` and `.rpm` packages (RHEL 8 and 9+) and, once releases are signed, apt and dnf repositories, the `syncd-capture` agent package for directory servers, CycloneDX SBOMs, and `SHA256SUMS` (GPG-signed once the release key is set); systemd units `syncd` and `syncd-console`. arm64 builds need the release workflow's arm64 runners, on by default. Container images `ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console` (amd64 and arm64, with `-fips` variants; distroless, Trivy-scanned, cosign-signed with SPDX attestations) and the Helm chart `oci://ghcr.io/winllc/charts/syncd`. Published on a release tag: the files to the ENS licensing portal's release bucket, the images and chart to `ghcr.io`. From 0.5.4 the GitHub release carries the same files. The GPG signature and the apt and dnf repositories need the release key, which every release published so far (0.5.0 to 0.11.0) was built without. 0.7.0's chart was not published (above) |
 
 ## Roles
 
@@ -399,13 +455,18 @@ exact permissions.
 | [User guide](user-guide.md) | Designers and operators, everyone who uses My access | Every console screen: engines, the configuration editor, the Computed Attribute Studio, the object explorer, and the self-service pages under My access |
 | [Connectors](connectors.md) | Designers | Each source and target type, what it needs on the other side, and its settings |
 | [Computed attributes and rules](rules.md) | Designers | The rule language, the function library, transforms, lookups, references, computing memberOf from groups, effective dates, rule packages, test cases |
-| [Master user record](master-user-record.md) | Designers, operators | From 0.9.0: registry resolvers, waiting reasons, the identity ledger, survivorship and provenance, four-eyes decisions and tickets, ID checks, duplicates, hashed keys, the first-load dry run and the go-live checklist; from 0.9.1: adding a registry to sources already loaded, the rehearsal, `syncd resolver ask` and `syncd correlation explain`; from 0.9.3: rebuilding a view's correlation |
+| [Master user record](master-user-record.md) | Designers, operators | From 0.9.0: registry resolvers, waiting reasons, the identity ledger, survivorship and provenance, four-eyes decisions and tickets, ID checks, duplicates, hashed keys, the first-load dry run and the go-live checklist; from 0.9.1: adding a registry to sources already loaded, the rehearsal, `syncd resolver ask` and `syncd correlation explain`; from 0.9.3: rebuilding a view's correlation; from 0.11.0: syncd's own registry, stewards, the correlation workbench |
+| [Relationships](relationships.md) | Designers, governance administrators | From 0.11.0: affiliations with their own dates and accounts, and what happens when one ends |
 | [Password synchronisation](password-sync.md) | Designers, security reviewers | Initial passwords, self-service changes, capture on directory servers, password agents, key rotation, delivery |
 | [Governance](governance.md) | Governance administrators, designers | From 0.7.0: grants, the entitlement catalog, certifications, requests, roles, policies, lifecycle, manual systems, reports, delegated administration; from 0.8.0 the setup checklist, people's pages, identity source changes and removing an engine |
 | [Service-desk integration](service-desk.md) | Integrators | From 0.7.0: access requests taken by a service-desk tool and handed to syncd |
 | [Migrating from IdentityIQ](migrating-from-iiq.md) | Whoever moves from IdentityIQ | From 0.7.0: the import, its report and a parallel run |
+| [Migrating from Microsoft Identity Manager](migrating-from-mim.md) | Whoever moves from MIM | From 0.11.0: the inventory, the draft in report mode, the parity comparison and the cutover |
 | [Connector SDK](connector-sdk.md) | Integrators | From 0.7.0: writing a connector for a system syncd has none for |
 | [Change safety and lifecycle](change-safety.md) | Designers, operators | Change windows, thresholds, canaries, report mode, held changes, timers, leaver stages, group lifecycle |
+| [Read-only assessment](assessment.md) | Evaluators, auditors, operators | From 0.11.0: what it finds, configuring and running it, its reports |
+| [Replaying and explaining the past](replay.md) | Operators, auditors | From 0.11.0: recording, `syncd replay`, the Explain page |
+| [Assistant](assistant.md) | Console administrators, designers, governance administrators | From 0.12.0: turning it on, what is sent and what never is, limits, what it can and cannot do |
 | [Configuration as code](config-as-code.md) | Designers, platform teams | Semantic diff, environments, Git sync, promotion, golden-file tests in CI |
 | [Reports, lineage and data quality](reports-and-data-quality.md) | Operators, auditors | Reconciliation and scheduled reports, lineage export, history retention, data-quality checks, correlation suggestions |
 | [Single sign-on](single-sign-on.md) | Whoever deploys it, security reviewers | OpenID Connect, SAML 2.0 and X.509 (CAC/PIV) sign-in, and role mapping |

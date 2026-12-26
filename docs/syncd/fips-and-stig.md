@@ -5,7 +5,7 @@ what it changes, what has not been tested or validated, and which settings a DIS
 deployment needs. It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag
 `v0.9.0`, commit `4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing on it, nor do 0.9.1 (tag
 `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`) and 0.9.4 (tag `v0.9.4`,
-commit `d124a62`). 0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release) changes nothing
+commit `d124a62`). 0.10.0 (tag `v0.10.0`, commit `987581d`) changes nothing
 in FIPS mode, and adds STIG-relevant behaviour that needs no setting (see
 [DISA STIG settings](#disa-stig-settings)). 0.9.3 (tag `v0.9.3`, commit `5379f8b`) adds Windows
 authentication (Kerberos) for SQL Server connections, whose cryptography runs in the system's
@@ -27,6 +27,26 @@ dependency: their connections use rustls on the process provider, the reset link
 made and hashed as session tokens are, and a reset is sealed in the same HPKE envelope as a
 self-service change (see the table below). None of it has been run in FIPS mode. The suite-wide picture is in
 [FIPS 140-3 and DISA STIG](../fips-and-stig.md).
+
+0.10.2 (tag `v0.10.2`, commit `021e3bd`) changes nothing on this page. 0.11.0 (tag `v0.11.0`,
+commit `feca3d6`, the latest release published) and 0.12.0 (commit `aab2c74`, not yet tagged or
+published at the time of writing, 26 December 2026) change nothing in the FIPS build, in how FIPS
+mode is turned on or in what it refuses, and move no third-party dependency. What they add uses
+the same module:
+
+- **Signed DSML packages** (from 0.11.0; see [Air-gapped synchronisation](air-gap.md#signed-packages))
+  are signed and verified with ECDSA P-256 and SHA-256. P-256 is the only kind of key accepted: a
+  trusted key of another kind is refused at the start, naming its file. Packages are signed, not
+  encrypted. In FIPS mode they go through a mounted directory, since `sftp://` is refused there.
+- **The assistant** (from 0.12.0, off unless you set it up; see [The assistant](assistant.md)) makes
+  the console call one more service. A STIG deployment has something to decide about it: see
+  [The assistant in a STIG deployment](#the-assistant-in-a-stig-deployment).
+- **The throw-away passwords of new Entra ID users** (from 0.12.0) come from the engine's random
+  source, the FIPS module's in a FIPS build. Up to 0.11.0 they were derived another way, seeded by
+  the operating system; no weakness was shown. When the random source fails, the user is not
+  created and the write is reported as failed.
+
+None of these has been run in FIPS mode either.
 
 !!! note "No ENS validation"
     ENS Solutions does not supply or claim a FIPS 140-3 validated cryptographic module, and
@@ -85,6 +105,7 @@ repository records the decision.
 | Console to engine (control API) | mTLS through rustls on the process provider, on loopback in the packaged layout |
 | Console to its PostgreSQL | `sqlx` with rustls on aws-lc-rs, when `CONSOLE_DATABASE_URL` asks for TLS. The packaged `--local-database` setup uses the local Unix socket, with no TLS |
 | Console to the OpenID Connect provider, a SAML metadata URL | rustls on the process provider |
+| Console to the assistant's model provider (from 0.12.0, only when it is configured) | rustls on the process provider (TLS 1.2 and 1.3), HTTPS only, trusting the Mozilla root set and `SYNCD_ASSISTANT_CA_FILE`. No proxy is used and no redirect followed. The provider's own cryptography is outside syncd |
 | Console to OCSP responders and CRL distribution points (certificate sign-in) | Plain HTTP by design; the answers' signatures are checked with aws-lc-rs |
 | Browsers' client certificates (certificate sign-in, direct mode) | The console's own HTTPS asks for them; the path is validated at sign-in with rustls-webpki on the process provider. In proxy mode the proxy's TLS takes the certificate: validate the proxy |
 | Engine and console to Vault, AWS Secrets Manager and KMS, Azure Key Vault (from 0.5.0) | rustls on the process provider; SigV4 and the Azure client assertion from aws-lc-rs |
@@ -104,7 +125,7 @@ repository records the decision.
 | SHA-256 | Session and API tokens and enrollment tokens (only their hash is stored), the audit chain, PKCE, search digests, the export file and backup checksums, from 0.6.0 the DSML files' checksums, and from 0.7.0 password reset links' tokens (only their hash is stored) |
 | HMAC-SHA256 | Webhook and pre-publish hook signatures (`X-Syncd-Signature`), SigV4 for S3, AWS Secrets Manager and KMS |
 | AES-256-GCM | Stored secrets (engine client keys, webhook URLs and secrets, secret environment values, the configuration signing key), under the master key; the HPKE envelopes of password changes, and from 0.7.0 of password resets (an HPKE `info` of their own); the sealed password keys (from 0.4.1) |
-| ECDSA P-256 with SHA-256 | From 0.5.0: the console's configuration signatures and the engine's check of them; the license's signature |
+| ECDSA P-256 with SHA-256 | From 0.5.0: the console's configuration signatures and the engine's check of them; the license's signature; from 0.11.0 the signatures of DSML packages and the console's signed approvals of registry decisions |
 | PBKDF2-HMAC-SHA256 | From 0.4.1, the key that seals the password key and the agent CA's key at rest, derived from `SYNCD_PASSWORD_KEY_PASSPHRASE_FILE`'s passphrase (600,000 iterations, a random 16-byte salt) |
 | ECDH P-256, HKDF-SHA256 | The HPKE key encapsulation and key schedule of password changes |
 
@@ -124,9 +145,10 @@ flag.
    `v0.5.5`, `v0.6.0`, `v0.6.1`, `v0.7.0`). For 0.5.4, 0.5.5, 0.6.0, 0.6.1 and 0.7.0 the x86_64
    and aarch64 FIPS bundles were built and are on the ENS licensing portal's **Downloads** page
    and the source repository's GitHub release, unsigned like the other files (no
-   `SHA256SUMS.asc`: check them against `SHA256SUMS`). The newest FIPS images are `0.7.0-fips`
-   (amd64 and arm64), pushed to GHCR and signed with cosign; 0.7.0's Helm chart was not published
-   (see [Installation](install.md#1-install-the-chart)). 0.6.1's images were not published (its
+   `SHA256SUMS.asc`: check them against `SHA256SUMS`). FIPS images are pushed to GHCR and signed
+   with cosign; the newest release published there is 0.11.0 (see
+   [Getting the release](install.md#getting-the-release)). There is nothing of 0.12.0 yet. 0.7.0's
+   Helm chart was not published. 0.6.1's images were not published (its
    Container workflow failed building the amd64 binaries), and 0.6.1 changes only the host
    installer. 0.5.2 has FIPS images but no FIPS
    bundles (its packages failed to build). When the build you need is not there, build it
@@ -218,8 +240,8 @@ That admin can then reset the other local accounts (**Users** → Reset password
       capture agent, and the aarch64 bundle and arm64 binaries). No end-to-end suite runs the
       engine or the console as a FIPS build: no connector (the `dsml` connector's directory
       access included, and from 0.7.0 the SQL, REST and SDK connector targets), password
-      synchronisation (from 0.7.0 reset and unlock included), governance and its grants,
-      webhook, backup, HA pair, SAML or certificate sign-in, license check or WebAssembly
+      synchronisation (from 0.7.0 reset and unlock included), signed DSML packages
+      (from 0.11.0), the assistant (from 0.12.0), governance and its grants, webhook, backup, HA pair, SAML or certificate sign-in, license check or WebAssembly
       function is tested in FIPS mode. A unit test checks
       that an `sftp://` location is refused in FIPS mode.
     - **The aarch64 FIPS bundle and the arm64 FIPS images** were new in 0.5.0. They are built by
@@ -249,6 +271,7 @@ Outside syncd, and outside what it can vouch for:
   tickets from;
 - a **TLS proxy** that takes browsers' client certificates for certificate sign-in in proxy
   mode;
+- from 0.12.0, the assistant's **model provider**, when one is configured;
 - **S3's server-side encryption**, and the mail, Splunk, syslog and webhook receivers at the far
   end of the console's connections.
 
@@ -299,6 +322,7 @@ and the password key and the agent CA rotated (`syncd password rotate-key`,
 | Git sync (`CONSOLE_CONFIG_GIT_URL`) | off | TLS or SSH by the host's `git` and `ssh`, outside syncd's module | Configure the host's OpenSSL and OpenSSH for FIPS, or publish without Git sync |
 | A `dsml` connector at an `sftp://` location (from 0.6.0) | | SSH ciphers outside the validated module; refused in FIPS mode | A mounted directory (NFS, SMB, the transfer appliance's share), with its own transport configured for FIPS |
 | `auth: kerberos` on a SQL Server connection (from 0.9.3) | `password` | Kerberos cryptography in the system's library, outside the validated module; refused in FIPS mode | A SQL Server login (`user`, `password`) over `tls: verify_full` |
+| `SYNCD_ASSISTANT_ENABLED=true` (from 0.12.0) | off | The console sends to a model provider whose cryptographic module, storage and authorization are not syncd's | Leave it off, or use a provider your authorization covers ([below](#the-assistant-in-a-stig-deployment)) |
 
 ### The license check in FIPS mode
 
@@ -335,7 +359,12 @@ configuration approval and the other four-eyes rules compare people, once accoun
 their person; and the console bounds password checks (four at once), connections
 (`CONSOLE_MAX_CONNECTIONS`, 512), slow clients (`CONSOLE_CLIENT_TIMEOUT_SECONDS`, 30) and database
 statements (`CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS`, 60) (see
-[Security](security.md#authentication)). This table lists what to decide for a STIG
+[Security](security.md#authentication)). 0.11.0 and 0.12.0 change no value in the table below.
+0.11.0 adds a second approver for changes to protected accounts (`api.access.approvers`; see
+[Security](security.md#two-approvers-for-protected-accounts)). 0.12.0 limits, with no setting
+needed, which files of the engine's host and which secret values of an environment a designer can
+reach: a site that ran an earlier release has secrets to replace
+([Security](security.md#what-a-designer-can-reach)). This table lists what to decide for a STIG
 deployment. The console settings are environment variables in `/etc/syncd/console.env`;
 see [Configuration](configuration.md).
 
@@ -354,6 +383,8 @@ see [Configuration](configuration.md).
 | Local sign-in | **Users** → Local sign-in | everyone | Break-glass accounts only, once single sign-on or certificate sign-in works |
 | Least privilege | role assignments scoped to environments or engines, `CONSOLE_REVEAL_ROLES` | roles on everything; `admin` may reveal | Assign the narrowest role at the narrowest scope; `CONSOLE_REVEAL_ROLES=none` if nobody needs sensitive values |
 | Separation of duties | **Users** → Configuration approval; `api.access` strict and `engine.require_signed_config` on the engine | off; strict on new installs, compatible on upgraded ones | Approval required where more than one designer works; strict access and signed configurations, so that only what the console's gates passed reaches the engine |
+| Two-person control of privileged accounts (from 0.11.0) | `anomaly.protected`, `api.access.approvers` on the engine | off | The accounts whose changes need two people, and the certificates of those people. The approvals are made with `syncd approve`, not in the console ([Security](security.md#two-approvers-for-protected-accounts)) |
+| Data sent to an outside service (from 0.12.0) | `SYNCD_ASSISTANT_ENABLED`, `SYNCD_ASSISTANT_FREE_TEXT` | off | Off, unless the provider is inside your authorization boundary ([below](#the-assistant-in-a-stig-deployment)) |
 | Secure session cookie | `SYNC_DEV_MODE` | off (cookie `Secure`) | Keep development mode off |
 | Cross-site request forgery (SC-23) | none; `CONSOLE_PUBLIC_URL` names an origin of the console's own | `SameSite=Strict`, and from 0.5.1 changes made with the session refused when `Sec-Fetch-Site` or `Origin` says they come from another site | Nothing to set behind a proxy that keeps `Host` or sends `X-Forwarded-Host`; otherwise set `CONSOLE_PUBLIC_URL`. See [Security](security.md#csrf-and-browser-security-headers) |
 | Transport encryption to browsers (SC-8) | The console's own HTTPS (`CONSOLE_TLS_CERT`, `CONSOLE_TLS_KEY`), or nginx `ssl_protocols`; `ENS_HSTS_MAX_AGE`, `ENS_HSTS_INCLUDE_SUBDOMAINS` | Plain HTTP on loopback; TLS 1.2 and 1.3 with either; HSTS for a year on the console's own HTTPS | Either. The console's protocols are not configurable: where a narrower list is required, use nginx (or an ingress). The shipped nginx file sends HSTS |
@@ -371,11 +402,34 @@ DISA Application Security and Development STIG, mapped to NIST SP 800-53 control
 to STIG rule ids: check them against the STIG release you are assessed with. Most of the `ENS_*`
 names were chosen in syncd 0.5.0 and have not yet been compared with the other ENS products'.
 
-Remaining gaps, as of 0.7.0 (0.5.2 to 0.7.0 close none of them): no minimum password lifetime or minimum of changed characters, no
+Remaining gaps, as of 0.12.0 (0.5.2 to 0.12.0 close none of them): no minimum password lifetime or minimum of changed characters, no
 warning before a session ends, SAML tested against Keycloak only (no encrypted assertions,
 signed requests, single logout or metadata signatures), certificate sign-in tested with test
 PKIs only (no delta or indirect CRLs; the delegated OCSP responder's own revocation is not
 checked), the per-address sign-in limit fixed, and no STIG rule mapping.
+
+### The assistant in a STIG deployment
+
+From 0.12.0 the console can call a language model that you provide ([The assistant](assistant.md)).
+It is off, and while it is off the console neither resolves the provider's name nor reads its key.
+Before it is turned on, a STIG site has to decide:
+
+- **Whether the provider is within the authorization boundary.** The console sends it names of
+  common attributes, labels and counts, and with `SYNCD_ASSISTANT_FREE_TEXT=true` what people type
+  ([What is sent](assistant.md#what-is-sent-and-what-never-is)). How long the provider keeps it,
+  and where, is not something syncd can see or limit. A provider on your own network is
+  configured like any other, with TLS and a key file.
+- **Free text.** Leave `SYNCD_ASSISTANT_FREE_TEXT` off: the check for names and secrets in typed
+  words has limits, among them the names of people on an engine's configuration page.
+- **The way out.** The console connects to that one host directly and does not use `HTTPS_PROXY`,
+  so a site that sends all outbound traffic through an inspecting proxy has to open an exception,
+  or put a gateway of its own at the address the console is given. On Kubernetes with
+  `networkPolicy.egress.enabled` the address belongs in `networkPolicy.console.extraEgress`.
+- **The key**, in a file (`SYNCD_ASSISTANT_API_KEY_FILE`) that only the console's account can read.
+- **Who may stop it**, and that they know `syncd-console admin assistant --set off`.
+
+A run is audited (`assistant.run`) without what was asked. The assistant was tested against
+scripts that speak a provider's protocol, against no real provider, and not in FIPS mode.
 
 ### Host settings for the systemd deployment
 
@@ -435,15 +489,12 @@ Decide, for a STIG cluster:
 - **Images:** a tagged release's images and chart are signed with cosign, carry SPDX SBOMs as
   signed attestations, and were scanned with Trivy in CI (see
   [Security](security.md#supply-chain)); none is published until a release is tagged. The newest
-  published images are 0.7.0's; the newest published chart is 0.6.0's, as 0.7.0's was not
-  published (its job stopped on GitHub's storage quota before the chart): use the chart from the
-  source repository at `v0.7.0`, or chart 0.6.0 with the 0.7.0 image tags (see
-  [Installation](install.md#1-install-the-chart)). 0.6.1's images and chart were not published
-  (its Container workflow failed). Verify the signatures, mirror the images into a registry you trust, scan
+  published images and chart are 0.11.0's (see
+  [Installation](install.md#1-install-the-chart)); there is none of 0.12.0 yet. 0.6.1's images and
+  chart and 0.7.0's chart were not published. Verify the signatures, mirror the images into a registry you trust, scan
   them yourself, and pin them by digest (`image.engine.repository`, `image.engine.tag`, and the
   same for `console`).
-- **FIPS:** the `<version>-fips` images, amd64 and, from 0.5.0, arm64 (above); `0.7.0-fips` is
-  the newest.
+- **FIPS:** the `<version>-fips` images, amd64 and, from 0.5.0, arm64 (above).
 - **TLS to browsers:** at your ingress controller (`console.ingress.tls`), configured to your
   policy, with HSTS if required. Set `console.tls.existingSecret` so the console serves HTTPS on
   the hop from the controller too, and `console.trustedProxies` to the controller's addresses.

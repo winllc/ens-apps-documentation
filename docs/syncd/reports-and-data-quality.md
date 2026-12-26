@@ -31,12 +31,21 @@ longer collects every orphan to list unjoined records and their candidates. 0.9.
 and `syncd correlation rebuild`, which forgets a view's quality findings and waiting records
 with its correlation ([The unmatched queue](#the-unmatched-queue)). 0.9.4 (tag `v0.9.4`, commit
 `d124a62`) lists the entities failing a quality check a page at a time
-([Where failures show](#where-failures-show)). 0.10.0 (tag `v0.10.0`, commit `987581d`, the
-latest release) records a large group's change in history by the values that went and came,
+([Where failures show](#where-failures-show)). 0.10.0 (tag `v0.10.0`, commit `987581d`)
+records a large group's change in history by the values that went and came,
 which lineage shows as "removed X, added Y" ([Lineage export](#lineage-export),
 [History retention](#history-retention)), builds the leavers report through an index of its
 own, and builds at most two governance reports at once for a request
-([Governance reports](#governance-reports)).
+([Governance reports](#governance-reports)). 0.10.2 (tag `v0.10.2`, commit `021e3bd`) changes
+nothing here, and neither did 0.10.1. 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest release
+published) adds the explanation of one person's values
+([The source mismatch report](#the-source-mismatch-report)), a search for whom an unmanaged entry
+may belong to, and, on pages of their own, the [read-only assessment](assessment.md) and the
+[explanation of a person over an interval](replay.md#explaining-a-person). 0.12.0 (commit
+`aab2c74`, not yet tagged or published at the time of writing, 26 December 2026) names the entity
+of drift findings, hides DNs built from sensitive attributes, limits how many reconciliation
+reports are read at once and how large a scheduled file or a governance PDF may be, and no longer
+lists members of privileged groups whom a grant accounts for.
 
 - **Reconciliation reports**: what each publication holds, what the last drift check found, what
   is held or dead-lettered, and (from 0.5.0) the target's unmanaged entries, as text, CSV, JSON,
@@ -76,6 +85,20 @@ the targets**: it gives the last drift check's result and when it was made. Run
   time, last sign-in and state) and `unmanaged_privileged` (a member of a privileged group that
   no rule accounts for, with the group). Each has its `since`.
 
+From 0.12.0:
+
+- **`entity_id` is filled for `drifted` and `missing` rows** too. Up to 0.11.0 it was empty for
+  them. The console's own list of drift findings does not show it yet.
+- **A DN built from a sensitive attribute reads `<hidden>`**, and an error that may name one is
+  left out. The entity's id stands beside it: a script that read the DN has to go by the id.
+  Whoever may reveal sensitive values sees the DN in the explorer. Up to 0.11.0 the report showed
+  such DNs to everyone who could read the engine.
+- **An engine gives at most four reports at a time.** A fifth waits up to 30 seconds and is then
+  told to try again shortly (`503` in the console). A caller that takes no rows for 30 seconds
+  has its report ended with an error, so a part cannot pass for the whole.
+- **SQL targets** no longer list differences of spelling only (`12.5` and `12.50`, a padded `char`)
+  as drift. SQL Server `float` and `real` columns can still show some.
+
 **Many `missing` rows after a target lost its data** (from 0.9.2). A report reads nothing from
 the target, and neither does a reconciliation or a full sync: both plan against what syncd
 recorded as exported, so entries a target lost (its database deleted and created again, or
@@ -91,7 +114,10 @@ New in 0.5.0. An auditor's question, "which accounts have no owner?", has its an
 report: per publication, the entries of the kind it manages that its target holds and no
 publication exported (made by hand, older than syncd, service accounts), and the members of
 privileged groups (`unmanaged.privileged_groups`, and computed groups with `manual_members:
-report`) that no rule put there. Each entry comes with its creation time, its last sign-in where
+report`) that no rule put there. From 0.12.0 a member whom a grant of the console in effect
+accounts for is not listed; one whose grant ended and who could not be removed still is. If you
+put such members on `unmanaged.ignore` because of this, take them off again: an ignored member is
+not reported after the grant has ended either. Each entry comes with its creation time, its last sign-in where
 the directory keeps one (the attribute is named: `lastLogonTimestamp` is a sign-in,
 `pwdChangedTime` only a password change) and whether it is enabled. The list holds at most 200
 entries and 200 members per publication; the counts are whole.
@@ -101,7 +127,8 @@ or **Check now** on the console's **Unmanaged entries** page). How to set it up,
 and act on the alerts is in [Unmanaged entries](operator-guide.md#unmanaged-entries). LDAP and
 Active Directory targets have both lists; SCIM and Entra ID have entries only. 389 Directory
 Server and PingDirectory were unit-tested only, and no real Entra tenant or SCIM provider was
-used. There is no search from an unmanaged entry to the entities it may belong to.
+used. From 0.11.0 **Adopt** on that page searches the publication's view for whom the entry may
+belong to, starting from the value of its name; up to 0.10.2 you find the entity's id yourself.
 
 ### `syncd report`
 
@@ -138,7 +165,9 @@ same report: `POST /api/v1/engines/{id}/reports/reconciliation/export?format=csv
   `X-Syncd-Truncated: true`. Since 0.5.5 a PDF holds at most 20,000 rows: a PDF download of a
   larger report is refused (`a PDF holds at most 20000 rows, and this report has N: download it
   as CSV or Excel, or one publication at a time`). CSV and Excel have no such limit. Report files
-  are built off the console's request threads, so a large one holds up no other request.
+  are built off the console's request threads, so a large one holds up no other request. From
+  0.12.0 the page that asked stays when a report is refused, and says why; before, the browser
+  showed the raw answer.
 - **Formula-injection guard.** In the CSV, a text cell that starts with a tab or a carriage
   return, or whose first character after any white space is `=`, `+`, `-` or `@`, is written with
   a leading apostrophe.
@@ -186,7 +215,10 @@ reports.
   and that every recipient is inside the allowed domains. A run that fails a check sends nothing,
   and says why on the page and in the audit trail.
 - A file holds at most `CONSOLE_REPORTS_MAX_ROWS` (50,000) rows and 15 MB, and since 0.5.5 a PDF
-  at most 20,000 rows. The e-mail says when it was cut.
+  at most 20,000 rows. The e-mail says when it was cut. From 0.12.0 the 15 MB hold for every
+  scheduled file: governance reports and files written to a share too, and PDFs, which came out
+  larger than estimated. A PDF with 13 columns was full at about 6,000 rows in a test: choose CSV
+  or Excel for long lists. The mail and the audit event `report.sent` say when a file was cut.
 - **Writing to a share:** the directory is relative to `CONSOLE_REPORTS_SHARE_DIR`, with no `..`,
   and links are resolved so it cannot point out of the share. The file is written atomically as
   `<engine>-<publication>-<date>.<csv|pdf|xlsx>`. On Kubernetes, mount the share with
@@ -269,7 +301,9 @@ governance administrator limited to a governance scope cannot download them (`40
 0.10.0 at most two are built at once for people and API calls: a third is answered `503` ("2
 governance reports are being built; try again in a moment"), and one whose statement runs past
 `CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS` (60 s) is answered `503` too. A scheduled report has a
-limit of its own, longer than a request's. **Leavers with access** reads, from 0.10.0, through
+limit of its own, longer than a request's. From 0.12.0 a governance report of more than 20,000
+rows cannot be downloaded as PDF: the console answers `400` and asks for CSV or Excel. Change
+scripts that fetch one so. **Leavers with access** reads, from 0.10.0, through
 an index on the leave events (`0066_leave_events`): 7,119 ms before, 15 to 17 ms after, for 50
 leavers over 200,000 people with 4 million events, in the audit's measurement.
 `campaign` (an id) limits `certification_status` to one campaign, and `days` (1 to 3660)
@@ -352,10 +386,19 @@ non-empty values, the entity keeps one of them, by the attribute's survivorship 
 report lists those entities, with each record's value, the value kept and the strategy that chose
 it: `syncd mismatches <view> [--attribute A] [--limit N] [--format text|json] [--reveal]`, the
 console's **Source mismatches** page and its CSV download (one row per record's value, at most
-100,000 entities, audited as `data.exported`). Values are compared exactly, computed attributes and
+100,000 entities, audited as `data.exported`; from 0.12.0 the last row of a CSV cut there says so,
+and that one attribute at a time can be exported instead: a script finds one more row in it). Values are compared exactly, computed attributes and
 entities with one record are left out, sensitive values and anchors are withheld unless revealed,
 and it is computed on request from the running engine (no metric or alert). See
 [Mismatches](master-user-record.md#mismatches-where-the-records-disagree).
+
+**Why one person has these values** (from 0.11.0). `syncd mismatches <view> --entity <id>`, or
+**Why these values** on the person's page in the explorer, lists every attribute the person's
+records give, whether they agree or not. Each record stands in the attribute's precedence order,
+with its rank, its value (or `no value`) and, for `most_recent`, when the engine saw it change. A
+sentence says why the value was kept: the only record with one, ranks first, changed last, most
+common, or `held`, when another record wins at the entity's next change. For a sensitive
+attribute that is not revealed, the ranks and the record kept stay, and the rest is left out.
 
 ## History retention
 
@@ -443,7 +486,11 @@ entities (`ref()`, `referrers()`) runs with the cross-entity rules.
 Checks run right after the entity's computed attributes, in the same computation, so a check runs
 again exactly when the entity is recomputed: when any of its inputs changes, at a full sync and
 after a configuration change. A `unique` check keeps an index of values per view: every entity
-sharing an old or a new value is checked again when one changes or is deleted.
+sharing an old or a new value is checked again when one changes or is deleted. Up to 0.11.0 a value
+that very many entities share slowed the whole view down: with one default mail address for 4,000
+people a full sync took 44 seconds, and from 0.12.0 less than 0.1 (single runs of a test build).
+Also from 0.12.0, a `unique` check on a value of another entity (`ref()`) keeps its failures over
+a restart.
 
 Since 0.5.5 a check that reads other entities (`ref()`, `referrers()`) runs again when those
 entities change, as a computed attribute that reads them does; 0.5.4 ran it again only when the
@@ -702,7 +749,7 @@ contractor, say), not something to accept.
   no Chinese, Japanese or Korean (such characters show as U+FFFD).
 - **Unmanaged entries:** 389 Directory Server and PingDirectory were unit-tested only; no real
   Entra tenant or SCIM provider was used; SCIM and Entra ID targets have no privileged groups;
-  there is no search from an unmanaged entry to candidate entities.
+  up to 0.10.2 there is no search from an unmanaged entry to candidate entities.
 - **Data quality:** the 24-hour trend shows on the console only, not in `syncd status` or
   `syncd quality`.
 - **Correlation** joins within a view only (`other_views` points, it does not join), and

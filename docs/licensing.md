@@ -305,7 +305,7 @@ band, evaluations and pilots, or when ENS adds them to an order.
 | Directory Services Portal (`directory-portal`) | `directory-editor`, `form-builder`, `self-service-profile`, `white-pages`, `smart-card-sign-in`, `metrics`, `data-analysis`, `schema-transfer`, `multi-directory` (Enterprise, from v0.0.6: several LDAP directories in one portal; failover within one directory needs no feature). Group access (v0.0.7) has no id of its own: `directory-editor` or `self-service-profile` turns it on |
 | ReadyRoom (`readyroom`) | `attendance`, `calendar`, `absence-alerts`, `metrics` (metrics and reports), `org-chart`, `classification-banners` |
 | RSA Operations Portal (`mfa-portal`) | `self-service`, `trusted-agents`, `help-desk`, `shipments`, `scheduled-jobs`, `branding`, `reports`, `bulk-upload`, `group-email` |
-| syncd (`syncd`) | Core: `directory-connectors`, `database-connectors`, `merged-views`, `console`. Enterprise, one per pack, written into the syncd file as its pack ids: `enterprise-database`, `cloud-saas`, `password-sync`, `high-availability`, `extensibility`, `governance`. See [syncd's packs](syncd/licensing.md#packs) |
+| syncd (`syncd`) | Core: `directory-connectors`, `database-connectors`, `merged-views`, `console`. Enterprise, one per pack, written into the syncd file as its pack ids: `enterprise-database`, `cloud-saas`, `password-sync`, `high-availability`, `extensibility`, `governance`. The packs are the same from syncd 0.7.0 to 0.12.0. See [syncd's packs](syncd/licensing.md#packs) |
 
 The catalog lives in the portal's source, in `src/data/licensing.ts` in the products-page
 repository. Every feature is checked by its application, so moving one between tiers changes only
@@ -387,5 +387,6 @@ certification.
   `e0a2e4ff9c4f5bfc`, in `deploy/licensing/ens-portal-public-keys.pem` in the syncd repository),
   so the portal's P-256 private key must be the matching half. A syncd file is a new license id
   for every revision (`<id>-r<revision>`), keeps installation ids in lower case, and gives a
-  perpetual license a far expiry date. Check one with syncd's own tool:
+  perpetual license a far expiry date. The format and the key are unchanged up to syncd 0.12.0, so
+  no license has to be issued again for an upgrade. Check one with syncd's own tool:
   `cargo run -p license-sign -- verify --public-key portal-p256.pem FILE`.
