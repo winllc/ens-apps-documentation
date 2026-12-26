@@ -21,13 +21,21 @@ token's `auth_time` or the assertion's `AuthnInstant` (see
 is for people in a browser: other systems call the API with
 [API tokens](#api-tokens-and-single-sign-on).
 
-**0.10.0** (tag `v0.10.0`, commit `987581d`, the latest release) changes who a sign-in signs in
+**0.10.0** (tag `v0.10.0`, commit `987581d`) changes who a sign-in signs in
 (SEC-001 in its audit): an OpenID Connect account is named only by a claim the provider vouches
 for (`email` only when `email_verified` is true, no fallback to `sub`), and a sign-in by any
 method whose name no longer matches the account's is refused. Accounts can be linked to the
 person they belong to, for four-eyes rules, and need an administrator's confirmation before
 their person resets a directory password from the console. See
 [Who a sign-in signs in](#who-a-sign-in-signs-in).
+
+0.10.2 (tag `v0.10.2`, commit `021e3bd`), 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest
+release published) and 0.12.0 (commit `aab2c74`, not yet tagged or published at the time of
+writing, 26 December 2026) change nothing in how a sign-in works, by any of the three methods.
+Two things around it are new: from 0.11.0 a role map can make a group the stewards of one
+identity registry (see [Roles](#roles)), and from 0.12.0 a terminated person cannot reset or
+unlock their directory account, however fresh the sign-in (see
+[A fresh sign-in for a password reset](#a-fresh-sign-in-for-a-password-reset)).
 
 !!! warning "What SAML and certificate sign-in were tested with"
     SAML was tested against **Keycloak only** (26.4.2) and against responses signed by an
@@ -107,8 +115,8 @@ use the access token, so the role claim must be in the ID token.
   identity provider now names this person ... instead of ...: the console does not rename
   accounts ..."), and an administrator must remove the account for the next sign-in to create it
   under the new name. Up to 0.9.4 the first name was kept whatever later tokens said. The
-  console has no page, API call or command that removes an account at 0.10.0 (the **Users**
-  page disables one), so plan for renames at the provider before they happen.
+  console has no page, API call or command that removes an account, up to and including 0.12.0
+  (the **Users** page disables one), so plan for renames at the provider before they happen.
 - **The display name** comes from the `name` claim, refreshed at each sign-in.
 - **A local account with the same username is never taken over.** The sign-in is refused
   ("a console account named ... already exists and is not linked to this identity"); from 0.10.0
@@ -298,6 +306,13 @@ the SAML or certificate equivalent). The same role map syntax serves OpenID Conn
     ```sh
     CONSOLE_OIDC_ROLE_MAP=syncd-admins=admin,syncd-prod-ops=operator@prod,syncd-test-ops=operator@test,hr-designers=designer@engine:hr-1
     ```
+
+- **A role on an identity registry** (from 0.11.0): `stewards=operator@registry:people` lets the
+  group `stewards` decide on the people of the registry whose authority is `people`, through
+  whichever engine they are reached, and gives no access to the engines themselves. `operator` is
+  the only role a registry takes, and each entry names one registry: write a second entry for a
+  second one. What such a steward may do is in
+  [Master user record](master-user-record.md#stewards).
 
 - **Every entry whose value the user's claim contains adds its role** (from 0.5.0). Someone in
   `syncd-ops` and `syncd-auditors` holds both roles. **In 0.4.1 the first match won**: a map that
@@ -582,6 +597,11 @@ says so:
   0.9.4 and earlier start unconfirmed. The username comes from the provider, and some
   providers let people choose the claim's value: the confirmation is what ties the account to
   the directory account the reset changes.
+- **From 0.12.0 a terminated person is refused**, whatever they signed in with: a reset or an
+  unlock of their own account answers 403. Up to 0.11.0 a termination ended their console
+  sessions, but a person whom the provider still signed in could reset the directory password
+  afterwards. A termination does not disable anyone at the identity provider: do that there. See
+  [Security](security.md#terminated-people-and-passwords).
 
 Check the provider before relying on it: OpenID Connect Core requires `auth_time` when
 `max_age` is asked for, and a SAML provider should honour `ForceAuthn`, but one that leaves the

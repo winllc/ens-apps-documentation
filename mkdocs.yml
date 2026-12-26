@@ -200,10 +200,15 @@ nav:
           - Master user record: syncd/master-user-record.md
           - Password synchronisation: syncd/password-sync.md
           - Governance: syncd/governance.md
+          - Relationships: syncd/relationships.md
+          - Assistant: syncd/assistant.md
+          - Read-only assessment: syncd/assessment.md
           - Service-desk integration: syncd/service-desk.md
           - Migrating from IdentityIQ: syncd/migrating-from-iiq.md
+          - Migrating from Microsoft Identity Manager: syncd/migrating-from-mim.md
           - Licensing: syncd/licensing.md
           - Change safety and lifecycle: syncd/change-safety.md
+          - Replaying and explaining the past: syncd/replay.md
           - Configuration as code: syncd/config-as-code.md
           - Reports, lineage and data quality: syncd/reports-and-data-quality.md
           - Single sign-on: syncd/single-sign-on.md

@@ -20,13 +20,15 @@ so the two never drift apart.
 | [`llms-full-directory-services-portal.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-directory-services-portal.txt) | Every Directory Services Portal page | 175,000 tokens |
 | [`llms-full-readyroom.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-readyroom.txt) | Every ReadyRoom page | 230,000 tokens |
 | [`llms-full-rsa-operations-portal.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-rsa-operations-portal.txt) | Every RSA Operations Portal page | 180,000 tokens |
-| [`llms-full-syncd.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-syncd.txt) | Every syncd page | 900,000 tokens |
-| [`llms-full.txt`](https://winllc.github.io/ens-apps-documentation/llms-full.txt) | The whole site in one file | 1,700,000 tokens |
+| [`llms-full-syncd.txt`](https://winllc.github.io/ens-apps-documentation/llms-full-syncd.txt) | Every syncd page | 1,050,000 tokens |
+| [`llms-full.txt`](https://winllc.github.io/ens-apps-documentation/llms-full.txt) | The whole site in one file | 1,850,000 tokens |
 | Any page's `index.md` | One page. Take the page's address and add `index.md`: `…/cert-alert/install/` becomes `…/cert-alert/install/index.md` | Varies |
 
 A token is about four characters of text. Most assistants accept between 100,000 and 1,000,000
 tokens at once. That is why `llms-full.txt` is too large for nearly all of them, and why one
-application's file, or a few pages, is usually the right amount.
+application's file, or a few pages, is usually the right amount. syncd's file is itself over that
+limit: give an assistant the syncd pages that your question needs, or add the file as a knowledge
+source that the assistant searches.
 
 ## Ways to use it
 
@@ -54,6 +56,8 @@ above. Then add it to the assistant as a file or as a knowledge source, for exam
 - a Copilot notebook;
 - Google NotebookLM.
 
+For syncd, use a tool that searches the file instead of reading it whole.
+
 Download it again after a new release, because the file you added does not update itself.
 
 ### Give an assistant one page
@@ -73,7 +77,7 @@ read than the page in the browser.
 
 ## Getting good answers
 
-- **Name the application and the version you run**, for example "syncd 0.8.1". Several pages
+- **Name the application and the version you run**, for example "syncd 0.11.0". Several pages
   describe behaviour that changed between versions ("From 0.0.4 …").
 - **Ask for the page links behind each answer,** and check the page before you change a
   production system. An assistant can misread a page or mix two applications up.

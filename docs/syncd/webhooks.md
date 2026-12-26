@@ -10,8 +10,9 @@ and seeing them `auditor` (or `admin`) on everything. They are for people with a
 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`).
 0.7.1,
 0.8.0, 0.8.1, 0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`),
-0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag
-`v0.10.0`, commit `987581d`, the latest release) add no event and change no event's data; from 0.9.2 a push (`syncd push`, **Push** on
+0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`), 0.10.0 (tag
+`v0.10.0`, commit `987581d`), 0.10.2 (tag `v0.10.2`, commit `021e3bd`) and 0.11.0 (tag `v0.11.0`,
+commit `feca3d6`, the latest release published) add no event and change no event's data; from 0.9.2 a push (`syncd push`, **Push** on
 an engine's page) is a run, which ends with `run.completed` or `run.failed` as a reconciliation
 does. 0.9.0 adds five events from the
 [identity ledger](master-user-record.md#events-for-other-systems) (`identity.created`,
@@ -21,6 +22,12 @@ to be correlated (`correlation.escalation`, `correlation.escalation-resolved`; s
 [Escalation tickets](#escalation-tickets)).
 From 0.8.0 a webhook [ticket adapter](governance.md#ticket-systems) with no signing secret
 sends nothing, and the post of a task tried again after a failure is marked (`task.retry`).
+0.12.0 (commit `aab2c74`, not yet tagged or published at the time of writing, 26 December 2026)
+adds no event to subscribe to and changes no event's data either. It changes how fast and in what
+order a backlog goes out, and when an event is given up ([Delivery](#delivery)), what a long or
+crafted text does in Slack ([Slack and Teams](#slack-and-teams)), and when some events are raised;
+and it adds a post to webhook ticket adapters
+([Fulfilment tasks](#fulfilment-tasks-of-a-ticket-adapter)).
 0.8.0's new governance audit actions are in the [audit trail](governance.md#audit); they are not
 webhook events. 0.7.0 adds twelve `governance.*` events, raised by the console's
 [governance](governance.md) layer (see the table below), with their PagerDuty severities; a manual system's [ticket adapter](governance.md#ticket-systems) of the webhook
@@ -60,9 +67,9 @@ delivery log.
 | `group.review-due` | From 0.5.0: a computed group's review fell due (`review_every` after its creation or its last review). Told once each time it falls due. The group's `reviewers` are also mailed (see [Group reviews by mail](#group-reviews-by-mail)) |
 | `correlation.unmatched-ageing` | A view's unjoined records older than its `correlation.unmatched_alert_after` rose from 0 |
 | `report.failed` | A scheduled report's mail could not be delivered after a day of retries (see [Reports, lineage and data quality](reports-and-data-quality.md)) |
-| `backup.failed` | An engine's scheduled backup (`engine.backup`) failed |
+| `backup.failed` | An engine's scheduled backup (`engine.backup`) failed. From 0.12.0 a failed one is tried again after 10 minutes, then 20, 40 and so on, and each failed try is told; one that was taken but whose older ones could not be removed no longer counts as failed (alert on `SyncdBackupPruneFailed`, see the [Operator guide](operator-guide.md)) |
 | `ha.failover` | An engine of an HA pair (`engine.ha`) took the pair's lease over from the other engine. Told once, by the engine that took over |
-| `config.published` | A configuration version was published to an engine (with its change ticket, when one was given) |
+| `config.published` | A configuration version was published to an engine (with its change ticket, when one was given). From 0.12.0 also when the engine confirms it late: up to 0.11.0 a publish that took it more than a minute was never told, and hid `config.unpublished-running` meanwhile |
 | `config.approval-requested` | A version was saved while four-eyes approval is required |
 | `config.approved` | A version was approved |
 | `config.rejected` | A publish was refused by the pre-publish hook (see [Security](security.md#the-pre-publish-hook)) |
@@ -81,7 +88,7 @@ delivery log.
 | `governance.task-created` | From 0.7.0: a task was given to someone: an approval, a review, a fulfilment or a violation to handle; no assignee means the governance administrators |
 | `governance.assignment-granted` | From 0.7.0: an assignment gave a person an entitlement |
 | `governance.assignment-revoked` | From 0.7.0: an assignment ended, or a revoke assignment was made: the person loses the entitlement |
-| `governance.grant-failed` | From 0.7.0: an engine refused or failed a grant it was sent |
+| `governance.grant-failed` | From 0.7.0: an engine refused or failed a grant it was sent. From 0.12.0 also when a grant ends in a publication that no longer has `grants.memberships`, so the membership stays (see [Governance](governance.md#what-the-engine-does-with-a-grant)) |
 | `identity.created` | From 0.9.0: a view's identity ledger saw a key (a registry's master identifier) for the first time |
 | `identity.retired` | From 0.9.0: every record of an identity is gone; its key is retired, and kept |
 | `identity.rehired` | From 0.9.0: a retired key came back with a new entity, which takes the old entry over |
@@ -139,6 +146,23 @@ and a `correlation.escalation-resolved` (`id`, `note`, `task`) once the record n
 or was dismissed. Neither carries an attribute value. They are not events an endpoint on the
 Integrations page subscribes to: they go to the adapter's receiver, as the fulfilment tasks
 (`governance.fulfilment-task`) do.
+
+### Fulfilment tasks of a ticket adapter
+
+A manual system's webhook [ticket adapter](governance.md#ticket-systems) gets a post for each task,
+signed as webhooks are. These are not events to subscribe to either: **look at `type`**, because
+from 0.12.0 there are two.
+
+| `type` | When | Body |
+|---|---|---|
+| `governance.fulfilment-task` | A person has to give or remove access by hand | `summary`, `description` and `task`: `id`, `assignment`, `action` (`add` or `remove`), `login`, `system`, `entitlement`, `value`, `retry`, and from 0.12.0 `starts_at` and `ends_at` (RFC 3339, or `null`) |
+| `governance.fulfilment-task-withdrawn` | From 0.12.0: a task that was sent is not to be done any more | `id` (the ticket the receiver gave when it answered, or the task's id), `summary`, `description` and `task`, without the dates and `retry` |
+
+Do not give the access before `starts_at`: the post comes as soon as the access is approved. On a
+withdrawal, close what the first post opened; if the access was given already, take it away again,
+because the console does not read a webhook receiver back. Up to 0.11.0 nothing told a receiver of a
+withdrawal. A receiver that takes every post for a new task would open a second one: change it
+before the upgrade. The withdrawal is posted only when the receiver had answered the first post.
 
 ### Group reviews by mail
 
@@ -236,6 +260,16 @@ naming the engine, the event id and the time:
 Teams gets an Adaptive Card (version 1.4) in a `message` with the heading, the summary, and a
 fact set of the engine, the event and the time.
 
+From 0.12.0 `&`, `<` and `>` are escaped in a Slack message. Up to 0.11.0 whoever could set a name in
+a source system could put a link into an alert or call everybody in the channel. Names in a Teams
+card are not escaped.
+
+Texts are cut to what each service takes, with an ellipsis at the end: 150 characters for a Slack
+header and 3,000 for its other texts, 5,000 for the summary in a Teams card, 1,024 for a PagerDuty
+summary. Before, a longer one made Slack refuse the whole message, which held up the later ones for
+a day; a message that a service refuses for another reason still does. The JSON format has the whole
+text. The limits were not tried against the services.
+
 ### PagerDuty
 
 - **The endpoint's secret is the integration's routing key.** From 0.4.1 the Integrations page
@@ -320,7 +354,9 @@ database post each delivery once.
 - A **2xx** answer is delivered. Anything else is retried: a timeout, a 5xx, a redirect (which is
   never followed), or an address the rules below refuse.
 - **Retries for a day.** The first retry waits a minute, then the wait doubles up to an hour, until
-  the delivery is a day old; then it is `failed`.
+  the delivery is a day old (`CONSOLE_WEBHOOKS_GIVE_UP_AFTER_SECONDS`); then it is `failed`. From
+  0.12.0 one that got that old while it waited behind others is tried twice before it is given up,
+  or once when it is twice as old. Up to 0.11.0 it was lost at its first failed try.
 - Each try has a 5-second connect and 10-second read timeout, and a watchdog closes the connection
   at 30 seconds, whatever it is waiting on.
 - **A dead receiver holds up nobody else.** A pass of the sender starts no try after 40 seconds.
@@ -328,6 +364,13 @@ database post each delivery once.
   all puts that webhook's other waiting deliveries back to the same retry time, and the webhook is
   left alone for the rest of the pass. What a pass does not reach waits for the next one (every 30
   seconds, or at once when something new is raised).
+- **A backlog** (from 0.12.0). While a webhook takes what it is sent, the next pass follows at once,
+  so a receiver of the JSON format gets a backlog as fast as it answers. Slack, Teams and PagerDuty
+  get about one event a second of it (not tried against them), and the webhooks take turns. Up to
+  0.11.0 each got about ten events every 30 seconds, and one webhook's long backlog held up the
+  others. **What waits when you upgrade goes out at once**: disable a webhook whose receiver cannot
+  take that, and enable it when the receiver is ready. Events raised meanwhile are not queued for a
+  disabled one.
 - A disabled webhook keeps its queue. Nothing is posted to it until it is enabled again. From
   0.5.5 deliveries waiting for a disabled webhook that were raised more than 14 days ago are
   removed.
@@ -335,7 +378,9 @@ database post each delivery once.
   retry too: while one delivery waits to be tried again, the ones raised after it for the same
   webhook wait with it, so a receiver never gets a `resolve` before its `trigger`, or a `.up`
   before its `.down`. A delivery given up (`failed`) no longer holds the ones after it. Other
-  webhooks are not held up.
+  webhooks are not held up. Up to 0.11.0 later events could still overtake earlier ones from a few
+  hundred waiting ones on, or with several consoles on one database; from 0.12.0 they do not, once
+  every console on the database runs it.
 - The sender is started again if it stops. A `CONSOLE_WEBHOOKS_CA_FILE` that does not load no
   longer stops webhooks until a restart (before 0.5.5): events queue, the file is read again every
   minute, and the console's `/healthz` says `webhook sender: its TLS configuration does not load:

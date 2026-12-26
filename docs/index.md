@@ -108,7 +108,9 @@ Most sections also include **Architecture**, **Security**, **API reference** and
 **Troubleshooting** pages. Every section has **Single sign-on**, **Webhooks**, **Accessibility**,
 **Sizing, availability and recovery** and **FIPS 140-3 and DISA STIG** pages. The RSA Operations Portal adds an **RSA AM integration** page. ReadyRoom adds a
 **Windows client** page. syncd adds **Connectors**, **Computed attributes and rules**, **Password synchronisation**,
-**Change safety and lifecycle**, **Configuration as code** and **Reports, lineage and data quality** pages.
+**Change safety and lifecycle**, **Configuration as code** and **Reports, lineage and data quality** pages,
+and for 0.11.0 and 0.12.0 **Read-only assessment**, **Replaying and explaining the past**, **Relationships**
+and **Assistant**.
 
 ## At a glance
 

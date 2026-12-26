@@ -3,7 +3,35 @@
 syncd has these programmable interfaces. This page describes syncd 0.8.1 (tag `v0.8.1`, commit
 `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), 0.9.1 (tag `v0.9.1`, commit `7919791`),
 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`), 0.9.4 (tag
-`v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`, the latest release).
+`v0.9.4`, commit `d124a62`), 0.10.0 (tag `v0.10.0`, commit `987581d`), 0.10.2 (tag `v0.10.2`,
+commit `021e3bd`), 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest release published) and
+0.12.0 (commit `aab2c74`, not yet tagged or published at the time of writing, 26 December 2026).
+
+| | 0.10.0 to 0.10.2 | 0.11.0 | 0.12.0 |
+|---|---|---|---|
+| Operations in the console's OpenAPI document | 335 | 389 | 404 |
+| Console database schema | 66 | 75 | 112 |
+| Engine control API | 0.10.1 adds fields | 22 calls added, one moved to another tier | Fields added, no call |
+
+**0.12.0** adds 15 operations: the [assistant](#assistant)'s, in the console and for its settings,
+and `GET /api/v1/governance/freshness`. More of the existing calls refuse a change made on stale
+data (`409` with `updated_at_was` or `was`), say that a list was cut (`x-syncd-truncated`), or
+answer `503` instead of waiting ([Conventions](#conventions)); dry runs, previews and connector
+checks no longer use a secret value of the environment that the engine does not already use the
+same way ([Configuration versions](#configuration-versions)). On the control API nine requests
+gain `secret_values`, and the capability `candidate-secrets-v1` says so. There are four new engine
+metrics, the assistant's metrics on the console, and seven alert rules
+([Prometheus metrics](#prometheus-metrics)).
+**0.11.0** adds 54 operations: [assessments](#assessments), [parity](#parity-with-another-system),
+[replay and explain](#replay-and-explain), the [identity registry](#identity-registry), who looks
+after a waiting record and rejected suggestions ([Correlation](#correlation)), the comparison of
+join rules ([Configuration versions](#configuration-versions)), and the emergency hold, emergency
+actions and relationships ([Governance](#governance)). On the control API it adds 22 calls, and
+**moves `SimulateConfig` from the `read` tier to `operate`**: a client that simulates with a
+read-only certificate is refused (`PERMISSION_DENIED`) from 0.11.0.
+**0.10.2** adds no operation: `PATCH /api/v1/users/{id}` takes `assignments_were`, and a second
+identical access request answers `409`. **0.10.1**, whose release has no files, adds fields to
+`ExplainRecord`'s answer.
 **0.10.0** adds one operation to the console's API (334 to 335):
 `POST /api/v1/engines/{id}/configs/{version}/rules/preview`, which previews a rule with the
 version's own packages ([Configuration versions](#configuration-versions)); `POST
@@ -36,7 +64,8 @@ the `configure` tier, and the fields `all` and `error_contains` of `DiscardDeadL
 `create_containers` ([Engines](#engines)). On the control API it adds the run kind
 `RUN_KIND_PUSH`, `StartRunRequest.create_containers` and `PublicationStatus.exported`. None of
 the three adds a Prometheus metric or changes the console's database schema (62), and each
-release's additions are marked "from 0.9.2", "from 0.9.3", "from 0.9.4" or "from 0.10.0" below.
+release's additions are marked "from 0.9.2", "from 0.9.3", "from 0.9.4", "from 0.10.0",
+"from 0.10.2", "from 0.11.0" or "from 0.12.0" below.
 **0.9.1** adds nothing to the console's API (333 operations, as
 0.9.0: the console compiles against the new engine API and exposes none of it) and, on the
 engine's control API, three RPCs (`ResolverAsk`, `ExplainRecord`, `ExistingDryRun`), status
@@ -117,7 +146,8 @@ another site: a `Sec-Fetch-Site` other than `same-origin` or `none`, or, without
 that sends neither header is not affected (see
 [Security](security.md#csrf-and-browser-security-headers)). Some endpoints stay with people (accounts, settings, tokens, webhooks,
 changes to environments, approvals of versions and of WebAssembly modules, simulations, previews,
-connector checks, the object explorer, scheduled reports, the license, the support bundle): a
+connector checks, the object explorer, scheduled reports, the license, the support bundle, and
+from 0.11.0 parity, assessment drafts and registry decisions, from 0.12.0 the assistant): a
 valid token there gets `403 insufficient_scope`.
 
 ### Role assignments and scopes
@@ -132,6 +162,7 @@ one rule, checked before its handler runs and before its body is read:
 | An environment (`/api/v1/environments/{name}`) | The permission on everything, or on that environment | Reading its values (admin, auditor), changing them (admin) |
 | The whole console | The permission on everything | Accounts, settings, the license, the support bundle, webhooks, Git sync, registering, moving and removing engines, verifying, pulling and exporting the audit trail |
 | No engine in particular | The permission in any scope; the handler then checks the engines the request names, or answers with what the caller reaches | The engine list, environment names, scheduled reports, API tokens, the audit page, promotion, validating a text |
+| An identity registry (from 0.11.0) | `operator` on everything, or on the registry (`operator@registry:<authority>`, the authority 1 to 64 letters, digits, `-` or `_`). An operator of an engine or an environment is not enough: other engines share the registry | Proposing, approving, rejecting and withdrawing registry decisions |
 
 An engine outside every assignment answers `404`, in the same words as an id never used, and is in
 no list; what the caller's roles could not do on any engine is `403`. In the tables below, a role
@@ -216,15 +247,15 @@ makes the last call from the command line (see [Configuration as code](config-as
 
 | Scope | Needs the creator to be | Allows |
 |---|---|---|
-| `engines:read` | any role | The engines, their status, dead letters, quarantine, held changes, data quality, correlation suggestions, and the reconciliation report export |
+| `engines:read` | any role | The engines, their status, dead letters, quarantine, held changes, data quality, correlation suggestions, and the reconciliation report export. From 0.11.0 also assessments with their findings and masked reports, replays (their counts) and what the engine recorded, who looks after a waiting record, rejected suggestions, and registry proposals |
 | `configs:read` | any role | Configuration versions, the running configuration, diffs, exports, packages, the environments' names, the Git sync status, and from 0.5.0 the engine's WebAssembly modules (list, review, download) |
-| `configs:write` | designer or admin | Validate and save a configuration version, import one, start a Git sync, and from 0.5.0 upload a WebAssembly module (not publish, not approve) |
+| `configs:write` | designer or admin | Validate and save a configuration version, import one, start a Git sync, and from 0.5.0 upload a WebAssembly module (not publish, not approve). From 0.11.0 it is also needed, beside `runs:run`, to start a replay with a saved version |
 | `configs:publish` | designer or admin | Publish a version, and promote one. Approval, when required, stays with people |
-| `runs:run` | operator or admin | Start runs and drift checks, approve held deletions and changes, review groups, accept correlation suggestions, retry and discard dead letters, and from 0.5.0 check for unmanaged entries and adopt one |
+| `runs:run` | operator or admin | Start runs and drift checks, approve held deletions and changes, review groups, accept correlation suggestions, retry and discard dead letters, and from 0.5.0 check for unmanaged entries and adopt one. From 0.11.0 also start, cancel and expire assessments and replays, reject a suggestion and take that back, release a waiting record, and propose or withdraw a registry decision (approving stays with people; a token limited to engines or an environment decides on no registry) |
 | `audit:read` | auditor or admin | The audit log, its verification, the pull API, the export and the outputs' status |
 | `environments:read` | auditor or admin | From 0.4.1: the environments with their plain values, the names of their secret ones, and their engines. Before 0.4.1 `configs:read` read them; a script that reads values with a `configs:read` token needs this scope now |
-| `governance:read` | governance administrator, auditor or admin | From 0.7.0. Governance: identities, systems, entitlements, assignments and their states, reports, the access search, and the [SCIM server](#scim-20-read-only) |
-| `governance:write` | governance administrator or admin | From 0.7.0. Change governance: systems, entitlements, assignments, campaigns |
+| `governance:read` | governance administrator, auditor or admin | From 0.7.0. Governance: identities, systems, entitlements, assignments and their states, reports, the access search, and the [SCIM server](#scim-20-read-only). From 0.11.0 also a person's emergency hold and relationships and the emergency actions, from 0.12.0 how recent the readings are |
+| `governance:write` | governance administrator or admin | From 0.7.0. Change governance: systems, entitlements, assignments, campaigns. From 0.11.0 also emergency actions, tasks of a hold, and ending a relationship |
 | `governance:delegate` | governance administrator or admin | From 0.7.0. The Directory Services Portal: ask on a person's behalf, look entitlements up; everything `governance:request` allows |
 | `governance:request` | governance administrator or admin | From 0.7.0. A service-desk tool: `GET /api/v1/governance/catalog`, `POST /api/v1/governance/requests` with `on_behalf_of` and a ticket, and `GET /api/v1/governance/requests/{id}` for the requests it made (see [Service-desk integration](service-desk.md)). From 0.8.0 the ticket is required (`400` without one), and `source: "dsp"` is refused (`400`) to any token but a `governance:delegate` one |
 | `admin` | admin | Everything above |
@@ -282,7 +313,8 @@ curl -sS -b cookies.txt -X POST https://syncd.example.com/api/v1/auth/logout
 ## Conventions
 
 - Requests and responses are JSON (`Content-Type: application/json` on requests with a body). The
-  largest body is 2 MB (a manual system's CSV import, 64 MiB); a configuration may be at most 1 MiB.
+  largest body is 2 MB (a manual system's CSV import, 64 MiB;
+  from 0.11.0 a parity comparison, 32 MiB; from 0.12.0 a request to the assistant, 24 KiB); a configuration may be at most 1 MiB.
   From 0.10.0 a request's headers must arrive within 30 seconds, and each part of its body within
   30 seconds of the one before (`CONSOLE_CLIENT_TIMEOUT_SECONDS`), and every response carries
   `x-request-id` (the one a proxy sent, when it is a plain token, else a new one), which the
@@ -292,21 +324,23 @@ curl -sS -b cookies.txt -X POST https://syncd.example.com/api/v1/auth/logout
 
 | Status | `error` | When |
 |---|---|---|
-| 400 | `bad_request` | The request is not valid, the engine refused it as invalid, or a publish lacks a ticket matching `CONSOLE_PUBLISH_TICKET_PATTERN` |
+| 400 | `bad_request` | The request is not valid, the engine refused it as invalid, or a publish lacks a ticket matching `CONSOLE_PUBLISH_TICKET_PATTERN`. From 0.10.2 also a search or filter text with a NUL character (it was `500`), from 0.12.0 a NUL in an environment's value (it was `500`), a value the engine's environment lacks for a preview or connector check (the answer names it), a governance report as PDF of more than 20,000 rows, and a policy naming an entitlement that does not exist |
 | 401 | `unauthenticated` | No session, or it has ended |
 | 401 | `sign_in_failed` | Any failed sign-in, whatever the reason |
 | 401 | `invalid_token` | An API token that is unknown, revoked, expired, turned off, or whose creator is gone or disabled. With `WWW-Authenticate: Bearer error="invalid_token"` |
-| 401 | `wrong_credentials` | A self-service password change with a wrong user name or current password (the same answer for both) |
-| 403 | `forbidden` | The caller's roles cannot do this on any engine (from 0.5.1 recorded as `access.denied` for a signed-in account, at most once a minute per session), the engine refused the call (its listener, or from 0.5.0 its [access tier](#access-tiers)), with the consent banner on a sign-in without an acknowledgement, a password change with a wrong current password (from 0.5.1 also any on a locked account), or from 0.5.1 a change made with the session cookie from another site |
+| 401 | `wrong_credentials` | A self-service password change with a wrong user name or current password (the same answer for both). A terminated person gets it too, from 0.12.0 |
+| 403 | `forbidden` | The caller's roles cannot do this on any engine (from 0.5.1 recorded as `access.denied` for a signed-in account, at most once a minute per session), the engine refused the call (its listener, or from 0.5.0 its [access tier](#access-tiers)), with the consent banner on a sign-in without an acknowledgement, a password change with a wrong current password (from 0.5.1 also any on a locked account), or from 0.5.1 a change made with the session cookie from another site. From 0.12.0 also a dry run, preview or connector check that would use a secret value of the environment, or read a file of the engine's host, that the running configuration does not already use the same way (see [Security](security.md#what-a-designer-can-reach)) |
 | 403 | `insufficient_scope` | An API token outside its scopes, beyond its creator's role now, or on an endpoint for people. With `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | 403 | `password_change_required` | The account must set a new password first |
-| 404 | `not_found` | No such engine, version, entity, webhook, report or endpoint; from 0.5.0 also an engine outside every assignment of the caller, or outside a token's limit; from 0.7.0 a person, account, entitlement, system or request outside a scoped governance administrator's scope (see [Governance](#governance)) |
-| 409 | `conflict` | A name in use, a newer version saved meanwhile, the last admin or break-glass account, a simulation already running, a publish the pre-publish hook or the golden tests refused (with the reason), a promotion of a version never published, from 0.5.0 a publish the license does not allow (publishing blocked, or a pack the license lacks), and from 0.5.1 a publish that waited 150 seconds for another publish to the same engine, or an import of a running configuration that holds a secret value and does not parse. From 0.8.0 also the removal of an engine governance has records for, and the governance answers listed under [Governance](#governance). From 0.9.0 also an engine's `FAILED_PRECONDITION` (it was `503`), a direct correlation decision on a view with `correlation.four_eyes` (propose it instead), a record already in a waiting proposal, a CSV of decisions whose rows fail when checked again, and a correlation feature an engine before 0.9.0 lacks ("needs an engine of 0.9.0 or later") |
-| 410 | `gone` | From 0.7.0: a password reset link used already, or expired |
+| 404 | `not_found` | No such engine, version, entity, webhook, report or endpoint; from 0.5.0 also an engine outside every assignment of the caller, or outside a token's limit; from 0.7.0 a person, account, entitlement, system or request outside a scoped governance administrator's scope (see [Governance](#governance)). From 0.12.0 also a malformed scheduled report id (it was `500`) |
+| 409 | `conflict` | A name in use, a newer version saved meanwhile, the last admin or break-glass account, a simulation already running, a publish the pre-publish hook or the golden tests refused (with the reason), a promotion of a version never published, from 0.5.0 a publish the license does not allow (publishing blocked, or a pack the license lacks), and from 0.5.1 a publish that waited 150 seconds for another publish to the same engine, or an import of a running configuration that holds a secret value and does not parse. From 0.8.0 also the removal of an engine governance has records for, and the governance answers listed under [Governance](#governance). From 0.9.0 also an engine's `FAILED_PRECONDITION` (it was `503`), a direct correlation decision on a view with `correlation.four_eyes` (propose it instead), a record already in a waiting proposal, a CSV of decisions whose rows fail when checked again, and a correlation feature an engine before 0.9.0 lacks ("needs an engine of 0.9.0 or later"). From 0.10.2 also roles that changed since `assignments_were`, and an access request identical to one being submitted. From 0.11.0 also a termination or an end of a relationship whose previewed `revision` no longer holds. From 0.12.0 also what `updated_at_was` or `was` finds changed, a password changed or reset while the call ran |
+| 410 | `gone` | From 0.7.0: a password reset link used already, or expired. From 0.11.0 also evidence of a replay whose result has expired, from 0.12.0 a reset link mailed before the person was terminated |
 | 429 | `too_many_requests` | Over the sign-in or self-service limit (from 0.5.1 also the password change, which is held to the sign-in limit) |
+| 429 | `assistant_busy` | From 0.12.0: the assistant's limits: one of the caller's requests already runs, as many run as may, or the day's tokens are used up. With `Retry-After` |
 | 429 | `rate_limited` | An API token over its requests per minute, with `Retry-After` |
 | 503 | `engine_unavailable` | The engine cannot be reached, failed, or is busy with a long operation |
 | 503 | `busy` | From 0.8.1: the console did not get what the request needs in time, and nothing was changed; try again. An audited change that waits more than 10 s for the audit log's lock, a request that waits more than 10 s for a person's or an engine's row, and any request without a free database connection for 15 s. From 0.9.0 also a database deadlock or serialization failure (they were `500`), a fifth mismatch CSV export at once, deleting an escalation route whose tickets a pass holds for more than 5 s, a CSV check that cannot look its identity keys up within 2 minutes, and a first-load dry run with no answer within 540 s. From 0.10.0 also a password check (a sign-in, a password change) that waits more than 2 s for one of the four at a time ("too many passwords are being checked at once"; the lockout does not count it), a database statement past `CONSOLE_DB_STATEMENT_TIMEOUT_SECONDS` (60 s; "the console database could not answer in time"), and a third governance report built at once |
+| 503 | `assistant_unavailable` | From 0.12.0: the assistant is off, stopped, or cannot be used now |
 | 503 | `hook_unavailable` | The pre-publish hook did not answer, or from 0.5.1 answered with neither an allow nor a deny, and `CONSOLE_PUBLISH_HOOK_ON_ERROR` is `refuse` |
 | 500 | `internal` | Anything else; details go to the console's log only |
 
@@ -315,6 +349,22 @@ curl -sS -b cookies.txt -X POST https://syncd.example.com/api/v1/auth/logout
   API), with `limit`. From 0.7.0 the governance lists page with `after` / `next_after` too;
   their cursors are opaque strings: pass `next_after` back as received, and do not build or
   keep one (the format changed before the release, and may again).
+- **Whether a list goes on, in a header.** From 0.11.0 `GET /api/v1/my/team` answers at most 500
+  people, and `x-syncd-next-after` when more follow: pass it as `after`. From 0.12.0
+  `x-syncd-truncated: true` marks a list that was cut and has no next page: the request catalog
+  (200 roles, 500 entitlements: use `q`), an entitlement's members (10,000) and a role's members
+  (5,000). Up to 0.11.0 such a list was cut without saying so.
+- **A change made on what was read.** To have a change refused (`409`) when somebody else changed
+  the same thing meanwhile, send back what was read: from 0.10.2 `assignments_were` on
+  `PATCH /api/v1/users/{id}`; from 0.12.0 `updated_at_was` on
+  `PUT /api/v1/environments/{name}`, and `was` on `PUT` of a governance policy, lifecycle rule,
+  workgroup or governance scope. All are optional: without them the last write wins, as before.
+- **Starting work twice.** Starting an assessment (from 0.11.0) and confirming a proposal of the
+  assistant (from 0.12.0) need an `Idempotency-Key` header (for the assistant 1 to 200 visible ASCII
+  characters): the same request with the same key gets the first one's answer.
+- **A client that goes away.** From 0.12.0 a publish, a promotion, a password change and a
+  password reset run to their end when the caller disconnects; read the state back before
+  sending one again.
 - `reveal=true` (or `"reveal": true` in a body) asks for sensitive attribute values. It needs a role
   in `CONSOLE_REVEAL_ROLES` (default `admin`) through an assignment that reaches the engine (from
   0.5.0 an entry there can carry a scope, `auditor@prod`), is audited, and is refused (and
@@ -353,7 +403,7 @@ Session only.
 | GET | `/api/v1/auth/me` | signed in | The account: from 0.5.0 its `assignments`, what it may do on the whole console (`global`) and somewhere (`anywhere`), pending password change, whether it may reveal somewhere |
 | GET | `/api/v1/auth/session` | signed in | From 0.5.0: the current session (`started_at`, `method`: `password`, `oidc`, `saml` or `x509`), the account's sign-in before it (`previous_sign_in`: `at`, `method`, `ip`; absent on the first) and `failed_attempts`, the password sign-in attempts refused in between. From 0.5.1 refused (`password_change_required`) until a forced password change is done |
 | GET | `/api/v1/auth/message-of-the-day` | signed in | From 0.5.0: `{"message": {"text", "set_by", "set_at"}}`, or `{"message": null}`. From 0.5.1 refused until a forced password change is done |
-| POST | `/api/v1/auth/password` | signed in | Change the password (`current_password`, `new_password`); the one call open during a forced change. Signs out the account's other sessions. From 0.5.1 held to the sign-in limit per address (`429`), and a wrong current password counts toward the lockout (`403`, the account locked once it reaches it) |
+| POST | `/api/v1/auth/password` | signed in | Change the password (`current_password`, `new_password`); the one call open during a forced change. Signs out the account's other sessions. From 0.5.1 held to the sign-in limit per address (`429`), and a wrong current password counts toward the lockout (`403`, the account locked once it reaches it). From 0.12.0 `409` when the password was changed or reset while the call ran: that one stands |
 | POST | `/api/v1/auth/password/skip` | signed in | Development mode only: keep the current password |
 | GET | `/api/v1/auth/oidc/login` | none | Start single sign-on (`next`: where to go after); 404 when it is not configured. From 0.7.0 `fresh=true` asks the provider to have the person sign in again (`max_age=0`, `prompt=login`), and the callback then requires the ID token's `auth_time`: the proof a password reset needs (see [Single sign-on](single-sign-on.md#a-fresh-sign-in-for-a-password-reset)) |
 | GET | `/api/v1/auth/oidc/callback` | none | Where the identity provider sends the browser back. See [Single sign-on](single-sign-on.md) |
@@ -361,9 +411,9 @@ Session only.
 | GET | `/api/v1/auth/saml/login` | none | From 0.5.0: start a SAML sign-in (a redirect to the provider); 404 when it is not configured. From 0.7.0 `fresh=true` sends `ForceAuthn="true"`, and the assertion's `AuthnInstant` is then required |
 | POST | `/api/v1/auth/saml/acs` | none | From 0.5.0: the assertion consumer service the provider posts back to; sets the cookie |
 | POST | `/api/v1/auth/x509/login` | none | From 0.5.0: sign in with this connection's client certificate, or the one a trusted proxy passes on; 404 when certificate sign-in is not configured, 403 with the reason when the certificate is missing or refused |
-| GET | `/api/v1/users` | admin | List accounts, each with its `assignments`, whether it is locked, and from 0.5.0 its last sign-in (`last_sign_in_at`, `last_sign_in_method`); from 0.10.0 `self_service_confirmed` and `person` (the directory login it is linked to, or `null`). From 0.8.1 paged by username: `limit` (1 to 1,000), `after` (the last username of the page before), `q` (in the username or display name, any case) and `scope` (accounts holding a role on a scope of this kind: `all`, `environment`, `engine`, `governance`); without them, every account, as before |
+| GET | `/api/v1/users` | admin | List accounts, each with its `assignments`, whether it is locked, and from 0.5.0 its last sign-in (`last_sign_in_at`, `last_sign_in_method`); from 0.10.0 `self_service_confirmed` and `person` (the directory login it is linked to, or `null`). From 0.8.1 paged by username: `limit` (1 to 1,000), `after` (the last username of the page before), `q` (in the username or display name, any case) and `scope` (accounts holding a role on a scope of this kind: `all`, `environment`, `engine`, `governance`); without them, every account, as before. From 0.11.0 `scope` also takes `registry` |
 | POST | `/api/v1/users` | admin | Create a local account (`username`, `display_name`, and `assignments` (from 0.5.0: `[{"role": "operator", "scope": "environment", "name": "prod"}, ...]`) or `role`, short for one role on everything); returns its one-time password, shown once |
-| PATCH | `/api/v1/users/{id}` | admin | Change the display name, assignments (or `role`), disabled flag or break-glass flag, or from 0.5.0 `"unlock": true` to lift a lock from failed sign-ins. For an account that signs in through single sign-on or a certificate, assignments set here last until its next sign-in. From 0.5.1 taking break-glass off a local account while local sign-in is limited ends its sessions. From 0.10.0 `self_service_confirmed` (`true` confirms that the username is the person's directory login, which self-service reset and unlock need; `false` withdraws it) and `person` (the directory login of the person the account belongs to, for four-eyes and "not your own" rules, at most 256 characters; `""` removes the link); both are audited in `user.update` |
+| PATCH | `/api/v1/users/{id}` | admin | Change the display name, assignments (or `role`), disabled flag or break-glass flag, or from 0.5.0 `"unlock": true` to lift a lock from failed sign-ins. For an account that signs in through single sign-on or a certificate, assignments set here last until its next sign-in. From 0.5.1 taking break-glass off a local account while local sign-in is limited ends its sessions. From 0.10.0 `self_service_confirmed` (`true` confirms that the username is the person's directory login, which self-service reset and unlock need; `false` withdraws it) and `person` (the directory login of the person the account belongs to, for four-eyes and "not your own" rules, at most 256 characters; `""` removes the link); both are audited in `user.update`. From 0.10.2 `assignments_were` (the assignments as read): `409`, and nothing changed, when the account's roles are others by now. From 0.11.0 an assignment may be `{"role": "operator", "scope": "registry", "name": "<authority>"}` |
 | POST | `/api/v1/users/{id}/reset-password` | admin | Issue a new one-time password (local accounts only), unlock the account and end its sessions. From 0.5.5 the password is good for 7 days (as is the one `POST /api/v1/users` answers with), and the API tokens the account created are revoked |
 
 ### Settings
@@ -379,6 +429,8 @@ Session only.
 | PUT | `/api/v1/settings/message-of-the-day` | admin | From 0.5.0: `{"text": "…"}` sets the message of the day shown on the dashboard (plain text, up to 2,000 characters, no control characters but line breaks and tabs); no text, or only spaces, removes it. Audited as `settings.message_of_the_day`, with the text before and after |
 | GET | `/api/v1/settings/config-signing-keys` | admin | From 0.5.0: the public halves of the console's configuration signing keys, for `engine.config_signing_keys` (see [Security](security.md#signed-configurations)). Rotation is done on the console's host |
 | GET | `/api/v1/admin/notices` | admin | From 0.5.0: settings that name an engine that is not registered (`CONSOLE_SELF_SERVICE_ENGINE`, `CONSOLE_CONFIG_GIT_ENGINES`) |
+| GET | `/api/v1/settings/assistant` | admin | From 0.12.0: the assistant's switch, limits and use today |
+| PUT | `/api/v1/settings/assistant` | admin | From 0.12.0: the most the assistant may do on every console of this database. It never allows more than a console's own settings. `409` when changed since the `revision` given. See [Assistant](assistant.md#stopping-it) |
 
 ### Engines
 
@@ -388,13 +440,13 @@ Session only.
 | POST | `/api/v1/engines` | admin | — | Register an engine: `name`, `address` (`host:port` of `api.listen`, or `unix:` and the absolute path of the engine's `api.control_socket`), `environment` (`default` for a new engine; from 0.4.1, with `replace`, the engine keeps its environment unless one is given), and for mTLS `server_ca_pem`, `client_cert_pem`, `client_key_pem` (the key is stored encrypted and never returned). Checks that it answers unless `verify` is false. `replace: true` replaces the address and credentials of an engine with that name, keeping its id and versions. A name whose stored client key the master key no longer opens is refused with that reason unless `replace` is set (audited as `engine.re-registered`) |
 | PATCH | `/api/v1/engines/{id}` | admin | — | Move an engine to another environment (`{"environment": "prod"}`). What it runs is not touched: the next publish renders for the new environment |
 | DELETE | `/api/v1/engines/{id}` | admin | — | Remove the registration (the engine keeps running); `204`. From 0.8.0 an engine governance acts through or keeps records for is refused (`409`, naming what is in the way and how to force it). `force=true` with `confirm=<the engine's name>` removes it all the same, with a session only, erasing those records: `200` with what was erased, counted, and one `engine.remove` audit event with `forced: true`; a missing or wrong name is `400`. The grants already at the engine stay there. See [Governance](governance.md#removing-an-engine) |
-| GET | `/api/v1/engines/{id}/status` | any | `engines:read` | The engine's status: sources, publications (with held changes, report mode, leavers by stage, groups), targets, counters, timers, history, backups, HA role, password delivery (from 0.4.1 also per publication, and `keys_sealed`), quarantined entities, unmatched records per view, rule packages, the environment, the process's CPU and memory (Linux only), and from 0.4.1 `runs` (runs ended since the engine started, and the last one) and `self_service` (the self-service password policy). From 0.5.0 also who applied the running configuration and whether it was signed (`config_applied`), the control API's access mode (`access`), the license, each publication's unmanaged entries, the password keys and agents, and the HA pair's snapshot and password-queue figures |
+| GET | `/api/v1/engines/{id}/status` | any | `engines:read` | The engine's status: sources, publications (with held changes, report mode, leavers by stage, groups), targets, counters, timers, history, backups, HA role, password delivery (from 0.4.1 also per publication, and `keys_sealed`), quarantined entities, unmatched records per view, rule packages, the environment, the process's CPU and memory (Linux only), and from 0.4.1 `runs` (runs ended since the engine started, and the last one) and `self_service` (the self-service password policy). From 0.5.0 also who applied the running configuration and whether it was signed (`config_applied`), the control API's access mode (`access`), the license, each publication's unmanaged entries, the password keys and agents, and the HA pair's snapshot and password-queue figures. From 0.11.0 also the engine's `health` (`healthy`, `catching_up`, `held` or `manual`), `recovery`, `writes` and `registries`, per source `failing_since_micros`, `rereadable` and `transfer`, per target `transfer`, and per publication `view` and `unknown_outcomes` |
 | GET | `/api/v1/engines/{id}/status/stream` | any | — | Server-sent events: a `status` event every second, an `error` event if the engine goes away. Ends when the session does. From 0.5.1 `background=1` (what the web UI sends) keeps opening it from counting as activity |
 | GET | `/api/v1/engines/{id}/dead-letters` | any | `engines:read` | Failed exports waiting (`publication`, `limit`) |
 | GET | `/api/v1/engines/{id}/quarantine` | any | `engines:read` | Entities whose exports a failing rule (`on_error: quarantine`) holds back (`view`, `limit` up to 500) |
 | GET | `/api/v1/engines/{id}/held` | any | `engines:read` | A publication's held changes: what a change window, a threshold or a canary holds, or what report mode would write (`publication`, `kind`, `reason`, `after`, `limit`). See [Change safety and lifecycle](change-safety.md) |
 | POST | `/api/v1/engines/{id}/runs` | operator | `runs:run` | `{"kind": "reconcile" \| "full_sync", "publication": ...}`; returns when done. From 0.9.2 also `"kind": "push"`, with `create_containers` (create the missing parents of the entries, whatever the publication says): the publication (or every one) is reconciled, then every entry it exported is written to its target again in full (`syncd push`; see [User guide](user-guide.md#run-operators)). Audited as `engine.run` with the kind |
-| POST | `/api/v1/engines/{id}/approvals` | operator | `runs:run` | `{"scope": ...}`, as the status lists it. Lets deletes over a deletion threshold through once; with `publication <name>`, also the changes its change window (overdue), its modification or add threshold, or a failed canary holds |
+| POST | `/api/v1/engines/{id}/approvals` | operator | `runs:run` | `{"scope": ...}`, as the status lists it. Lets deletes over a deletion threshold through once; with `publication <name>`, also the changes its change window (overdue), its modification or add threshold, or a failed canary holds. It takes no decision id: unusual changes held for a [decision](change-safety.md#holding-unusual-changes) (from 0.11.0) are approved or rejected with `syncd approve` and `syncd reject` on the command line |
 | POST | `/api/v1/engines/{id}/groups/review` | operator | `runs:run` | `{"publication", "group"}`: a computed group's expiry and review clocks start again, and an expired group comes back |
 | POST | `/api/v1/engines/{id}/drift-check` | operator | `runs:run` | Read a publication's entries (or every checking publication's) back from the target now |
 | POST | `/api/v1/engines/{id}/unmanaged/check` | operator | `runs:run` | From 0.5.0: look in a publication's target (`{"publication"}`, or every one's) for entries the engine does not manage and members of privileged groups no rule accounts for. Reads the target and writes nothing there; the result is in the status |
@@ -423,6 +475,13 @@ allowed under (`details.assignment`).
 | GET | `/api/v1/engines/{id}/views/{view}/unjoined` | any | — | Correlation review: records that joined no entity, with the entities their join keys match |
 | GET | `/api/v1/engines/{id}/correlation/suggestions` | any | `engines:read` | Correlation assistance: a view's unjoined records, each with scored candidate entities (`view`, `source`, `after`, `limit`, `reveal`). Nothing is joined |
 | POST | `/api/v1/engines/{id}/correlation/accept` | operator | `runs:run` | `{"view", "decisions": [...]}`: join several records as decided, in one transaction on the engine, with an outcome per decision. Audited as `correlation.accepted` |
+| GET | `/api/v1/engines/{id}/correlation/assignments` | any | `engines:read` | From 0.11.0. The waiting records of a view that somebody looks after (`view`, `owner`, `after`, `limit` up to 500; `next_after`) |
+| POST | `/api/v1/engines/{id}/correlation/assignments` | operator, signed in | — | From 0.11.0. Look after a waiting record. `409` when somebody else does, unless `take_over`. Audited as `correlation.assignment.assigned` |
+| POST | `/api/v1/engines/{id}/correlation/assignments/remove` | operator | `runs:run` | From 0.11.0. Nobody looks after the record any more; `204`. Audited as `correlation.assignment.released` |
+| GET | `/api/v1/engines/{id}/correlation/rejections` | any | `engines:read` | From 0.11.0. A view's rejected suggestions, newest first (`view`, `source`, `after`, `limit`) |
+| POST | `/api/v1/engines/{id}/correlation/rejections` | operator | `runs:run` | From 0.11.0. Reject a suggestion: the console no longer makes it while the evidence is the same. Nothing changes on the engine, so it needs no four-eyes; to keep a record off an entity for good, unjoin it. Audited as `correlation.suggestion.rejected` |
+| POST | `/api/v1/engines/{id}/correlation/rejections/remove` | operator | `runs:run` | From 0.11.0. Take a rejection back; `204`. Audited as `correlation.suggestion.restored` |
+| POST | `/api/v1/engines/{id}/views/{view}/key-profile` | designer | — | From 0.11.0. How well each source field would do as a join key: records with a value, distinct, shared and stale values, and why each is proposed or not. Never shows a compared value. It reads the whole store and takes the engine's one slot for simulations and dry runs |
 | POST | `/api/v1/engines/{id}/views/{view}/joins` | operator, signed in | — | Join a source record to an entity, whatever the join rules say. From 0.9.0 with `reason` (required where the view requires one); 409 under `correlation.four_eyes` |
 | POST | `/api/v1/engines/{id}/views/{view}/unjoins` | operator, signed in | — | Take a record off its entity and keep it from joining that entity again. From 0.9.0 with `reason`, and `new_identity` (a split: an entity of its own at once, pinned; audited as `correlation.split`); 409 under `correlation.four_eyes` |
 | POST | `/api/v1/engines/{id}/views/{view}/unjoins/preview` | operator | `runs:run` | From 0.9.0. What unjoining or splitting a record would do to the identities, checked by the engine; changes nothing |
@@ -448,6 +507,11 @@ existing`) are **not exposed by the console**: they are the command line's (the 
 `ResolverAsk`, `ExplainRecord` and `ExistingDryRun`), and the engine page's Resolvers card
 shows the totals and each resolver, not the lines per source.
 
+From 0.11.0 a suggestion also carries who looks after the record (`assignment`), its waiting
+`proposal` and `ticket`, and the entities `rejected` for it; a suggested entity carries its
+`evidence`. How the workbench uses them is in
+[Master user record](master-user-record.md#correlation-workbench).
+
 From 0.9.0 the unjoined records and the suggestions carry each record's reason
 (`registry`, `no-match`, `ambiguous`, `conflict`, `reused`, `duplicate`, `require:<name>`), are
 filtered by it, and give when the record began to wait. The four-eyes decisions, the CSV of
@@ -470,7 +534,7 @@ the record no longer waits (see [Tickets](master-user-record.md#tickets)).
 
 | Method | Path | Role | Token | Purpose |
 |---|---|---|---|---|
-| POST | `/api/v1/configs/validate` | designer | `configs:write` | Compile a configuration (`yaml`, optional `environment` to render it for) with the engine's compiler and run its test cases, without saving |
+| POST | `/api/v1/configs/validate` | designer | `configs:write` | Compile a configuration (`yaml`, optional `environment` to render it for) with the engine's compiler and run its test cases, without saving. From 0.12.0 the test cases are stopped after 30 seconds, and a check that waits more than 45 seconds for its turn answers `503`; so do saving and publishing |
 | GET | `/api/v1/engines/{id}/configs` | any | `configs:read` | The engine's versions, newest first (from 0.5.5 a page of them with `limit`, 1 to 1000, and `before`, the last version of the page before; every one without `limit`), with their status (`draft`, `publishing`, `published`, `superseded`), source (`console`, `git`, `promotion`), ticket, note and hook decision, the environments that run the same text, and from 0.5.1 `accountable`: the person four eyes compares the approver with (who saved it, the creator of the API token that saved it, or the account of the Git commit's author; absent when no account has the commit's address) |
 | POST | `/api/v1/engines/{id}/configs` | designer | `configs:write` | Save a new version (`yaml`, `comment`, `latest_seen`). It must compile; 409 if a newer version was saved since `latest_seen` |
 | GET | `/api/v1/engines/{id}/configs/running` | any | `configs:read` | What the engine runs now, from 0.5.1 with its environment's secret values masked (`<secret name>`): those it has now, and those sent with the engine's publishes. **0.5.0 returned them in clear** |
@@ -478,18 +542,19 @@ the record no longer waits (see [Tickets](master-user-record.md#tickets)).
 | GET | `/api/v1/engines/{id}/configs/{version}` | any | `configs:read` | One version, with its YAML |
 | GET | `/api/v1/engines/{id}/configs/{version}/diff` | any | `configs:read` | Against `against` (a version number, or `running`; default the previous version): the unified diff and the semantic diff (`semantic`, `summary`), rendered for the engine's environment, or `environment=<name>`, or `environment=` for the texts as saved. Secret values are masked; from 0.5.1 against `running` too, whatever the environment asked for |
 | GET | `/api/v1/engines/{id}/configs/{version}/packages` | any | `configs:read` | The version's rule packages, with their functions |
-| POST | `/api/v1/engines/{id}/configs/{version}/rules/preview` | designer | — | From 0.10.0. A computed attribute previewed as `POST /api/v1/rules/preview` does, with the version's own rule packages, which the console reads itself (their WebAssembly modules included) and keeps a minute for the next preview: the body is the rule, its `inputs`, `lookups` and `multi_valued`, without packages. The Studio uses it |
+| POST | `/api/v1/engines/{id}/configs/{version}/rules/preview` | designer | — | From 0.10.0. A computed attribute previewed as `POST /api/v1/rules/preview` does, with the version's own rule packages, which the console reads itself (their WebAssembly modules included) and keeps a minute for the next preview: the body is the rule, its `inputs`, `lookups` and `multi_valued`, without packages. The Studio uses it. From 0.12.0 previews run one at a time and are stopped after 5 seconds; one that waits more than 30 seconds answers `503` |
 | POST | `/api/v1/engines/{id}/configs/{version}/packages/check` | any | `configs:read` | Compare each package read from a file with the file at the Git branch head now |
-| POST | `/api/v1/engines/{id}/configs/{version}/simulate` | designer | — | Dry-run the version on the engine: what each target would receive (`samples`, `reveal`). Nothing is applied |
-| POST | `/api/v1/engines/{id}/configs/{version}/first-load` | designer | — | From 0.9.0. The [first-load dry run](master-user-record.md#the-first-load-dry-run) of the version on the engine (`samples`, `skip_targets`): every source read and the registry asked, read-only. One at a time per engine; 503 after nine minutes. Audited as `config.first_load.started` and `config.first_load` |
+| POST | `/api/v1/engines/{id}/configs/{version}/simulate` | designer | — | Dry-run the version on the engine: what each target would receive (`samples`, `reveal`). Nothing is applied. On the engine it needs the `operate` tier from 0.11.0 (`read` before). From 0.12.0 a secret value of the environment reads `<secret name>` wherever the engine does not run it already, and a note says so |
+| POST | `/api/v1/engines/{id}/configs/{version}/first-load` | designer | — | From 0.9.0. The [first-load dry run](master-user-record.md#the-first-load-dry-run) of the version on the engine (`samples`, `skip_targets`): every source read and the registry asked, read-only. One at a time per engine; 503 after nine minutes. Audited as `config.first_load.started` and `config.first_load`. From 0.12.0 `403` when a connector would use a secret value on a server the engine does not already use it with |
+| POST | `/api/v1/engines/{id}/configs/{version}/compare-rules` | designer | — | From 0.11.0. Compare the version's join rules with the running ones on a scratch copy of the store: what each joins, merges and splits, merges of people known to be different, precision and recall when labelled pairs are given, and what would change at each target. Writes and approves nothing |
 | POST | `/api/v1/engines/{id}/configs/{version}/approve` | designer | — | Approve a version for publishing, as someone other than its author: from 0.5.1 not its `accountable` person either (`403`) |
-| POST | `/api/v1/engines/{id}/configs/{version}/publish` | designer | `configs:publish` | Publish, with an optional body `{"ticket", "note"}`: rendered for the engine's environment, checked against the ticket pattern, approval, test cases, the license (from 0.5.0) and the pre-publish hook, then signed by the console (from 0.5.0) and sent; the engine validates, saves, reloads and runs a full sync. Returns once the engine runs it (up to 60 seconds). With Git sync, the golden-file tests in the repository (`tests/golden` beside the configuration) run too, and a failure refuses the publish (409). From 0.5.0 they are read at the **version's own Git commit**, not the branch head; a version saved before 0.5.0 is checked at the branch head, with a note. From 0.5.1 tests that cannot be read from Git count as failing. This covers Git auto-publish and promotion as well. From 0.5.1 one publish to an engine runs at a time, across consoles sharing the database; one that waits more than 150 seconds for another is refused (409). From 0.7.0 a version whose password settings (the `passwords` block, or a publication's) differ from the version published before needs `manage_passwords` on the engine (an admin) with a session: a designer or a token is refused (`403`); promotion is held to the same |
+| POST | `/api/v1/engines/{id}/configs/{version}/publish` | designer | `configs:publish` | Publish, with an optional body `{"ticket", "note"}`: rendered for the engine's environment, checked against the ticket pattern, approval, test cases, the license (from 0.5.0) and the pre-publish hook, then signed by the console (from 0.5.0) and sent; the engine validates, saves, reloads and runs a full sync. Returns once the engine runs it (up to 60 seconds). With Git sync, the golden-file tests in the repository (`tests/golden` beside the configuration) run too, and a failure refuses the publish (409). From 0.5.0 they are read at the **version's own Git commit**, not the branch head; a version saved before 0.5.0 is checked at the branch head, with a note. From 0.5.1 tests that cannot be read from Git count as failing. This covers Git auto-publish and promotion as well. From 0.5.1 one publish to an engine runs at a time, across consoles sharing the database; one that waits more than 150 seconds for another is refused (409). From 0.7.0 a version whose password settings (the `passwords` block, or a publication's) differ from the version published before needs `manage_passwords` on the engine (an admin) with a session: a designer or a token is refused (`403`); promotion is held to the same. From 0.12.0, after a console died in the middle of a publish, others to the same engine are held back 2 minutes at most (10 before) |
 | POST | `/api/v1/configs/promote` | designer | `configs:publish` | `{"engine", "version", "to", "ticket", "note", "dry_run"}`: publish a version published on one engine to every engine of another environment, each through its own gates. The caller's roles must let it read the source engine and publish to every engine of the target environment: a promotion is not carried out in part (from 0.5.1 the refusal counts the engines the caller cannot see, rather than naming them). From 0.5.0 `"dry_run": true` only shows what would happen (the same checks of the caller's roles, each target engine's diff summary), saving, publishing and recording nothing: the console's **Promote** button shows it before the caller confirms. The answer lists each engine's outcome; 409 when the version was never published or no engine runs in that environment |
 | GET | `/api/v1/engines/{id}/configs/{version}/export` | any | `configs:read` | An export file of the version (without the `engine` and `api` sections), with a SHA-256 of the configuration. From 0.5.1 a version with `{{ env.* }}` placeholders can be exported, the placeholders kept |
 | POST | `/api/v1/engines/{id}/configs/import-file` | designer | `configs:write` | Import an export file as a new draft, keeping this engine's `engine` and `api` sections (from 0.5.1 with their secret values put back as placeholders); returns what the host must provide. From 0.5.1 checked as a save is: rendered for the engine's environment, packages and modules read (a module written into the file is refused), the license and the size limit |
-| POST | `/api/v1/engines/{id}/connectors/test` | designer | — | Connect with one connector of a candidate configuration (`yaml`, `connector`) |
-| POST | `/api/v1/engines/{id}/connectors/discover` | designer | — | List what a connector holds, a container's fields, or sample records (`reveal` for sensitive values; from 0.5.1 refused when its audit record cannot be written) |
-| POST | `/api/v1/engines/{id}/preview` | designer | — | Run a candidate configuration over a sample of source records: the entities it makes and what each publication would write |
+| POST | `/api/v1/engines/{id}/connectors/test` | designer | — | Connect with one connector of a candidate configuration (`yaml`, `connector`). From 0.12.0 rendered for the engine's environment first: `400` for a value it lacks, `403` for a secret value or a file the running configuration does not use the same way |
+| POST | `/api/v1/engines/{id}/connectors/discover` | designer | — | List what a connector holds, a container's fields, or sample records (`reveal` for sensitive values; from 0.5.1 refused when its audit record cannot be written). From 0.12.0 refused as a connection test is |
+| POST | `/api/v1/engines/{id}/preview` | designer | — | Run a candidate configuration over a sample of source records: the entities it makes and what each publication would write. From 0.12.0 rendered and masked as a simulation is |
 
 Saves, imports, exports, approvals, simulations, previews, connector checks, publishes and
 promotions are audited (`config.*`, `connector.*`). See [Configuration as code](config-as-code.md)
@@ -521,7 +586,7 @@ In FIPS mode the console refuses modules unless `SYNCD_FIPS_ALLOW_WASM_FUNCTIONS
 | GET | `/api/v1/environment-names` | any | `configs:read` | From 0.4.1: the environments' names (those with saved values, and those an engine runs in), for the Compare tab and the publish dialog; from 0.5.0 only those the caller's assignments name or whose engines it reaches |
 | GET | `/api/v1/environments` | admin, auditor | `environments:read` | The environments with their values, and the engines that run in each. Before 0.4.1 any role, or `configs:read`, could read them |
 | GET | `/api/v1/environments/{name}` | admin, auditor | `environments:read` | One environment. A secret value shows as `{"secret": true}`, never its value |
-| PUT | `/api/v1/environments/{name}` | admin | — | Replace its values: `{"values": {"hr_host": {"value": "..."}, "hr_password_file": {"value": "...", "secret": true}}}`. A secret value is sealed with the master key; a `PUT` that leaves its value out keeps it. Audited as `environment.changed` (the keys, never the values) |
+| PUT | `/api/v1/environments/{name}` | admin | — | Replace its values: `{"values": {"hr_host": {"value": "..."}, "hr_password_file": {"value": "...", "secret": true}}}`. A secret value is sealed with the master key; a `PUT` that leaves its value out keeps it. Audited as `environment.changed` (the keys, never the values). From 0.12.0 `updated_at_was` (its `updated_at` as read): `409` when it was changed since |
 | DELETE | `/api/v1/environments/{name}` | admin | — | Remove its values; refused while an engine runs in it |
 | GET | `/api/v1/config-git` | any, on everything | `configs:read` | What the console last saw of the Git repository: last commit, sync time, last error |
 | POST | `/api/v1/config-git/sync` | designer, on everything | `configs:write` | Fetch and take in new commits now; 409 when Git sync is not configured |
@@ -540,8 +605,8 @@ Session only.
 | GET | `/api/v1/engines/{id}/views/{view}/identities/{key}/history` | any | From 0.9.0. The identity's timeline, newest first, across the keys merged into it |
 | GET | `/api/v1/engines/{id}/views/{view}/identities/{key}/at` | any | From 0.9.0. The identity at an instant, rebuilt from the entity history |
 | GET | `/api/v1/engines/{id}/views/{view}/identities/{key}/entity` | any | From 0.9.0. The entity of an active identity, as the entity route gives it; 404 for a key the ledger does not have, 409 for one retired or merged |
-| GET | `/api/v1/engines/{id}/views/{view}/mismatches` | any | From 0.9.0. A page of the view's source mismatch report (`attribute`, `after`, `limit`, `reveal`) |
-| POST | `/api/v1/engines/{id}/views/{view}/mismatches/export` | any | From 0.9.0. The report as CSV, at most 100,000 entities, streamed; anchors only with `reveal`. At most four at once (503). Audited as `data.exported` before a byte is sent |
+| GET | `/api/v1/engines/{id}/views/{view}/mismatches` | any | From 0.9.0. A page of the view's source mismatch report (`attribute`, `after`, `limit`, `reveal`). From 0.11.0 `entity` gives one entity's mismatches; each carries `reason` and `reason_text`: why the entity holds the value it does |
+| POST | `/api/v1/engines/{id}/views/{view}/mismatches/export` | any | From 0.9.0. The report as CSV, at most 100,000 entities, streamed; anchors only with `reveal`. At most four at once (503). Audited as `data.exported` before a byte is sent. From 0.12.0 a file cut at 100,000 entities ends with a row that says so |
 | GET | `/api/v1/engines/{id}/views/{view}/duplicates` | any | From 0.9.0. Records of the view's sources (those with `duplicates`) sharing a join key with another record of the same source, a page at a time (`after`, `next`) |
 
 Every search and entity view is audited (`explore.search`, `explore.entity`, `explore.history`,
@@ -552,6 +617,99 @@ it came from (left out when the anchor is sensitive and not revealed), and the s
 identity key. From 0.10.0 each attribute change of an entity's or an identity's history, and of
 a lineage export, carries `partial`: when true, `before` holds only the values that went and
 `after` only those that came (a large group's members), not both whole lists.
+
+### Replay and explain
+
+From 0.11.0. What the engine records and how to use it is in [Replay](replay.md).
+
+| Method | Path | Role | Token | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/engines/{id}/views/{view}/entities/{entity}/explain` | any | — | Why an entity is as it is over an interval (`from`, `to`, `reveal`). Audited as `explore.explain` |
+| POST | `/api/v1/engines/{id}/views/{view}/entities/{entity}/evidence` | any | — | The evidence for one entity over an interval as a file (`from`, `to`, `replay`, `reveal`). `410` when the replay's result has expired. Audited as `data.exported` |
+| GET | `/api/v1/engines/{id}/replay-coverage` | any | `engines:read` | What was recorded of an interval (`from`, `to`), and the base copy a replay would start from |
+| GET | `/api/v1/engines/{id}/replays` | any | `engines:read` | The replays, newest first, without their differences |
+| POST | `/api/v1/engines/{id}/replays` | operator | `runs:run` | Start a replay; `202`. With a candidate version the caller must also be a designer, a token also hold `configs:write`. `409` when the record cannot replay the interval, it changed since the fingerprint, or another replay runs. After a `503` list the replays before starting another: the engine may have started it. Audited as `engine.replay.start` |
+| GET | `/api/v1/engines/{id}/replays/{replay}` | any | `engines:read` | One replay, its progress or result (`view`, `entity`). A token gets the counts, not the differences; `hidden_for_caller` says when a revealed result is kept from a reader who may not reveal. Audited as `engine.replay.read` |
+| POST | `/api/v1/engines/{id}/replays/{replay}/cancel` | operator | `runs:run` | Audited as `engine.replay.cancel` |
+| POST | `/api/v1/engines/{id}/replays/{replay}/expire` | operator | `runs:run` | Delete an ended replay's result now; `409` while it runs. Audited as `engine.replay.expire` |
+
+### Identity registry
+
+From 0.11.0, for engines that use syncd's own registry (see
+[Master user record](master-user-record.md#own-registry)). Every decision takes two people: one
+proposes, another operator of the registry approves, and the console signs the approval for the
+engine (see [Stewards](master-user-record.md#stewards)).
+
+| Method | Path | Role | Token | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/registries` | admin | — | The registries the engines use, as each engine last reported them, to give somebody a role on one |
+| GET | `/api/v1/engines/{id}/registry/person` | any | — | A person by identifier or alias (`resolver`, `identifier`): anchors, aliases, merges, reviews, events, decisions, and what holds the identifier now |
+| GET | `/api/v1/engines/{id}/registry/reviews` | any | — | The registry's reviews, oldest first (`resolver`, `all`, `after`, `limit`) |
+| GET | `/api/v1/engines/{id}/registry/proposals` | any | `engines:read` | Proposals, newest first (`resolver`, `identifier`, `state`, `limit`) |
+| POST | `/api/v1/engines/{id}/registry/proposals` | operator of the registry | `runs:run` | Propose a decision. `409` for a person in a waiting proposal already. It expires after 7 days. Audited as `registry.proposal.proposed` |
+| POST | `/api/v1/engines/{id}/registry/proposals/{pid}/approve` | operator of the registry, not the proposer | — | Audited as `registry.proposal.approved` |
+| POST | `/api/v1/engines/{id}/registry/proposals/{pid}/reject` | operator of the registry, not the proposer | — | Audited as `registry.proposal.rejected` |
+| POST | `/api/v1/engines/{id}/registry/proposals/{pid}/withdraw` | the proposer | `runs:run` | Audited as `registry.proposal.withdrawn` |
+
+### Assessments
+
+From 0.11.0. What an assessment finds and reads is in [Assessment](assessment.md).
+
+| Method | Path | Role | Token | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/engines/{id}/assessments` | any | `engines:read` | The runs, newest first (`limit`) |
+| POST | `/api/v1/engines/{id}/assessments` | operator | `runs:run` | Start the engine's own assessment; needs `Idempotency-Key`; `202` |
+| GET | `/api/v1/engines/{id}/assessments/{run}` | any | `engines:read` | One run: its state, the inputs it read, each detector's coverage |
+| GET | `/api/v1/engines/{id}/assessments/{run}/findings` | any | `engines:read` | A page of findings (`rule`, `person`, `cursor`, `limit`). Audited as `engine.assessment.findings` |
+| GET | `/api/v1/engines/{id}/assessments/{run}/report` | any | `engines:read` | The findings or the summary as CSV or PDF (`part`, `rule`, `person`, `format`, `detail`), masked unless detail is asked for and allowed. The PDF has the first 500 findings. At most two findings downloads at once (`503`, `busy`). Audited as `data.exported` |
+| POST | `/api/v1/engines/{id}/assessments/{run}/cancel` | operator | `runs:run` | Cancel a queued or running run |
+| POST | `/api/v1/engines/{id}/assessments/{run}/expire` | operator | `runs:run` | Delete an ended run's findings now; its record stays |
+| GET | `/api/v1/engines/{id}/assessment-drafts` | designer | — | The caller's own drafts |
+| POST | `/api/v1/engines/{id}/assessment-drafts` | designer | — | Save a draft; `201` |
+| GET | `/api/v1/engines/{id}/assessment-drafts/{draft}` | designer | — | One of the caller's drafts, with what it reads |
+| PUT | `/api/v1/engines/{id}/assessment-drafts/{draft}` | designer | — | Save the next revision; `409` when the revision given is not the last |
+| DELETE | `/api/v1/engines/{id}/assessment-drafts/{draft}` | designer | — | Delete a draft; `204` |
+| POST | `/api/v1/engines/{id}/assessment-drafts/{draft}/start` | designer who is also an operator | — | Start a run of the draft; needs `Idempotency-Key`; `202` |
+
+### Parity with another system
+
+From 0.11.0, session only: a baseline export of the system syncd replaces, compared with what syncd
+would write (see [Migrating from MIM](migrating-from-mim.md#the-parity-page)). Nothing is read from
+or written to an engine or a directory.
+
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/engines/{id}/parity` | designer | The engine's comparisons, newest first |
+| POST | `/api/v1/engines/{id}/parity` | designer | Compare and keep the result; `201`. `400` says where an export cannot be read, `409` when the engine keeps 20 already, `413` over 32 MiB in all, `503` at once while another comparison runs |
+| GET | `/api/v1/engines/{id}/parity/{cmp}` | designer | Counts, blockers and recommendation (`detail=full` shows values, to a role that may reveal) |
+| GET | `/api/v1/engines/{id}/parity/{cmp}/rows` | designer | A page of rows, most consequential first (`detail`, `status`, `impact`, `disposition`, `category`, `object`, `cursor`, `limit`) |
+| GET | `/api/v1/engines/{id}/parity/{cmp}/remediation` | designer | The open differences as masked CSV; audited as an export |
+| DELETE | `/api/v1/engines/{id}/parity/{cmp}` | designer | Delete a comparison and its rows; `204` |
+
+### Assistant
+
+From 0.12.0, session only: an API token is refused, whatever its scope. What the assistant does, who
+is offered what and what leaves the console is in [Assistant](assistant.md). It is off until it is
+configured; the capabilities then say so, and a request answers `503`.
+
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/engines/{id}/assistant/capabilities` | designer | What it can do with this engine's configuration |
+| POST | `/api/v1/engines/{id}/assistant/runs` | designer | Ask about the configuration. `409` when the version is not the latest saved one or does not compile |
+| GET | `/api/v1/engines/{id}/assistant/proposals/{proposal}` | designer, the one who asked | A change it prepared |
+| POST | `/api/v1/engines/{id}/assistant/proposals/{proposal}/confirm` | the same | Save it as a new version; needs `Idempotency-Key`. `409` when it was confirmed, dropped, replaced or is out of date (`error` says which) |
+| POST | `/api/v1/engines/{id}/assistant/proposals/{proposal}/discard` | the same | Drop it; nothing is saved |
+| GET | `/api/v1/governance/assistant/capabilities` | governance readers | What it can do with governance |
+| POST | `/api/v1/governance/assistant/runs` | governance readers | Ask about governance, within the caller's scopes |
+| GET | `/api/v1/governance/assistant/roles/{rid}/proposals/{proposal}` | the one who asked | A membership rule it prepared for a role |
+| POST | `/api/v1/governance/assistant/roles/{rid}/proposals/{proposal}/confirm` | the same | Propose it as a role version, which still waits for somebody else's approval; needs `Idempotency-Key` |
+| POST | `/api/v1/governance/assistant/roles/{rid}/proposals/{proposal}/discard` | the same | Drop it |
+| GET | `/api/v1/my/assistant/capabilities` | signed in | What it can do with the caller's own access |
+| POST | `/api/v1/my/assistant/runs` | signed in | Ask about one's own access; nobody else can be named. `403` for an account governance does not know, or a terminated person |
+
+A run answers once, when it is done or has reached a limit, and asking again is a new, counted
+request. The largest body is 24 KiB (8 KiB for a confirmation); past it the answer is `413`. The
+settings (`/api/v1/settings/assistant`) are under [Settings](#settings).
 
 ### Data quality
 
@@ -565,7 +723,7 @@ a lineage export, carries `partial`: when true, `before` holds only the values t
 
 | Method | Path | Role | Token | Purpose |
 |---|---|---|---|---|
-| POST | `/api/v1/engines/{id}/reports/reconciliation/export` | any | `engines:read` | `?format=csv\|xlsx\|pdf[&publication=]` (`xlsx` from 0.5.0): the reconciliation report as a file, at most `CONSOLE_EXPORTS_MAX_ROWS` rows (`X-Syncd-Truncated: true` when capped). From 0.5.0 the summary includes adopted and unmanaged entries. Audited as `data.exported` first |
+| POST | `/api/v1/engines/{id}/reports/reconciliation/export` | any | `engines:read` | `?format=csv\|xlsx\|pdf[&publication=]` (`xlsx` from 0.5.0): the reconciliation report as a file, at most `CONSOLE_EXPORTS_MAX_ROWS` rows (`X-Syncd-Truncated: true` when capped). From 0.5.0 the summary includes adopted and unmanaged entries. Audited as `data.exported` first. From 0.12.0 at most four are read from an engine at once: a fifth waits 30 seconds, then answers `503` |
 | GET | `/api/v1/reports` | admin, operator, auditor | — | The scheduled reports with their next and last run |
 | GET | `/api/v1/reports/settings` | admin, operator, auditor | — | Whether mail is configured, the recipient domains, whether a share is set |
 | POST | `/api/v1/reports` | admin, operator | — | Add a scheduled report |
@@ -680,6 +838,57 @@ the Governance pack; reads never do. What a client needs to know beyond the list
   `PATCH /api/v1/users/{id}`): until then reset and unlock answer `403`, and
   `GET /api/v1/my/password` says `"confirmed": false`. See
   [Single sign-on](single-sign-on.md#a-fresh-sign-in-for-a-password-reset).
+
+**Changes in 0.12.0:**
+
+- **`GET /api/v1/governance/freshness`** (`governance:read`): when the people and each system's
+  accounts were last read, and whether the engine got another configuration since (`behind`).
+- **`was`** (optional) on `PUT` of `/governance/policies/{pid}`, `/lifecycle-rules/{lid}`,
+  `/workgroups/{wid}` and `/scopes/{sid}`: `409` when it is no longer what was read.
+- **`x-syncd-truncated: true`** on `GET /api/v1/governance/catalog`,
+  `.../entitlements/{eid}/members` and `.../roles/{rid}/members` when the list was cut
+  ([Conventions](#conventions)).
+- **A terminated person**: `POST .../identities/{gid}/password-reset-link` answers `409`, a link
+  mailed before answers `410`, and their own reset and unlock `403` (see
+  [Security](security.md#terminated-people-and-passwords)). Reassigning a review item to one is
+  refused (`400`).
+- **Approving a role version that removes many grants**: the removal limit (`409` until the
+  approval carries `confirm_removals`) now also counts the grants of people whom the new version's
+  membership rule no longer matches. Up to 0.11.0 it counted only what the version itself drops.
+- **New fields**: an import that swept nothing says why (`reason`); an ingest's answer counts the
+  members `refused` because their person comes from another engine than the system; a drift
+  finding carries `entity_id`.
+- **Refused with `400`**: a policy that names an entitlement that does not exist, and a report as
+  PDF above 20,000 rows (take CSV or XLSX).
+
+**Changes in 0.11.0:**
+
+- **New routes:**
+
+    | Method | Path | Who | What |
+    |---|---|---|---|
+    | GET | `/api/v1/governance/identities/{gid}/terminate/preview` | governance administrators on everything, `governance:write` | What a termination would reach now; its `revision` can go with the termination, which is then refused (`409`) if anything changed |
+    | GET | `/api/v1/governance/identities/{gid}/hold` | governance readers, `governance:read` | A person's emergency hold, system by system, as read back from the targets |
+    | POST | `/api/v1/governance/identities/{gid}/hold/{tid}/done` | role on everything; `governance:write` | Mark a task of the hold done |
+    | GET, POST | `/api/v1/governance/emergency-actions` | governance readers, `governance:read`; to add one a role on everything, `governance:write` | The actions every hold gives to their owners; add one |
+    | DELETE | `/api/v1/governance/emergency-actions/{aid}` | role on everything; `governance:write` | Later holds no longer give it; `204` |
+    | GET | `/api/v1/governance/identities/{gid}/relationships` | governance readers, `governance:read` | A person's [relationships](relationships.md), from their engine |
+    | POST | `/api/v1/governance/identities/{gid}/relationships/{rid}/preview` | `governance:write` | What ending one would take away. Changes nothing |
+    | POST | `/api/v1/governance/identities/{gid}/relationships/{rid}/end` | `governance:write` | End it early; carries the preview's `revision` (`409` when it no longer holds) |
+    | GET | `/api/v1/my/hold-tasks` | signed in | The caller's open tasks of emergency holds |
+    | POST | `/api/v1/my/hold-tasks/{tid}/done` | signed in | Mark one done |
+
+- **A termination reaches other engines.** Its answer gains `other_engines`, `actions` and
+  `incomplete`; `skipped_systems` now names accounts no engine can act on. Up to 0.10.2 nothing
+  was done at another engine's system. No field of the answer says that the hold worked: read
+  `.../hold`. A reinstatement's answer gains `hold_incomplete`.
+- **`GET /api/v1/my/team` is paged**: `limit` (at most 500, the default), `after`, `member`, and
+  the header `x-syncd-next-after`. A client of a manager with more than 500 reports has to follow
+  it.
+
+**Changes in 0.10.2:** a second identical access request while the first is being submitted
+answers `409`, and the cursor of `GET /api/v1/governance/identities` carries its order (`400` with
+another; a cursor from 0.10.1 still works).
 
 **Changes in 0.10.0**, from a review of the governance scope filters (SEC-008 to SEC-013) and
 the audit:
@@ -822,7 +1031,7 @@ account. `POST /api/v1/self-service/password` takes `{"login", "current_password
 |---|---|
 | 200 | Changed in the directory people sign in to, and queued for delivery to the others |
 | 400 | The new password does not meet the engine's policy (the reason, in words) or the directory refused it; from 0.5.1 also a user name holding control characters, refused before anything is asked |
-| 401 `wrong_credentials` | A wrong user name or current password: the same answer for both |
+| 401 `wrong_credentials` | A wrong user name or current password: the same answer for both; from 0.12.0 also for a terminated person |
 | 404 | Self-service is off |
 | 429 | Over the per-address limit, or the user name is held off after 5 failures in 15 minutes |
 | 503 | The engine cannot be reached or could not change it now |
@@ -848,10 +1057,10 @@ compatible mode; see [Security](security.md#access-tiers).
 
 | Tier | Calls |
 |---|---|
-| `read` | `GetStatus`, `WatchStatus`, `ListDeadLetters`, `ListQuarantined`, `ListQuality`, `ListHeld`, `GetConfig`, `SimulateConfig`, `SearchEntities`, `GetEntity`, `GetEntityHistory`, `GetLineage`, `ListUnjoined`, `SuggestJoins`, `ReconciliationReport`, `GetPasswordKey`, `ListPasswordAgents`, `ListQueuedPasswords`; from 0.7.0 `ListGrantStates`, `GetPasswordPolicy`; from 0.9.0 `ListDuplicates`, `GetIdentity`, `GetIdentityHistory`, `GetIdentityAt`, `ListIdentityEvents`, `ListMismatches`; from 0.9.1 `ExplainRecord` (`operate` to reveal values) |
-| `operate` | `StartRun`, `ApproveDeletions`, `CheckDrift`, `CheckUnmanaged`, `AdoptEntry`, `RetryDeadLetters`, `DiscardDeadLetter`, `JoinRecord`, `UnjoinRecord`, `AcceptJoins`, `ReviewGroup`, `PruneHistory`, `ChangeOwnPassword`, `RevokePasswordAgent`, `Backup`, `PullSnapshot`, `SnapshotManifest`, `PullSnapshotFiles`, `FollowPasswordQueue`, `TestConnector`, `DiscoverSchema`, `PreviewConfig`; from 0.7.0 `ListInventory`; from 0.9.0 `ProjectRecord`, `ConfirmIdentityKey`, `EraseIdentity`, `ResolverDrift` (it calls the registry) and `FirstLoadDryRun` (`configure` too for a candidate configuration); from 0.9.1 `ResolverAsk` and `ExistingDryRun` (`configure` too for a candidate configuration: `PERMISSION_DENIED`, "a rehearsal of another configuration than the running one needs the configure tier", below it); and `reveal` on any call that takes it |
+| `read` | `GetStatus`, `WatchStatus`, `ListDeadLetters`, `ListQuarantined`, `ListQuality`, `ListHeld`, `GetConfig`, `SimulateConfig` (up to 0.10.2 only), `SearchEntities`, `GetEntity`, `GetEntityHistory`, `GetLineage`, `ListUnjoined`, `SuggestJoins`, `ReconciliationReport`, `GetPasswordKey`, `ListPasswordAgents`, `ListQueuedPasswords`; from 0.7.0 `ListGrantStates`, `GetPasswordPolicy`; from 0.9.0 `ListDuplicates`, `GetIdentity`, `GetIdentityHistory`, `GetIdentityAt`, `ListIdentityEvents`, `ListMismatches`; from 0.9.1 `ExplainRecord` (`operate` to reveal values); from 0.11.0 `ExplainEntity`, `GetReplayCoverage`, `GetAssessment`, `ListAssessments`, `ListAssessmentFindings`, `ListRelationships`, `PreviewRelationshipEnd`, `GetRegistryRecord`, `ListRegistryReviews` |
+| `operate` | `StartRun`, `ApproveDeletions`, `CheckDrift`, `CheckUnmanaged`, `AdoptEntry`, `RetryDeadLetters`, `DiscardDeadLetter`, `JoinRecord`, `UnjoinRecord`, `AcceptJoins`, `ReviewGroup`, `PruneHistory`, `ChangeOwnPassword`, `RevokePasswordAgent`, `Backup`, `PullSnapshot`, `SnapshotManifest`, `PullSnapshotFiles`, `FollowPasswordQueue`, `TestConnector`, `DiscoverSchema`, `PreviewConfig`; from 0.7.0 `ListInventory`; from 0.9.0 `ProjectRecord`, `ConfirmIdentityKey`, `EraseIdentity`, `ResolverDrift` (it calls the registry) and `FirstLoadDryRun` (`configure` too for a candidate configuration); from 0.9.1 `ResolverAsk` and `ExistingDryRun` (`configure` too for a candidate configuration: `PERMISSION_DENIED`, "a rehearsal of another configuration than the running one needs the configure tier", below it); from 0.11.0 **`SimulateConfig`** (`read` before), `RejectDecision`, `ProfileKeys`, `CompareJoinRules`, `StartAssessment`, `CancelAssessment`, `ExpireAssessment`, `StartReplay`, `GetReplay`, `ListReplays`, `CancelReplay`, `ExpireReplay`, and `ApplyRegistryDecision` (only with an approval the console signed); and `reveal` on any call that takes it |
 | `operate`, and in strict mode `api.access.passwords` (or the control socket) | `SubmitPasswords`, `AddPasswordAgent`, `BindPasswordAgent`, `RotatePasswordKey`, `RotatePasswordAgentCa`, `ForwardPasswordIngest`; from 0.5.1, on an engine that holds password key material, also `Backup`, `PullSnapshot`, `PullSnapshotFiles` and `FollowPasswordQueue` (`KEY_RPCS`), which hand the keys out; from 0.7.0 `ResetPassword` and `UnlockAccount` |
-| `configure` | `ApplyConfig`, `SetLicense`; from 0.7.0 `ApplyGrants` (only the console grants access); from 0.9.3 `RebuildView` |
+| `configure` | `ApplyConfig`, `SetLicense`; from 0.7.0 `ApplyGrants` (only the console grants access); from 0.9.3 `RebuildView`; from 0.11.0 `EndRelationship` |
 
 On top of the tier, each listener keeps its own limits:
 
@@ -868,6 +1077,10 @@ On top of the tier, each listener keeps its own limits:
 - In compatible mode (an install upgraded from 0.4.1 that has not opted in) every certificate the
   client CA signed has every tier, as before 0.5.0.
 
+0.12.0 adds no call. In strict mode, give a client that simulates with a `read` certificate the
+`operate` tier before the engine is upgraded to 0.11.0. The console and the command line need
+`operate` for their other work already.
+
 | RPC | Purpose |
 |---|---|
 | `GetStatus` | A snapshot: version, FIPS mode, start time, counters, sources, publications (held changes, report mode, leavers by stage, groups), targets, orphans, held deletes, configuration version and environment, views (unmatched records), timers, history, backups, HA, password delivery, rule packages, what the engine is busy with, quarantined entities per view, and the process's CPU and memory (Linux only). From 0.4.1 also `runs` (`RunsStatus`: runs ended since the engine started, and the last one's activity, start, end and source failures), `self_service` (the self-service policy, when it is on), and in `passwords` (`PasswordStatus`) `keys_sealed` and per-publication counts (`publications`: delivered, failed, dropped, waiting) |
@@ -877,13 +1090,14 @@ On top of the tier, each listener keeps its own limits:
 | `ListQuality` | Entities failing a view's data-quality checks (`quality`), with the check's message. From 0.5.5 at most 10,000. From 0.9.4 a call reads at most 20,000 entities, so a check few entities fail no longer has the whole view scanned in one call: a page cut short ends with `next`, which `after` takes to go on from there |
 | `ListHeld` | Changes planned but not applied: held by a change window, a threshold or a canary, or what a report-mode publication would write (filters: kind, reason; cursor: the last entity id) |
 | `StartRun` | Run a reconciliation (`RUN_KIND_RECONCILE`, optionally one publication) or a full sync (`RUN_KIND_FULL_SYNC`) now; returns when done. From 0.9.2 also a push (`RUN_KIND_PUSH`, one publication or every one, with `create_containers`): a reconciliation, then every entry the publication exported, and its computed groups, written to the target again in full, not counted by the modification and addition thresholds or a canary |
-| `ApproveDeletions` | For a scope as the status lists it: let deletes held by a deletion threshold through once, and for `publication <name>` release its held changes that need approval |
+| `ApproveDeletions` | For a scope as the status lists it: let deletes held by a deletion threshold through once, and for `publication <name>` release its held changes that need approval. From 0.11.0 `decision` names the [decision](change-safety.md#holding-unusual-changes) a publication's unusual held changes wait for; only that decision's changes are released, and only while it is the one waiting |
+| `RejectDecision` | From 0.11.0: reject the waiting decision of a publication (`scope`, `decision`, `reason`, `requested_by`), or take a rejection back (`withdraw`). The changes stay held |
 | `CheckDrift` | Read a publication's entries (or every checked publication's) back from the target and act by policy |
 | `RetryDeadLetters`, `DiscardDeadLetter` | Export dead letters again now; remove one without retrying. From 0.9.3 `DiscardDeadLetter` takes `all` (every dead letter of `publication`, or of every publication when it is empty) and `error_contains` (only those whose last error contains the text); nothing is written to the targets, and the next reconciliation or push plans each entity again |
 | `GetConfig` | The running configuration (YAML) and its version label. Secrets the configuration reads from the host appear only as references. Values the console rendered into it from its environments (`{{ env.* }}`) are there as sent to a caller with the `configure` tier; from 0.5.5 a caller below it gets the configuration without the values its environment marks secret (before, every caller got them: give `read` only to whom may see them). The console masks them too (from 0.5.1) |
 | `ApplyConfig` | Validate, save and reload with a new configuration, then run a full sync. The answer comes before the reload. From 0.5.0 it carries the console's `signature`, which an engine with `engine.require_signed_config` requires (see [Security](security.md#signed-configurations)), and the engine records who applied it. From 0.5.1 a configuration that changes `passwords.key_file` is refused ("can only be changed on the engine host") |
 | `SetLicense` | From 0.5.0: the console gives the engine its license; the engine verifies and keeps it, and leaves enforcement to the console from then on. From 0.5.1 only while the console gave a usable license: told there is none, the engine judges a publish by its own evaluation period (see [Licensing](licensing.md#with-a-console-the-usual-case)) |
-| `SimulateConfig` | Dry-run a configuration on a copy of the store: what each target would receive. One at a time. From 0.5.5 a caller below the `configure` tier simulates without the running configuration's secret values |
+| `SimulateConfig` | Dry-run a configuration on a copy of the store: what each target would receive. One at a time. From 0.5.5 a caller below the `configure` tier simulates without the running configuration's secret values. From 0.11.0 in the `operate` tier |
 | `TestConnector`, `DiscoverSchema` | Connect with one connector of a candidate configuration; list what it holds. Write nothing |
 | `PreviewConfig` | Run a candidate over a sample of records in a scratch store |
 | `SearchEntities`, `GetEntity`, `GetEntityHistory` | The read-only object explorer |
@@ -925,6 +1139,37 @@ On top of the tier, each listener keeps its own limits:
 | `FirstLoadDryRun` | From 0.9.0: the first-load dry run of the running or a candidate configuration, read-only, one at a time with the simulations |
 | `RebuildView` | From 0.9.3: rebuild a view's correlation from scratch (`view`). The engine restarts and, before its views load, forgets the view's entities, links, joins and unjoins made by hand, waiting records, identity ledger, and the registry's answers for its sources; a full sync with the sources stopped then correlates every staged record again under the rules as they are. An entity keeps its id when the record that projected it projects again; each publication of the view holds its deletes until approved, or until a reconciliation after the rebuild finds none. Refused for a view whose source with `resolve` another view reads too |
 | `ExistingDryRun` | From 0.9.1: the [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) of the running or a candidate configuration (`yaml`) against the records already loaded, on a checkpoint of the engine's store, off its run loop (`sample_limit`, `no_registry`, `max_seconds`). The report gives, per source, the records staged, to ask about, known, unknown, in error, with nothing to ask with and not asked; per resolver the calls and their times; per view the entities before and after, merged, and what newly waits; per publication the adds, modifications, renames, removals, removals held back and each threshold; and `complete` with why not. Nothing is written to the store, a source, the registry or a target. One at a time with the first-load dry runs and the simulations |
+| `ProfileKeys`, `CompareJoinRules` | From 0.11.0: how well each source field would do as a join key; a candidate's join rules against the running ones on a scratch copy |
+| `StartAssessment`, `GetAssessment`, `ListAssessments`, `ListAssessmentFindings`, `CancelAssessment`, `ExpireAssessment` | From 0.11.0: [assessments](assessment.md) on the engine |
+| `GetReplayCoverage`, `StartReplay`, `GetReplay`, `ListReplays`, `CancelReplay`, `ExpireReplay`, `ExplainEntity` | From 0.11.0: what was recorded of an interval, [replays](replay.md) of it, and why an entity is as it is |
+| `ListRelationships`, `PreviewRelationshipEnd`, `EndRelationship` | From 0.11.0: a person's [relationships](relationships.md), what ending one would take away, and ending it. `ABORTED` when the previewed revision no longer holds |
+| `GetRegistryRecord`, `ListRegistryReviews`, `ApplyRegistryDecision` | From 0.11.0: a person of syncd's own registry, its reviews, and a decision the console signed the approval of. `FAILED_PRECONDITION` when a person changed since the proposal |
+
+**0.12.0** changes messages by additions only:
+
+- **`secret_values`** (repeated string) on `SimulateConfigRequest` (4), `FirstLoadDryRunRequest`
+  (4), `ExistingDryRunRequest` (5), `TestConnectorRequest` (3), `DiscoverSchemaRequest` (8),
+  `PreviewConfigRequest` (7), `StartAssessmentRequest` (8), `CompareJoinRulesRequest` (7) and
+  `StartReplayRequest` (7): the secret values the caller rendered into a candidate configuration,
+  which the engine uses only as its running configuration does and masks in what it answers. The
+  console does not send it: it leaves such values out before it calls. An engine that takes it has
+  the capability `candidate-secrets-v1`.
+- `BackupStatus.prune_error` (10): why older backups could not be removed after the last good one.
+- A drift finding's `entity_id` (7), and `<hidden>` in place of a DN made from a sensitive
+  attribute (see [Security](security.md#sensitive-attributes-and-reveal)).
+
+**0.11.0** adds to `EngineStatus` `recovery` (37), `writes` (38), `health` (39: `healthy`,
+`catching_up`, `held` or `manual`), `catching_up` (40), `registries` (41) and `anomalies` (42: the
+decisions that wait), to the held reasons `unusual`, and to `RunResult` `decided`. The capabilities
+are now `correlation-decisions-v1` (0.9.0), `anomaly-decisions-v1` and `interval-evidence-v1`
+(0.11.0) and `candidate-secrets-v1` (0.12.0): test for one in `EngineStatus.capabilities` rather
+than for a version. Simulations, dry runs, key profiles, rule comparisons and assessments share
+the engine's one slot: a second answers `RESOURCE_EXHAUSTED`.
+
+**0.10.1** adds to `ExplainRecord`'s join rules (`JoinRuleFound`, 4 to 10) `disagreeing`,
+`disagrees_on`, `disagrees_in_form_only`, `occupied`, `occupied_entity_id`, `occupied_by` and
+`occupied_by_key`: which records a rule found and could not join, and why. `syncd correlation
+explain` shows them; the console does not.
 
 From 0.10.0 the status gains `EngineStatus.loop_turn_micros` (34: when the run loop last went
 round; 0 from a passive engine of a pair), `source_queue` (35) and `source_queue_capacity` (36:
@@ -982,7 +1227,10 @@ and `password reset`, `unlock` and `policy`; from 0.9.0 `correlation waiting`, `
 `unjoin` and `duplicates`, `identity show|history|at|confirm|erase`, `resolver drift`,
 `mismatches` and `dry-run first-load --engine`; from 0.9.1, `resolver ask`,
 `correlation explain` and `dry-run existing --engine`; from 0.9.2 `push`; from 0.9.3
-`correlation rebuild` and `discard --all`; from 0.9.4 `quality --list --after`).
+`correlation rebuild` and `discard --all`; from 0.9.4 `quality --list --after`; from 0.11.0
+`approve --decision`, `reject`, `replay`, `assessment`, `correlation profile` and `compare`).
+Also from 0.11.0, `assess`, `registry`, `transfer` and `migrate` work on files, a registry's
+database or a transfer directory.
 From 0.5.0 `syncd apply-config` is refused on an engine in strict mode (`ApplyConfig needs the
 configure tier`), and on one that requires signed configurations. `syncd quarantine`
 reads the store directly (read-only), not through the API. On the engine's host the command line
@@ -1179,6 +1427,43 @@ method and status), `syncd_console_db_connections{state}`, `syncd_console_db_max
 `syncd_console_task_up` and `syncd_console_task_restarts_total` (see
 [Operator guide](operator-guide.md#monitoring)).
 
+0.10.2 and 0.11.0 add no metric and no alert rule; from 0.11.0 `syncd_held_changes` has the reason
+`unusual`.
+
+Added in 0.12.0, on the engine:
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `syncd_health_state{state}` | gauge | The engine's health as `syncd status` gives it: 1 for the current state of `healthy`, `catching_up`, `held` (changes wait for approval) and `manual` (it needs an operator) |
+| `syncd_source_recovery_required{source}` | gauge | 1 while the source must send its data again: a takeover or a restore lost changes it does not repeat |
+| `syncd_backup_prune_failed` | gauge | 1 when older backups could not be removed after the last successful one |
+| `process_max_fds` | gauge | The open files the process may have (the soft limit); Linux only |
+
+`syncd_source_rows_skipped_total` also counts LDAP entries without the anchor attribute, from
+0.12.0.
+
+Added in 0.12.0, on the console's metrics address, for the [assistant](assistant.md):
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `syncd_console_assistant_state{state}` | gauge | 1 for how it stood when this console last looked: `off`, `stopped` (by the switch in the settings), `unavailable` or `ready` |
+| `syncd_console_assistant_running` | gauge | Requests under way in this process |
+| `syncd_console_assistant_runs_total{domain,outcome}` | counter | Requests that ended. `domain`: `sync`, `governance` or `self`; `outcome`: `answer`, `review_required`, `clarification`, `blocked`, `failed` or `withheld` |
+| `syncd_console_assistant_run_failures_total{reason}` | counter | Requests that failed or were withheld, by why |
+| `syncd_console_assistant_run_duration_seconds{domain}` | histogram | How long requests took |
+| `syncd_console_assistant_model_request_duration_seconds{answer}` | histogram | Requests sent to the model, by what came back |
+| `syncd_console_assistant_tools_total{family,result}` | counter | Tools it ran: `read`, `draft`, `simulate` or `store` |
+| `syncd_console_assistant_tokens_total{kind}` | counter | `input` and `output` as the provider counted them, and `allowance`: the most that requests without a count can have taken |
+| `syncd_console_assistant_uncounted_requests_total` | counter | Requests to the model whose tokens are not known |
+| `syncd_console_assistant_refused_total{reason}` | counter | Requests answered `429`, by the limit met: `account`, `console`, `deployment`, `account_day`, `deployment_day` or `confirming` |
+| `syncd_console_assistant_proposals_total{kind,event}` | counter | What became of its proposals: `created`, `discarded`, `confirmed`, `repeated`, `refused`, `expired` or `switched_off` |
+
+0.12.0 adds seven alert rules, 52 in all: `SyncdEngineMissing`, `SyncdNeedsOperator`,
+`SyncdPasswordChangesUnreplicated`, `SyncdBackupPruneFailed`, `SyncdOpenFilesNearLimit`,
+`SyncdConsoleDown` and `SyncdConsoleTaskDown`. `SyncdChangesNeedApproval` also counts `unusual`
+changes, and `SyncdPasswordDeliveryFailures` and `SyncdPasswordChangesDropped` are raised per
+engine, with `job` and `instance`: check the routes and silences that match on their labels.
+
 0.9.2, 0.9.3 and 0.9.4 add no metric and no alert rule. From 0.9.4 the endpoint gives up
 on a client that does not take its answer within 10 seconds.
 0.9.1 adds one alert rule, `SyncdRegistryHeldNotAsked`.
@@ -1190,7 +1475,9 @@ metric; from 0.8.1 the metrics taken from the engine's status can be up to a sec
 In 0.4.0 the shipped alert rules gained eight (the 0.4.0 release notes said seven): `SyncdChangesNeedApproval`, `SyncdCanaryFailed`,
 `SyncdGroupsExpired`, `SyncdUnmatchedRecordsAgeing`, `SyncdQualityErrors`, `SyncdBackupStale`,
 `SyncdHaNoActive` and `SyncdHaSnapshotStale`. `SyncdMemoryNearLimit` no longer selects
-`job="syncd"`; only `SyncdEngineDown` needs the scrape job's name. On Kubernetes,
+`job="syncd"`; up to 0.11.0 only `SyncdEngineDown` needs the scrape job's name. From 0.12.0
+`SyncdEngineMissing` needs it too, and `SyncdConsoleDown` expects the console's job to be called
+`syncd-console`. On Kubernetes,
 `engine.metrics.prometheusRule.enabled` installs them as a PrometheusRule. The process metrics,
 like `process_resident_memory_bytes` and `syncd_memory_limit_bytes`, are served on Linux only.
 All the metrics, the alert rules and how to scrape them are in the

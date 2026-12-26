@@ -21,9 +21,14 @@ requester's pages, which the plan asks for, has not been done**. 0.8.1 (tag `v0.
 changes no console page: the console compiles against the new engine API and shows nothing new.
 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag
 `v0.9.4`, commit `d124a62`) add a few controls and dialogs; see
-[What 0.9.2 to 0.9.4 change](#what-092-to-094-change). 0.10.0 (tag `v0.10.0`, commit `987581d`,
-the latest release) adds a page for errors and two columns on **Users**; see
-[What 0.10.0 changes](#what-0100-changes).
+[What 0.9.2 to 0.9.4 change](#what-092-to-094-change). 0.10.0 (tag `v0.10.0`, commit `987581d`)
+adds a page for errors and two columns on **Users**; see
+[What 0.10.0 changes](#what-0100-changes). 0.10.2 (tag `v0.10.2`, commit `021e3bd`) changes
+nothing for accessibility. 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest release published)
+and 0.12.0 (commit `aab2c74`, not yet tagged or published at the time of writing, 26 December
+2026) add pages and correct focus and contrast; see
+[What 0.11.0 and 0.12.0 change](#what-0110-and-0120-change). Neither updates the self-audit or
+the draft report.
 
 ## How it is checked
 
@@ -277,6 +282,46 @@ checks of every route among them.
 - The code editor loads only on the pages that use it: its keyboard behaviour (**Escape**, then
   **Tab**, to leave it) is unchanged where it appears.
 
+### What 0.11.0 and 0.12.0 change
+
+**Corrected.**
+
+- **A busy button keeps the focus** (0.11.0). Up to 0.10.2 a button that waited for its answer
+  (**Preview**, **Save**, **Start** and the others) was disabled, and the browser took the focus
+  away from it, out of an open dialog too, so that a keyboard user was left nowhere. It now says
+  that it is busy (`aria-busy`, `aria-disabled`), keeps the focus and ignores presses, **Enter**
+  in its form included, until the answer comes.
+- **Contrast of grey text** (0.12.0): the tabs that are not selected and the expression field in
+  the Studio and the configuration builder, and a chosen item in the access request form, were too
+  faint up to 0.11.0.
+- **Dialogs**: from 0.11.0 **Escape** leaves the page and its dialog in step, so that a button
+  pressed right after it opens its dialog. From 0.12.0 a cancelled dialog no longer hands its
+  reason, choice or error to the next one opened, and a late answer to it no longer closes that
+  one.
+- **Messages** (0.12.0): a report or an export that the console refuses says why on the page that
+  asked, instead of replacing the page with raw JSON (the export of the whole audit log, which
+  opens in another tab, still shows it there); lists that are cut say so; and signing out with
+  unsaved edits asks first ("Stay", "Sign out and discard").
+- **Search fields follow the address** after Back and Forward (0.12.0), so that a field and the
+  results beside it agree.
+
+**New pages.** The suite's last test still fails for a route that no check visits, so each new
+route has been scanned by axe in both themes: from 0.11.0 the explanation of an entity over an
+interval, the join key profile and the comparison of join rules, the assessments (the list, the
+setup and a run) and the parity comparisons; from 0.12.0 the page that shows sync and governance
+side by side (`/evidence`). Scanned as well, with the engine's or the model provider's answers
+stood in for: the registry's panel and approval dialog on **Identities**, the **Users** dialog
+with a registry's operator, a person's relationships with the dialog that ends one, the
+termination dialog with its preview, "why these values" on an entity, adopting an unmanaged entry,
+the correlation queue with a rejected suggestion, and the [assistant](assistant.md): before asking,
+with a proposal to review, a new attribute, a question back, a refusal and a saved version, its
+governance and own-access panels, and its switch on **Users**. The assistant's review is also
+checked at 320 and 640 CSS pixels, and for a visible focus on the controls that **Tab** reaches.
+
+**Not shown to the checks.** The assessment pages are scanned as they are without a run: the
+findings are driven by a browser test that runs no axe scan. No new page has been used with a screen reader, and the pages added since 0.9.0 are
+not in the reflow check's list of twenty-one.
+
 ## Known limits
 
 The criteria the self-audit and the draft report give as **partially supported** at 0.5.0:
@@ -298,6 +343,8 @@ Also:
 - **Governance** (from 0.7.0): no screen-reader pass of the reviewer's and the requester's
   pages, most governance dialogs not scanned, pages that need a record scanned empty, and a
   person's own pages not scanned as a participant (see [The governance pages](#the-governance-pages)).
+- **Assessments** (from 0.11.0): the pages with findings are not scanned (see
+  [What 0.11.0 and 0.12.0 change](#what-0110-and-0120-change)).
 - **PDF exports**: characters outside Latin, Greek and Cyrillic (Chinese, Japanese, Korean, Arabic,
   Hebrew, the Indic scripts, Thai, emoji) are drawn and read as U+FFFD; there are no bookmarks; the
   table text is 7 points; and the files were not validated against PDF/UA-1. The CSV, Excel and

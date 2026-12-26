@@ -10,7 +10,7 @@ there reads them in the order they were written and publishes them to its own
 directories.
 
 This page sets up both sides end to end, with the transfer between them, and covers
-monitoring, recovery, security and the limits as of 0.7.0. The connector itself (every
+monitoring, recovery, security and the limits. The connector itself (every
 file format detail and setting) is in [DSML files (air gap)](connectors.md#dsml-files-air-gap),
 and every key with its default in [Configuration](configuration.md#connectors-connectors).
 It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
@@ -23,7 +23,15 @@ adds `syncd push`, which a `dsml` target refuses (see [Recovery](#recovery)); 0.
 concerns the SFTP client (see [Security](#security)); 0.9.4 (tag `v0.9.4`, commit `d124a62`)
 only makes the far side's imports lighter (files are read and hashed off the engine's async
 workers, and renames are no longer matched against every entry); and 0.10.0 (tag `v0.10.0`,
-commit `987581d`, the latest release) changes nothing here. No setting or file format changes. The source repository's own guide is `docs/connectors/dsml.md`, with
+commit `987581d`) and 0.10.2 (tag `v0.10.2`, commit `021e3bd`) change nothing here.
+
+**0.11.0** (tag `v0.11.0`, commit `feca3d6`, the latest release published) adds
+[signed packages](#signed-packages), off unless a connector has a `transfer` section. **0.12.0**
+(commit `aab2c74`, not yet tagged or published at the time of writing, 26 December 2026) keeps a
+place for each writer that shares an inbox, writes `.done` markers that were left out, no longer
+deletes from a snapshot that may be cut short, and holds every export until a new inbox has
+brought an entry; what to look at before and after that upgrade is in
+[Recovery](#upgrading-to-0120). The files' own format has not changed since 0.6.0. The source repository's own guide is `docs/connectors/dsml.md`, with
 `examples/airgap-export.yaml` and `examples/airgap-import.yaml`.
 
 !!! note "What has been tested, and what has not"
@@ -57,8 +65,9 @@ flowchart LR
   and leaves the store in the same commit that records the file written.
 - **Numbered and checked.** Files are named `<prefix>-<sequence>-<UTC time>.dsml.xml`,
   the sequence counting the files written. Each has a `.sha256` written before it and,
-  with `done_files`, a `.done` after it.
-- **Read in order, held at a gap.** The far side reads files in name order, each as one
+  with `done_files`, a `.done` after it. With [signed packages](#signed-packages) a signed
+  `.manifest.json` comes between the two.
+- **Read in order, held at a gap.** The far side reads each writer's files in name order, each as one
   transaction, and checks it against its `.sha256`. When a number is missing, it holds the
   files after it until the missing one arrives.
 - **Snapshots put things right.** With `full_snapshots: true` the connected side also
@@ -72,7 +81,9 @@ flowchart LR
 What crosses is what the connected side's publications export: the attributes you map,
 and group membership as member DNs. **syncd's password delivery never crosses**:
 validation refuses `passwords` on a publication to a `dsml` target. An attribute you map is
-written whatever it holds, so never map `userPassword` or another secret.
+written whatever it holds, so never map `userPassword` or another secret. (With [signed
+packages](#signed-packages) only the attributes on a release list are written, and never a value
+that looks like a password hash or a private key.)
 
 ## Before you start
 
@@ -357,7 +368,8 @@ newest first, with the entries one carries.
 Whatever carries the files, it must:
 
 1. **Carry three kinds of file**: `*.dsml.xml`, `*.dsml.xml.sha256` and, with
-   `done_files`, `*.dsml.xml.done` (they are empty). Allow these extensions through the
+   `done_files`, `*.dsml.xml.done` (they are empty); with [signed packages](#signed-packages)
+   also `*.dsml.xml.manifest.json`, before the `.done`. Allow these extensions through the
    diode's or appliance's file-type filter.
 2. **Keep the names exactly**: the sequence number and the time in the name are how the
    far side orders the files and finds a missing one.
@@ -414,6 +426,7 @@ for f in $(ls -1 -- *.dsml.xml 2>/dev/null | sort); do
   grep -qxF "$f" "$LOG" && continue
   sha256sum -c --quiet "$f.sha256"          # never carry a damaged file
   cp -- "$f.sha256" "$f" "$MEDIA/"
+  [ -f "$f.manifest.json" ] && cp -- "$f.manifest.json" "$MEDIA/"   # signed packages
   [ -f "$f.done" ] && cp -- "$f.done" "$MEDIA/"
   echo "$f" >> "$LOG"
 done
@@ -434,6 +447,7 @@ sha256sum -c --quiet ./*.dsml.xml.sha256
 for f in $(ls -1 -- *.dsml.xml | sort); do
   cp -- "$f.sha256" "$IN/"
   cp -- "$f" "$IN/.$f.tmp" && mv -- "$IN/.$f.tmp" "$IN/$f"
+  [ -f "$f.manifest.json" ] && cp -- "$f.manifest.json" "$IN/"      # signed packages
   [ -f "$f.done" ] && cp -- "$f.done" "$IN/"
 done
 ```
@@ -582,8 +596,20 @@ Notes on the source's settings:
   snapshot carries it whole.
 - **`anchor`** is an attribute the files carry that never changes. `dn` works, but a
   renamed entry is then a different record.
-- **Two writers, two inboxes.** If two connected sides send to this far side, give each
-  its own inbox and its own `dsml` connector (see [Recovery](#recovery) for why).
+- **Two writers.** Up to 0.11.0, if two connected sides send to this far side, give each its own
+  inbox and its own `dsml` connector: the source kept one place for the whole inbox, and files of
+  the writer whose names sort first were passed over. From 0.12.0 writers can share an inbox, each
+  with its own `prefix`: the source keeps a place for each, a missing file or `.done` holds only the
+  writer it belongs to, and files without a number in their names are read in name order as one
+  more sequence. **A snapshot stands for the whole object, whichever writer sent it**: writers that
+  each send a part of an object's entries would delete each other's. Give each part an object of
+  its own (`base`, `filter`), or each writer an inbox of its own.
+- **An inbox that may be empty.** From 0.12.0 [every export of the far
+  side waits](change-safety.md#exports-wait) until a new inbox has brought an entry. Set
+  `allow_empty: true` on the connection when it may rightly stay empty; a snapshot without entries
+  then empties the source, so take it out again once the inbox is in use. When two engines read
+  each other's files, each waits for the other's first file: set `allow_empty: true` on one of them,
+  and take it out once that side has read a file.
 - **The far side's publications are ordinary LDAP publications**: thresholds, drift
   checks, change windows, `create_containers` and the rest all work here.
 
@@ -592,7 +618,9 @@ Drift checks are described in [Drift detection](configuration.md#drift-detection
 ## Step 7. First run and verification
 
 1. **Start the far side** first (or at any time): with an empty inbox, its first start
-   records that there is nothing to read, and waits.
+   records that there is nothing to read, and waits. From 0.12.0 it writes nothing to any target
+   until the first files have been read (`exports wait for the first full read of inbox/person` in
+   `syncd status`), which matters when the far side has other sources too.
 2. **Publish the connected side's configuration.** Its initial load exports every entry
    as adds, written as files of changes at once (a full reconciliation writes out what is
    waiting), and then, with `full_snapshots`, a snapshot:
@@ -645,6 +673,229 @@ Before production, run each of these through your real transfer and record the r
       once the outbox is back.
 - [ ] The largest snapshot you expect passes the transfer's size limit.
 - [ ] The far side's engine restored from its backup catches up (see [Recovery](#recovery)).
+- [ ] With [signed packages](#signed-packages): a package without its manifest, one with a changed
+      byte and one signed with a key the far side does not trust are refused; after a restore of
+      the connected side and `syncd transfer new-generation`, the new snapshot is applied; and
+      `syncd transfer report` exits 0 on each side.
+
+## Signed packages { #signed-packages }
+
+From 0.11.0. Without this section a file is protected against damage only: whoever can write the
+inbox can write a file and its checksum. With a `transfer` section on the `dsml` connector, the
+connected side signs a **manifest** for each file, and the far side applies a file only once its
+manifest verifies. It is in the Core pack like the connector, and off unless you configure it.
+
+A package is the DSML file, unchanged, and `<file>.manifest.json`, written after the file and before
+its `.done`. The manifest names the writer, the destination, the stream, the generation and number,
+an expiry, a schema version, the file's length and SHA-256, and when the connected side observed
+what the file carries. The far side never falls back to unsigned files, and nothing in a package
+changes the far side's settings.
+
+!!! warning "Not an approved cross-domain solution"
+    This is a building block. Whether a transfer is allowed, which attributes may be released,
+    which marking applies and which keys are trusted are decisions of your deployment's authority.
+    The packages have crossed only directories on one host and SFTP: **no transfer appliance and no
+    data diode has been tested**. Packages are signed, not encrypted.
+
+### Keys
+
+Each writer has its own ECDSA P-256 key. The private key stays on the connected side, outside
+anything that is copied across; the far side gets the public key only.
+
+```sh
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out hq-2026.key
+openssl pkey -in hq-2026.key -pubout -out hq-2026.pub     # copy this one across
+openssl pkey -pubin -in hq-2026.pub -outform DER | sha256sum | cut -c1-16   # its key id
+```
+
+The key id is what manifests name and refusals print. The private key file must be readable by
+the engine and nobody else (`chmod 600`; the engine warns at start otherwise). A key belongs to
+one writer: the far side refuses a key listed for two writers, a key id listed twice and a key that
+is not P-256, and its source stops with an error when a listed key cannot be read or none is valid
+now.
+
+### The sending side
+
+```yaml
+connectors:
+  - name: outbox
+    type: dsml
+    connection:
+      location: /var/lib/syncd/airgap/out
+      prefix: hq
+      done_files: true
+      transfer:
+        profile: syncd-transfer/1
+        send:
+          writer: hq                    # this writer's name, as the far side trusts it
+          destination: site-b           # the one side these packages are for
+          signing_key: { file: /etc/syncd/keys/hq-2026.key }   # any secret reference
+          release:
+            attributes: [objectClass, uid, cn, sn, givenName, mail, employeeNumber, member]
+            schema_version: people-1
+          expires_after_secs: 604800    # refused by the far side after this long (7 days)
+          # stream: hq                  # default: the prefix
+          # marking: "EXAMPLE//INTERNAL" # carried in the manifest, checked by the far side
+```
+
+- **Only the attributes on the release list leave.** An export that changes any other attribute
+  fails (`not released: ...`) and nothing of it is written; a snapshot leaves the others out.
+  Include what disabling writes (`pwdAccountLockedTime` with `profile: openldap`). Password and key
+  attributes such as `userPassword` cannot be listed, and nor can `*`.
+- **DNs cross whole**, with the naming attribute's value and the containers above it, whether those
+  attributes are listed or not. Choose the publication's `dn` with that in mind.
+- **A value that looks like a secret is never written**: a PEM private key, an `{SSHA}`-style hash, a
+  `$6$...` crypt hash. The export fails instead.
+- The connector must be a publication's target and have no `objects`: use one connector for each
+  direction.
+
+A far side without a `transfer` section still reads the files, but it cannot follow a new
+generation, whose numbers begin again at 1. Give it `transfer.receive` before the first one.
+
+### Generations
+
+A package carries its stream's **generation** and its **number** within it. The connected side
+reserves each package in its store before writing it, so a stop part way through is finished at the
+next start with the same name and the same bytes.
+
+A store that was restored from a backup, or that another engine took over, may be behind what was
+sent. The connected side notices this, **holds its packages**, keeps the changes and says so in
+`syncd status`, until an operator starts a new generation. The command runs with the engine
+stopped:
+
+```sh
+sudo systemctl start syncd       # once after a restore: the engine notes that the store is new
+sudo systemctl stop syncd
+sudo syncd transfer new-generation --connector outbox --reason "CHG-1234 restored from backup"
+sudo systemctl start syncd
+sudo syncd reconcile
+```
+
+The new generation's first package is a snapshot at number 1, written at the next full
+reconciliation of the connector's publications (`full_snapshots` is not needed for it). Carry it
+across: the far side applies nothing of the stream until it has read it. The reasons of the last
+20 generations are kept in the store.
+
+### The receiving side
+
+```yaml
+connectors:
+  - name: inbox
+    type: dsml
+    connection:
+      location: /var/lib/syncd/airgap/in
+      done_files: true
+      on_gap: wait                      # required with transfer.receive
+      transfer:
+        profile: syncd-transfer/1
+        receive:
+          destination: site-b           # packages for any other destination are refused
+          trust:
+            - writer: hq
+              key_file: /etc/syncd/keys/hq-2026.pub
+              not_before: "2026-01-01T00:00:00Z"
+              not_after: "2027-02-01T00:00:00Z"
+          accept:
+            attributes: [objectClass, uid, cn, sn, givenName, mail, employeeNumber, member]
+            schema_versions: [people-1]
+            # markings: ["EXAMPLE//INTERNAL"]   # if set, a package must carry one of these
+            # streams: [hq]                     # default: any stream of a trusted writer
+          clock_skew_secs: 300
+    # objects: as in step 6
+```
+
+**A refused package is never applied**, nothing of it, and its number counts as missing: the
+packages after it wait until a good copy arrives or a later snapshot of the generation goes on
+without it. `syncd status` names the file, the reason and a code:
+
+| Code | The package |
+|---|---|
+| `malformed`, `profile` | has a manifest that does not read, or of another profile version |
+| `unknown_key`, `signature` | is signed by a key not in `trust`, or its manifest was changed |
+| `writer`, `key_not_valid` | is signed by another writer's key, or outside the key's interval |
+| `destination`, `stream` | is for another side, or on a stream not accepted |
+| `future`, `expired` | is dated more than `clock_skew_secs` ahead, or past its expiry |
+| `schema`, `marking`, `attribute` | has a schema version, a marking or an attribute not in `accept` |
+| `payload` | differs from the manifest in name, length or SHA-256 |
+| `secret` | holds a value that looks like a password hash or a private key |
+
+The code says what to fix. Do not loosen the far side's policy, edit its position or remove its
+state to get past a refusal; to give up on a package, remove it and its manifest. A refused file is
+read again once it, or its manifest, changes.
+
+**Order.** Packages apply by the generation and number of their manifests, not by file name, and may
+arrive in any order, late or twice:
+
+- A number already applied, with the same content, is skipped. With **other** content it is set aside
+  and the stream is held (`conflict`). The content of the last 64 packages is remembered.
+- A newer generation that does not begin with a snapshot at number 1 is set aside, and the stream is
+  held (`opening_without_snapshot`). A late package of a generation since replaced is set aside
+  (`stale_generation`).
+- A held stream applies nothing more until a new generation opens with a verified snapshot. The
+  hold, and the last 32 packages set aside, last across a restart.
+
+The far side never forgets its position: having the source read in full again is refused, so to have
+everything read again, run `syncd reconcile` on the connected side with `full_snapshots: true` and
+carry the snapshot. A receiver restored from a backup reads the packages after its position again
+if they are still there (`after_read: keep`), or waits for the next snapshot.
+
+**Changing keys.** Add the new public key to `trust` with an interval that overlaps the old one,
+switch the connected side to the new private key, and remove the old key once the packages signed
+with it have been read.
+
+### Values that grow old
+
+Nothing comes back across the gap, so the far side cannot know that a value stopped being true
+until a later package says so. `freshness` rules, under `receive`, say what it shows of a value
+older than it accepts:
+
+```yaml
+          freshness:
+            - { attribute: memberOf, max_age_secs: 86400, action: withhold }     # a day
+            - { attribute: employeeType, max_age_secs: 604800, action: expire }  # a week
+            - { attribute: telephoneNumber, max_age_secs: 2592000, action: flag }
+```
+
+| Action | Once the value is too old |
+|---|---|
+| `retain` | It is shown as it is; the rule only records the limit |
+| `flag` | It is shown, and its name is added to `syncdStale` on the entry, for a flow to use |
+| `withhold` | The attribute is left out of what the views see |
+| `expire` | The entry is not shown at all until a package carries the attribute afresh |
+
+- **A value counts from when the connected side observed it**, not from when the package arrived, so
+  a delayed package never brings back an expired grant. An attribute is as old as its oldest value.
+- The rules are applied at every poll and at each start, with no package needed. What they change
+  reaches the publications like any other change, thresholds included. Nothing is deleted from what
+  the far side holds.
+- `max_age_secs` must be more than `clock_skew_secs` and at most ten times the longest expiry a
+  package may have; each attribute must be in `accept.attributes`; and an object's name may not
+  contain `#`.
+- Entries held before the rules began count as too old until a snapshot carries them, so have one
+  sent when you add rules.
+- The rules use the host's clock. The packaged unit starts after `time-sync.target` from 0.11.0:
+  enable `systemd-time-wait-sync`, or your time daemon's equivalent, so that the target means a
+  synchronised clock.
+
+### Watching a transfer
+
+Read both sides; neither engine reaches the other network.
+
+- **`syncd status`** has a `transfer outbound` or `transfer inbound` line, and one for each stream: the
+  generation and number last written or verified, what is missing, held, set aside or refused, and
+  what to do next. "Written" never means delivered.
+- **`syncd transfer report --side outbound`** on the connected side, `--side inbound` on the far side,
+  is that side's acceptance report (`--json` for a record, `--connector` for one connector). It exits
+  `0` when the side is verified, `1` when it is not (something held, waiting, missing, set aside or
+  refused, or the target unable to write) and `2` when there is no report. Every report lists three
+  checks as **not met**, because no engine makes them: the transfer's approval, the appliance's
+  certification and configuration, and the custody of the keys.
+- **The console's engine page** shows the same in a **Signed transfers** card. It has no actions: the
+  steps are run on each side's host.
+
+In FIPS mode the signatures come from the validated AWS-LC module, and, as for unsigned files, the
+location must be a directory. A 0.10.2 engine refuses a configuration that has a `transfer` section,
+so take it out before going back.
 
 ## Operating it
 
@@ -679,16 +930,19 @@ time.
 
 ### Monitoring
 
-There is no metric for the files themselves, so watch each side:
+There is no metric for the files themselves, so watch each side (for signed packages, see also
+[Watching a transfer](#watching-a-transfer)):
 
 | Watch | On | How |
 |---|---|---|
 | The outbox cannot be written | Connected | `syncd status`: `target outbox UNREACHABLE (since ...)`; `syncd_target_up{target="outbox"} == 0`, the shipped `SyncdTargetDown` alert. Its description talks of the dead-letter queue, but a DSML target keeps its exports in the store instead, and nothing goes to the queue |
 | Files not collected | Connected | The outbox's oldest file not yet carried, from the transfer's own logs or a file-age check (node exporter's textfile collector, a script) |
 | A gap | Far | `syncd status`: `warning: file 42 of hq not arrived: ... wait for it (...)` on the source's line, and the log |
+| A `.done` that does not come | Far | From 0.12.0 the source's status names the file once it has been there, no longer growing, for ten looks (two, when a later file of its writer has its `.done`). Check that the file is whole, then create an empty `<file>.done` beside it |
+| A late file | Far | From 0.12.0 the source's status names a file that arrived after a later one of its writer was read. It is not read: have what it holds sent again, under a later name or in a snapshot, and remove it |
 | A damaged or refused file | Far | The source fails with an error naming the file: `syncd_source_up{source="inbox/person"} == 0` (the shipped `SyncdSourceDown` alert, after 10 minutes) |
 | Nothing arriving | Far | Each file read commits the source's checkpoint, so its age says when a file last arrived. With daily snapshots, alert when no file has been read for a day and a bit: `time() - syncd_source_last_checkpoint_timestamp_seconds{source="inbox/person"} > 90000` |
-| Entries skipped | Far | `warning:` on the source's line in `syncd status` (an entry outside what the source held, an entry without its anchor) |
+| Entries skipped | Far | `warning:` on the source's line in `syncd status` (an entry outside what the source held, an entry without its anchor; from 0.12.0 also a snapshot that has no `searchResultDone`) |
 | Deletes held | Far | `SyncdDeletesHeld`: a snapshot (or the publication) found more deletes than the threshold allows |
 
 The rest of the [shipped alert rules](operator-guide.md#alert-rules) apply on both sides as usual.
@@ -707,27 +961,31 @@ changes are the record.
 |---|---|
 | **A file was lost on the way** | Send it again from the outbox (`syncd status` on the far side names it). If the outbox no longer has it, run `syncd reconcile` on the connected side and carry the snapshot: once it arrives, the far side passes over the missing file and goes on from the snapshot. |
 | **A file arrived damaged** | The far side's source fails, naming it. Replace it with a good copy from the outbox (with its `.sha256`); the source reads it on its next try. |
+| **A `.done` was lost on the way**, or never written | The far side waits at the file. Check it against its `.sha256`, then create an empty `<file>.done` beside it. From 0.12.0 the connected side writes a marker it could not write at its next start or next attempt, and shows as down until it can; up to 0.11.0 nothing wrote it later. |
 | **A file is larger than `max_bytes`** | Raise `max_bytes` on the far side (and on the connected side, so files are split smaller), or remove the file and send a snapshot. |
 | **Someone changed the far directory by hand** | A drift check on the far side's publication puts it back; so does the next snapshot, for what the source holds. |
 | **The far side's engine was rebuilt, or restored from a backup** | It goes on from the backup's checkpoint. Files it read since were moved to `processed/`, so the next file in the inbox shows a gap and the source waits. Move the files after the checkpoint back from `processed/` into the inbox, or run `syncd reconcile` on the connected side and carry the snapshot. A far side rebuilt from nothing is put right by the next snapshot (the CI test does this). |
 | **The far directory lost its data** (its database deleted and created again) | From 0.9.2, on the far side, `syncd push <publication>` writes every entry the far side's publication exported to its directory again (see [Operator guide](operator-guide.md)); a later change to an entry also adds it again. On the connected side `syncd push` refuses a `dsml` target, since it would write every entry again as an add, which the far side refuses for an entry its directory holds: run `syncd reconcile` there, with `full_snapshots`, and carry the snapshot instead. |
 | **The connected side's engine was restored from a backup, or an HA pair took over** | See below. |
-| **A snapshot came through empty or partial** | A snapshot with no entries for an object deletes nothing (a warning says so) unless the connector sets `allow_empty: true`. One that would delete more than the inbox connector's `deletion_threshold` is held: `syncd status` names the hold; find out why before `syncd approve "source inbox/person"`. |
+| **A snapshot came through empty or partial** | A snapshot with no entries for an object deletes nothing (a warning says so) unless the connector sets `allow_empty: true`. From 0.12.0 nor does one with a search that has no `searchResultDone`, or one whose result code is not 0, since it may hold only the first part of the answer: up to 0.11.0 the entries missing from such a file were deleted. syncd's own target always writes the marker; check the files of any other tool. An entry the snapshot shows without its anchor keeps its record. One that would delete more than the inbox connector's `deletion_threshold` is held: `syncd status` names the hold; find out why before `syncd approve "source inbox/person"`. |
 | **Rolling the connected side back to 0.5.5** | 0.5.5 has no DSML connector. Run `syncd reconcile` first (which writes out the exports waiting), then publish a configuration without the `dsml` connector before rolling back with the store kept. |
 
 ### When the connected side's numbers go back
 
-The far side remembers the name of the last file it read and, as of 0.7.0, reads only
-files whose names sort after it. The sequence number in the name is kept in the connected
+The far side remembers the name of the last file it read (from 0.12.0, of each writer) and reads
+only files whose names sort after it. The sequence number in the name is kept in the connected
 side's store. So whenever the connected side's store goes back in time, its next files
-carry numbers the far side has already passed, and **the far side passes over them
-without a warning** until a file with a later number arrives:
+carry numbers the far side has already passed, and **the far side passes over them**
+until a file with a later number arrives, up to 0.11.0 without a warning (from 0.12.0 the source's
+status names each such file):
 
 - the connected side's engine restored from a backup (`syncdctl restore`, `syncd restore`);
 - an HA takeover on the connected side, since the passive engine's copy of the store is
   as old as its last snapshot.
 
-After either, start a new generation of file names and send a snapshot:
+With [signed packages](#generations) the connected side notices this itself, holds its packages and
+waits for `syncd transfer new-generation`. Without them, after either, start a new generation of
+file names and send a snapshot:
 
 1. Change the target's `prefix` to one that **sorts after the old one**: add a generation
    (`hq` becomes `hq-g2`; `hq-g2` sorts after `hq-000...` because `g` sorts after
@@ -737,16 +995,35 @@ After either, start a new generation of file names and send a snapshot:
 3. Carry it. The far side reads the snapshot as a full read of everything, which puts it
    right whatever it missed, and goes on with the new prefix's files.
 
-The same rule is why **each writer needs its own inbox**: with two writers' files in one
-inbox, a file of the writer whose names sort first, arriving after the other writer's
+Up to 0.11.0 the same rule is why **each writer needs its own inbox**: with two writers' files in
+one inbox, a file of the writer whose names sort first, arriving after the other writer's
 files have been read, sorts before the last file read and is passed over.
+
+### Upgrading to 0.12.0
+
+**Before the upgrade of the far side**, when several writers share an inbox, look for files an
+earlier release passed over. With `after_read: keep` they are still there and are read after the
+upgrade, each writer's in its own order: remove what is out of date, above all an old snapshot, or
+one that holds only its own writer's entries, since it deletes the entries it does not have, as
+far as the deletion thresholds let it. With `after_read: delete` or `move` they were cleared away
+unread, and the source may wait for them: its status names what is missing, and a snapshot from
+that writer (`syncd reconcile` there, with `full_snapshots: true`) goes on without them.
+
+**After it**, look at the source's status for files whose `.done` an earlier release never wrote.
+Check each file, then create its marker by hand: the connected side does not know of files from
+before its own upgrade.
+
+**Going back** to 0.11.0 has the source go by the last file name of the whole inbox again, so it
+passes over, or clears away, other writers' files it has not read. Let it read what is waiting
+first. This follows from the code and was not tried.
 
 ## High availability
 
 **The connected side** can run as an active/passive pair ([Sizing, availability and
 recovery](availability-and-sizing.md)), with the outbox somewhere both engines reach (a
 shared file system, or an SFTP server). The DSML target has not been tested on an HA pair.
-After a takeover, follow [When the connected side's numbers go back](#when-the-connected-sides-numbers-go-back).
+After a takeover, follow [When the connected side's numbers go back](#when-the-connected-sides-numbers-go-back);
+with [signed packages](#generations), start a new generation on the engine that took over.
 
 **The far side** can run as a pair too, with the inbox both engines reach. The engine
 taking over goes on from its copy's checkpoint, which may be older than what the active
@@ -769,7 +1046,7 @@ side's directories is governed there, by a console of its own, with its own lice
 | Concern | How it is handled |
 |---|---|
 | **Confidentiality of what crosses** | Files hold the exported attributes in clear (XML, binary values in base64). Map only what the far side needs; keep the outbox, inbox, `processed/` and any media to the engine and the transfer; encrypt the volumes and media they are on. syncd's password delivery never crosses, but an attribute you map is written whatever it holds: never map `userPassword` or another secret. |
-| **Integrity** | Each file's SHA-256 (in its `.sha256`) detects damage on the way, not tampering: anyone who can write the inbox can write a file and its checksum. There is no signature on DSML files. The integrity of what the far side applies rests on the transfer path (a one-way diode, a cross-domain solution's checks) and on who can write the inbox. |
+| **Integrity** | Each file's SHA-256 (in its `.sha256`) detects damage on the way, not tampering: anyone who can write the inbox can write a file and its checksum. Up to 0.10.2 there is no signature on DSML files; from 0.11.0 [signed packages](#signed-packages) add one, once configured on both sides. Without them the integrity of what the far side applies rests on the transfer path (a one-way diode, a cross-domain solution's checks) and on who can write the inbox. |
 | **Hostile content** | The far side refuses a file with a document type declaration (no entity expansion, no external references), an `anyURI` value, a request a file cannot carry (a search), or a file over `max_bytes`, and parses a file whole before applying any of it. Every file syncd writes validates against the OASIS schema, so a content-checking transfer can refuse anything that does not. |
 | **Mass deletes** | Deletion thresholds on the connected side's publications, on the far side's inbox connector (for snapshots) and on its publications. |
 | **SFTP** | The server is trusted by its pinned host key only (no trust on first use); keys are Ed25519 or ECDSA (no RSA); every secret is a secret reference. Use a chrooted SFTP-only account. Not available in FIPS mode. Up to 0.9.2 the SSH library's `p521` was 0.14.0, which could leak private keys through its digest and prehash signing APIs (RUSTSEC-2026-0662); 0.9.3 ships 0.14.1. |
@@ -783,14 +1060,16 @@ device), the gap is the SC-7 boundary, the far side's checks are SI-10 input val
 and protection of the outbox, inbox and media is SC-28 and MP. The
 [Security](security.md) page covers the rest of syncd.
 
-## Limitations as of 0.7.0
+## Limitations { #limitations-as-of-070 }
 
 - **Not tested** against a commercial DSML gateway, data diode transfer software or
   cross-domain solution: in the tests a script carries the files. Their file handling is
   configurable here for that reason.
 - **Late files are passed over.** The far side reads only names after the last it read:
-  a writer's numbers going back (a restore, an HA takeover) or two writers in one inbox
-  can leave files unread until a snapshot. See [Recovery](#when-the-connected-sides-numbers-go-back).
+  a writer's numbers going back (a restore, an HA takeover) or, up to 0.11.0, two writers in one
+  inbox can leave files unread until a snapshot. From 0.12.0 a running engine names them on the
+  source's status; one still there at the next start, or at any `syncd run --once`, is cleared away
+  unread with `after_read: delete` or `move`. See [Recovery](#when-the-connected-sides-numbers-go-back).
 - **A modification of an entry the far side never held** is skipped until a snapshot
   carries the entry whole. Select on the connected side; read everything on the far side.
 - **A snapshot is one file**: one larger than `max_bytes` is not written.
@@ -800,3 +1079,5 @@ and protection of the outbox, inbox and media is SC-28 and MP. The
   or held. Watch each side.
 - **SFTP is not available in FIPS mode**, and takes no RSA keys.
 - **DSML only over files**: a DSML gateway's SOAP endpoint is not called.
+- **Signed packages** are not an approved cross-domain solution, are not encrypted, and have crossed
+  no transfer appliance or data diode ([Signed packages](#signed-packages)).

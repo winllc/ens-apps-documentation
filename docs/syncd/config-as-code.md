@@ -18,9 +18,11 @@ promotion, not only the editor), `syncd config promote` prints each engine's dif
 This page describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing on it, nor does 0.9.1 (tag `v0.9.1`, commit
 `7919791`). 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`),
-0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`, the latest
-release) change what a configuration may hold and how it is published, listed after 0.7.0's
-changes below. From 0.9.0 the semantic diff covers the
+0.9.4 (tag `v0.9.4`, commit `d124a62`), 0.10.0 (tag `v0.10.0`, commit `987581d`), 0.11.0 (tag
+`v0.11.0`, commit `feca3d6`, the latest release published) and 0.12.0 (commit `aab2c74`, not yet
+tagged or published at the time of writing, 26 December 2026) change what a configuration may hold
+and how it is published, listed after 0.7.0's changes below; 0.10.2 (tag `v0.10.2`, commit
+`021e3bd`) changes nothing here. From 0.9.0 the semantic diff covers the
 [master user record](master-user-record.md)'s settings (resolvers, `resolve`, `must_agree`,
 `require`, `duplicates`, `identity`, survivorship, the new `correlation` settings, `hash_keys`,
 `adopt.key`) and warns when a hash key's secret reference changed or a hash key was removed
@@ -139,6 +141,34 @@ of working:
   same person on **Users** cannot approve it either
   ([Admin guide](admin-guide.md#configuration-approval-four-eyes)).
 
+0.11.0 and 0.12.0 change these:
+
+- **New settings** (see [Configuration](configuration.md)). An engine refuses a configuration that
+  uses settings its release does not know, so promote one that uses the new ones only to an
+  environment whose engines all run that release.
+- **Git sync follows its settings** (0.12.0): it goes on after the repository's address changed or
+  the branch was rewritten, the Git card keeps the reason for a commit that was not taken in or
+  published, and a publish that was cut short is taken up again (see
+  [When the branch is rewritten or the address changes](#when-the-branch-is-rewritten-or-the-address-changes)).
+  **Check the address and bring the environment files up to date before you upgrade.**
+- **The semantic diff** shows a block that is added or removed empty (0.12.0), and warns what an
+  earlier version leaves behind (see
+  [Going back to an earlier version](#going-back-to-an-earlier-version)).
+- **Test cases and golden tests are stopped after 30 seconds** in the console (0.12.0; see
+  [Golden tests in the console](#golden-tests-in-the-console)).
+- **More values count as sensitive** (0.12.0): with `attributes.sensitive`, golden files that hold
+  such a value in plain text no longer match, and the publish is refused. Run `syncd test` with the
+  new release before the first publish; `syncd test --update` writes the files again. The
+  difference should only turn values into `<masked>`.
+- **A busy console answers `503`** (0.12.0). Validating, saving and publishing wait up to 45 seconds
+  for their turn; the answer then says that the console is checking other configurations. A
+  pipeline should try again. Git sync does so by itself for some minutes. If nothing of a commit was
+  done by then, its next pass takes it in; otherwise the Git card says what is missing.
+- **Trying a configuration before it is published** works with approved WebAssembly modules and with
+  the environment's plain values (0.12.0). Before, a simulation, a dry run or the live preview of
+  such a configuration failed or used the placeholder as it stood. Secret values are not sent for
+  these (see the [Admin guide](admin-guide.md#what-a-designer-can-reach)).
+
 Rule packages, functions and lookup tables shared between configurations, fit the same way of
 working; see [Rule packages](#rule-packages) below and [Computed attributes and rules](rules.md).
 
@@ -160,7 +190,9 @@ expression.
   `sources[hr_db/person].flows.title`, `computed[displayName].output`, `attributes.mail`,
   `deletion_threshold.percent`, `change_window.allow`, `canary.soak`, `mode`. A named part present
   on one side only (a computed attribute added, an object removed) is one change, not one per
-  field it holds.
+  field it holds. From 0.12.0 that includes a block that is written empty: `account_control: {}`,
+  `grants: {}` and `unmanaged: {}` each turn something on with its defaults. Up to 0.11.0 the diff
+  said `no differences` for them, also to the person who had to approve the version.
 - **Packages.** A package's version change shows as `gov-naming 1.1.0 -> 1.2.0`, with the
   functions that changed. A package's WebAssembly module shows as its pin (`wasm.sha256`), its
   size and every signature that changed, never its bytes.
@@ -219,6 +251,34 @@ side's own Git commit (and modules from the engine's module store), so the conso
 functions that changed as `syncd config diff` does. A package that cannot be read on a side (a
 version older than 0.5.0 whose file has moved on, a module not approved) is compared by name,
 version, file and pin, and a note above the changes (`notes` in the API) says which and why.
+
+### Going back to an earlier version
+
+Publishing an earlier version does not clear what only the later one wrote. An attribute that both
+versions map gets its earlier value back with the full sync after the publication. An attribute that
+only the later one mapped is no longer syncd's: its values stay at the target, and no full sync, push
+or drift check looks at them. That includes references and what `account_control`, `exchange` and the
+settings for home directories and names write. The entries of a publication that the earlier version
+does not have stay too. From 0.12.0 `syncd config diff` and the page a version is published from warn:
+
+```text
+publication people_to_openldap no longer writes telephoneNumber: the values it wrote stay at openldap
+```
+
+To remove the values:
+
+1. Before going back, publish a version that still maps the attribute, to a rule with no value:
+
+    ```yaml
+    attributes:
+      telephoneNumber: 'null'
+    ```
+
+    Simulate it first: it modifies every entry that has a value, also one that people or other
+    programs filled in before syncd did. Those come back only from the target's own backup.
+2. Publish the earlier version.
+3. If you have gone back already, do step 1 now, push the publication (`syncd push <publication>`, or
+   **Push** on the engine's page), then do step 2.
 
 ## Environments
 
@@ -350,6 +410,11 @@ the table work as before; see [Publishing to a strict engine](#publishing-to-a-s
   the master key), so a value changed since the last publish is masked too. **Import running** and
   the host sections of an imported file put them back as `{{ env.name }}`, so a version never holds
   them; what the engine runs that holds one but does not parse is not imported.
+- **Two people, one environment** (from 0.12.0): when somebody else saved the environment since it was
+  opened, saving says so and changes nothing. An API client gets the same by sending
+  `updated_at_was`, the `updated_at` it read, with the `PUT` (409). A new environment whose name
+  exists already and a key entered twice are refused, and a stored secret that is renamed asks for its
+  value: up to 0.11.0 it was saved empty.
 - **Saving values** (since 0.5.1): a whole number that reads back the same keeps its type, but
   `02134` (a postal code) stays text; a stored value left unchanged is saved as it was; and a stored
   secret survives unticking and ticking **Secret** again.
@@ -402,7 +467,10 @@ engines.
 
 Every `CONSOLE_CONFIG_GIT_POLL`, or on **Sync now**, the console fetches the branch and takes in
 the commits since the last one it took that touch the configuration file or the environment
-files, oldest first, at most 50 a pass. The first time, it takes only the branch head. Since 0.5.1
+files, oldest first, at most 50 a pass. The first time, it takes only the branch head; from 0.12.0
+it reads the configuration then also when the newest commit changed another file. (Up to 0.11.0 it
+passed over it. A configuration missed that way before the upgrade is read only when a commit
+changes it again.) Since 0.5.1
 only the branch's own line of commits is walked (`git log --first-parent`): a merge is one step,
 taken in with the files as the merge left them, and the commits it brought in are not replayed one
 by one (each would have left the file as it was on its own side). A commit the console's clone
@@ -435,7 +503,35 @@ let anyone approve it. A commit the console pushed back counts as the work of th
 saved it in the console.
 
 The commit counts as seen whatever happened to it, so a bad commit is reported once, not every
-minute.
+minute. It is not tried again by itself: publish its version from the versions list, or push another
+commit when it made none. From 0.12.0 the Git card shows the reason until a later commit is taken in
+without an error, also when you publish the version by hand meanwhile (before, it went after a
+minute). Commits that failed before the upgrade are not shown again: look in the audit log for
+`config.git-failed` and `config.git-refused`, and in the versions list for drafts from Git.
+
+With `publish`, a version whose check or publish was cut short, by a console that stopped for
+example, is taken up again by the next pass (from 0.12.0).
+
+### When the branch is rewritten or the address changes
+
+From 0.12.0 the console makes a new clone when `CONSOLE_CONFIG_GIT_URL` names another repository
+(`config.git-synced` with `cloned_anew`). If the last commit it took is still there, it goes on with
+the commits after it. If it is gone, because the branch was rewritten or the repository is another
+one, it starts with the last commit that changed the configuration or the environment files
+(`last_commit_gone`):
+
+- when the newest version from Git, or pushed to it, has that text already, the engine keeps what was
+  saved in the console since; another text becomes the newest version;
+- the plain values of the environment files are **set again, over changes made in the console**;
+- with `CONSOLE_CONFIG_GIT_AUTO_PUBLISH=publish` it is published, as far as the approval rules allow,
+  also over a version that was published in the console since.
+
+Up to 0.11.0 a console that had kept its clone went on with the old repository after the address
+changed, and one that had to clone a rewritten branch anew (on Kubernetes, at every start of its pod)
+took in no more commits. So the first pass after the upgrade can take in a change you did not expect:
+check the address, the branch's configuration and the environment files first. **If you changed an
+`https://` address together with the token in `CONSOLE_CONFIG_GIT_TOKEN_FILE` on such a console, the
+old host was sent the new token: replace it.**
 
 ### Environment files from Git
 
@@ -738,6 +834,12 @@ the rules' test cases:
   the publish when any fails (`not published: N of M test cases fail`, with each golden failure).
   In 0.4.0 the gate ran only the rules' test cases, so a publish through the API or a promotion
   went ahead with a failing golden test.
+
+**30 seconds** (from 0.12.0). The console stops rules that go through lists (`all`, `exists`, `filter`,
+`map`) when the test cases, golden tests included, have taken 30 seconds together, and counts them as
+failed; there is no setting for it. Such a version can be saved but not published. `syncd test` and the
+engine have no such limit: time large golden tests with `syncd test`. Up to 0.11.0 two rules that ran
+for hours could block every check, save and publish until the console was restarted.
 
 Without Git sync, the console has no golden tests: run `syncd test` in CI.
 

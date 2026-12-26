@@ -15,8 +15,13 @@ configurations. The YAML keys are listed in
 It describes syncd 0.8.1 (tag `v0.8.1`, commit `f102341`) and 0.9.0 (tag `v0.9.0`, commit
 `4a9a6ab`); 0.7.1, 0.8.0 and 0.8.1 change nothing in the rule language, nor do 0.9.1 (tag
 `v0.9.1`, commit `7919791`), 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit
-`5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`,
-the latest release). 0.10.0 changes how failing rules are logged (a few times a minute per rule;
+`5379f8b`), 0.9.4 (tag `v0.9.4`, commit `d124a62`), 0.10.0 (tag `v0.10.0`, commit `987581d`),
+0.10.2 (tag `v0.10.2`, commit `021e3bd`), 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest
+release published) and 0.12.0 (commit `aab2c74`, not yet tagged or published at the time of writing,
+26 December 2026). 0.12.0 does change what surrounds the rules: the console stops a preview after 5
+seconds and a version's own tests after 30 ([Test cases](#test-cases)), a change at the top of a deep
+tree reaches every level, and more values count as sensitive ([Reading other
+entities](#reading-other-entities)). 0.10.0 changes how failing rules are logged (a few times a minute per rule;
 see [Error policies](#error-policies)), reads each `unique()` claim once per compute rather than
 twice, and has the Studio's preview read the version's packages itself
 ([User guide](user-guide.md#the-computed-attribute-studio)). Two fixes change how
@@ -608,6 +613,8 @@ scope, and claims it for this entity.
   Claims of scopes no attribute uses any more are released then. The first full sync after an
   upgrade to 0.5.1 does this for every attribute that has a `unique()` scope; values duplicated
   before the upgrade in an attribute that uses `let` with `assign_once` are not split up.
+- From 0.12.0 a data-quality check with `unique` on another entity's value keeps its failures over a
+  restart, and one on a value that many entities share is faster.
 - When no candidate is free, the rule fails with "no unique value left", and the error
   policy applies. From 0.9.4 a store error while a candidate is looked up fails the rule too,
   and the search stops there; before, the error counted the candidate as taken, so one error
@@ -752,6 +759,19 @@ views:
   their ids, so a value made of several (`.join(", ")`) is the same after a restart. (Before
   0.5.4 the order could change after a restart; such a value may change once at the
   upgrade.)
+- **Deep trees.** A rule may build on the same attribute of the entity above (a path, an inherited
+  owner), level after level. From 0.12.0 a change at the top reaches every level at once. Up to 0.11.0
+  it stopped after about 15 levels, and the values below stayed as they were, at a first load too: run
+  `syncd full-sync` once after the upgrade if you have such a rule, since the upgrade computes nothing
+  again by itself. A chain of more than about 130 levels loaded at one go may still stop early (a
+  calculated figure); the log then says `cross-entity rules are still changing`, and `syncd full-sync`
+  goes on from there.
+- **Sensitive values.** What a rule makes from an attribute in `attributes.sensitive` is sensitive too.
+  From 0.11.0 this follows the source fields as well: an attribute made from the field a sensitive one
+  is made from is hidden, and so is a DN built from one. From 0.12.0 it also follows references: a
+  reference matched on a sensitive attribute, a target attribute that holds DNs built from one, and a
+  value computed from another entity's sensitive attribute are masked. `ref(e.manager).uid` stays
+  visible unless `uid` is sensitive itself. See [Security](security.md#sensitive-attributes-and-reveal).
 - Cross-entity functions work in computed attributes only, not in flows or publication
   mappings, and cannot be previewed on their own or run in test cases: `syncd test`
   reports such tests as skipped, not failed.
@@ -1065,6 +1085,25 @@ configuration for every publish, through the editor, the API, Git auto-publish o
 promotion, and refuses one that fails; since 0.5.0 it reads them at the version's own Git
 commit. See [Golden-file tests](config-as-code.md#golden-file-tests).
 
+**Time limits in the console, from 0.12.0.** A rule that goes through long lists (`all`, `exists`, `filter`,
+`map`, one inside another) could keep the console busy for as long as it took. Now:
+
+- A **preview** in the Studio is stopped after 5 seconds and says so. One runs at a time; another waits
+  up to 30 seconds, then answers `503`.
+- A configuration's **own test cases**, golden tests in Git included, are stopped after 30 seconds and
+  count as failed. Such a version can be saved, but not published from the console, and there is no
+  setting for it. Before you upgrade, time large golden tests with `syncd test`.
+- Validating, saving and publishing wait up to 45 seconds for their turn, then answer `503`: have
+  scripts try again.
+
+`syncd test` and the engine have no such limit.
+
+**Golden files that need an update.** More values count as sensitive from 0.12.0 (see
+[Reading other entities](#reading-other-entities)), and a golden file that holds one in plain text no longer
+matches. With Git sync the console refuses to publish while a golden test fails. Run `syncd test`
+with the new release before you publish; `syncd test --update` writes the files again. Check in
+the difference that values only turned into `<masked>`.
+
 ## Rule packages
 
 A rule package holds functions and lookup tables written once, versioned and tested, and
@@ -1266,8 +1305,10 @@ views:
 - **Pinned.** `wasm` needs `sha256`; a module whose bytes differ is refused when the
   configuration is read (`syncd validate`, `syncd run`, the console's check and publish). The
   example module's bytes follow syncd's version, so its pin changes with releases: the one above
-  is 0.6.1's, 0.7.0's, 0.8.0's and 0.8.1's (0.5.5, 0.6.0, 0.7.1 and 0.9.0 pin `732b8651…`), and a package file of your own that pins the
-  example module needs the value of the release it was built with.
+  is that of 0.6.1, 0.7.0, 0.8.0, 0.8.1, 0.9.2, 0.9.3, 0.9.4, 0.10.2 and 0.12.0. The other one,
+  `732b86516c19902d70c274dfbeb9bb15b57eb6766dd25beafca37cb1a5afc858`, is that of 0.5.5, 0.6.0, 0.7.1,
+  0.9.0, 0.9.1, 0.10.0 and **0.11.0**. A package file of your own that pins the example module needs the
+  value of the release whose module it uses; an upgrade changes neither your file nor your module.
   `from` is relative to the package file (to the configuration for an inline package).
   Without `from`, the console fills the module in from its module store by its hash (see
   below). A module is at most **1 MiB**: it travels inside the configuration, base64, so a
@@ -1346,7 +1387,9 @@ configuration version:
 
 - the expression as CEL text, with completion and hover help from the function library,
   or as visual blocks (values, attributes, function calls, `+`, comparisons, conditions,
-  lists) for those who would rather not write CEL;
+  lists) for those who would rather not write CEL. Up to 0.11.0 the blocks rounded whole numbers
+  above 9,007,199,254,740,991 and could lose escapes in a text: look at such rules saved from the
+  blocks view earlier;
 - steps, with each step's value shown in a live preview on a real entity or on
   hand-written input, which can be kept as a test case;
 - the test cases, run as you edit;

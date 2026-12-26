@@ -23,6 +23,12 @@ and why:
 | Reconciliation reports, lineage, history retention, data-quality checks, correlation assistance | [Reports, lineage and data quality](reports-and-data-quality.md) |
 | High availability, backups and recovery | [Sizing, availability and recovery](availability-and-sizing.md) |
 | The license, managed identities, and which connectors and features need which pack | [Licensing](licensing.md) |
+| Baselines of what is normal, and holding unusual changes (from 0.11.0) | [Change safety](change-safety.md#holding-unusual-changes) |
+| Recording and replaying an interval (from 0.11.0) | [Replay](replay.md) |
+| Assessing accounts without managing them (from 0.11.0) | [Assessment](assessment.md) |
+| People with several relationships to the organisation (from 0.11.0) | [Relationships](relationships.md) |
+| The assistant (from 0.12.0) | [The assistant](assistant.md) |
+| Coming from Microsoft Identity Manager | [Migrating from MIM](migrating-from-mim.md) |
 
 ## Files
 
@@ -77,6 +83,8 @@ key is an error, not a silently ignored setting.
 | `passwords` | map | see [Passwords](#passwords-passwords) | The engine's password key, how long a captured change may wait, the capture agents' listener, self-service. |
 | `packages` | list | empty | Rule packages: shared functions and lookup tables; see [Packages](#packages-packages). |
 | `hash_keys` | map | empty | From 0.9.0. Keys of `hmac_sha256(value, "<name>")`, by name, each a [secret reference](#secret-references) (never an inline value) to at least 32 bytes; see [Hash keys](#hash-keys-hash_keys). |
+| `anomaly` | map | baselines kept, nothing held | From 0.11.0. What is normal for each source and publication, and whether unusual changes are held; see [Unusual changes](#unusual-changes-anomaly). |
+| `assessment` | map | unset | From 0.11.0. What `syncd assess` compares accounts against; see [Assessment](#assessment-assessment). |
 
 ```yaml
 version: 1
@@ -88,6 +96,8 @@ connectors: [ ... ]
 views: [ ... ]
 publications: [ ... ]
 passwords: { ... }
+anomaly: { ... }        # from 0.11.0
+assessment: { ... }     # from 0.11.0
 ```
 
 Names of connectors, views and publications must be unique. Object types must be unique
@@ -132,7 +142,7 @@ the engine's [environment](#engine-environment-variables-and-options).
 | Reference | Keys |
 |---|---|
 | `vault` | `path`: the secret's path in Vault's API below `/v1/` (`secret/data/<name>` for the KV version 2 engine mounted at `secret`, `<mount>/<name>` for version 1). `key`: the field holding the value. Optional: `address` (else `VAULT_ADDR`), `namespace` (else `VAULT_NAMESPACE`), `ca_file` (else `VAULT_CACERT`, else the Mozilla root set), `auth` (else from the environment): `{ token_file: PATH }`, `{ approle: { role_id, secret_id_file, mount } }` or `{ kubernetes: { role, token_file, mount } }`. |
-| `aws_secret` | `id`: the secret's name or ARN. Optional: `key`, `region` (else `AWS_REGION` or `AWS_DEFAULT_REGION`), `endpoint` (a VPC endpoint, instead of `https://secretsmanager.<region>.amazonaws.com`). Credentials come from the environment: access keys, a web identity token (IRSA, EKS Pod Identity), the shared credentials file, or the EC2 instance's role. |
+| `aws_secret` | `id`: the secret's name or ARN. Optional: `key`, `region` (else `AWS_REGION` or `AWS_DEFAULT_REGION`), `endpoint` (a VPC endpoint, instead of `https://secretsmanager.<region>.amazonaws.com`). Credentials come from the environment: access keys, a web identity token (what EKS sets for IRSA; EKS Pod Identity is not supported), the shared credentials file, or the EC2 instance's role. |
 | `azure_keyvault` | `vault`: the vault's URL. `name`: the secret's name. Optional: `version` (the current one by default), `client_id` (a user-assigned managed identity, when the VM has several). The engine signs in with a federated token (AKS workload identity: `AZURE_FEDERATED_TOKEN_FILE`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`), else as the VM's managed identity. |
 
 Each also takes `cache_secs`: how long a value read is reused before it is read again
@@ -161,7 +171,9 @@ Secret settings are:
   (`client_secret`, `refresh_token`, `private_key_jwt.private_key`,
   `jwt_bearer.private_key`, `saml_bearer.assertion`, `saml_bearer.idp.private_key`) and
   `tls.client_key` (REST and the HR connectors);
-- `engine.ha.lease.url` (the lease database's URL, which carries its password).
+- `engine.ha.lease.url` (the lease database's URL, which carries its password);
+- from 0.11.0, `transfer.send.signing_key` of a [DSML connector](#dsml-files-dsml) and a
+  registry resolver's [`hint_key`](#syncds-own-registry-registry).
 
 The JDBC connector refuses a URL or driver property that carries a password in plain text.
 `syncd config diff` never prints a secret setting's value, nor any `*_file` path, nor
@@ -173,7 +185,12 @@ A string value anywhere in the configuration may hold `{{ env.<name> }}`, or
 `{{ env.<name> | default "x" }}`, filled from an environment file. One base configuration
 then serves several installations. The engine renders the file with
 `--env FILE` (`SYNCD_ENVIRONMENT`) at every start, and `syncd config render` prints the
-result. The console fills the placeholders from its own Environments when it publishes.
+result. The console fills the placeholders from its own Environments when it publishes. From
+0.12.0 it leaves an environment's secret values out of what it only tries (a connector check, a
+preview, a dry run) unless the engine already uses them there: `<secret name>` stands in their
+place, and what would have to connect without the value answers `403`. Up to 0.11.0 a designer
+could read such a value through a dry run (see
+[Upgrading to 0.12.0](install.md#upgrading-from-0110-to-0120)).
 
 Since 0.5.1 rendering keeps the configuration as written: only the values that hold `{{ }}`
 change, so comments, quoting, and values such as `NO`, `on`, `yes` or `0100` that a YAML reader
@@ -351,7 +368,8 @@ directory is fixed whatever a configuration says.
   refuses a configuration sent through the control API that changes them, so a mistake
   there cannot leave the engine unreachable, and an applied configuration cannot say who
   may apply the next one. Start a configuration in the console by importing the running
-  one, which copies them; an exported configuration file leaves them out.
+  one, which copies them; an exported configuration file leaves them out. The `api` section
+  includes `approvers` and `assessment_drafts` (from 0.11.0) and `probe_paths` (from 0.12.0).
 - **The license.** From 0.5.0 the console (or an engine without a console, at
   `ApplyConfig`) checks a configuration against the license when it is validated, saved
   and published: once the evaluation and its grace period are over without a license,
@@ -367,7 +385,9 @@ directory is fixed whatever a configuration says.
   repository count too, for every publish: the editor's, the API's, Git auto-publish and
   promotion (in 0.4.0 only the editor ran them). Since 0.5.0 they are read at the
   version's own Git commit, not at the branch head. The engine refuses to apply a
-  configuration whose test cases fail.
+  configuration whose test cases fail. From 0.12.0 the console stops rules that go through
+  lists (`all`, `exists`, `filter`, `map`) once the tests have run for 30 seconds, and counts
+  them as failed; `syncd test` and the engine have no such limit.
 - **Warnings.** A rule that reads an attribute nothing in its view sets (a misspelt
   `e.departmnet`), or a lookup table the view does not have, is reported as a warning by
   `syncd validate`, in the reply to `apply-config`, in the log at start and in the
@@ -391,11 +411,18 @@ directory is fixed whatever a configuration says.
   projecting source that joins on an attribute it has no flow for, and projecting sources that
   join only on the registry's identifier (see [Validation rules](#validation-rules)). From
   0.9.3 two more, for a SQL Server connection with `auth: kerberos`: a `host` given as an IP
-  address, and `tls: disable` (the default). At start, a PostgreSQL stream whose
-  publication does not publish `TRUNCATE`, and since 0.5.1 a streamed query whose watched
-  table's replica identity leaves out the watched column, are warned about in the log; see
-  [Connectors](connectors.md#postgresql).
-- **Rolling back.** 0.9.3 adds two settings, `auth` and `keytab` on a
+  address, and `tls: disable` (the default). From 0.11.0 so is a `resolve` argument that calls
+  `effective()` or `effective_until()`, whose value changes at an instant. At start, a
+  PostgreSQL stream whose publication does not publish `TRUNCATE`, and since 0.5.1 a streamed
+  query whose watched table's replica identity leaves out the watched column, are warned about
+  in the log; see [Connectors](connectors.md#postgresql).
+- **Rolling back.** An older release refuses a configuration with settings it does not know:
+  publish one without them before you go back with the store kept. 0.12.0 adds one to the
+  engine's file, `api.probe_paths`. 0.11.0 adds `anomaly`, `assessment`, `engine.replay`,
+  `api.assessment_drafts`, `api.access.approvers`, a DSML `transfer`, resolvers on `postgres` and
+  `rest` connectors with `path`, `registry` and `provisional`, a view's `relationship` and
+  `affiliation`, a group's `justified_by`, and `normalize` as a list. 0.10.1 and 0.10.2 add
+  nothing. 0.9.3 adds two settings, `auth` and `keytab` on a
   [database connection](#database-connections-postgres-mysql-sql_server), and renames or
   removes nothing; 0.9.2 refuses a configuration that uses them, so before rolling back to
   0.9.2 with the store kept, publish a configuration without them (SQL Server connections
@@ -449,6 +476,7 @@ Settings that take a span of time as text (`soak`, `max_delay`, the leaver stage
 | `cache_mb` | integer | `256` | MiB of memory caching the store's decompressed blocks. At most `32768`. Takes effect when syncd restarts. From 0.10.0 the filter and index blocks of the store's files are pinned in it and count in it (about 24 MiB per million entities); if they outgrow it, the cache grows past it by the difference. See [Availability and sizing](availability-and-sizing.md). |
 | `backup` | map | unset | Scheduled backups of the running engine; [below](#scheduled-backups-enginebackup). |
 | `ha` | map | unset | An active/passive pair; [below](#high-availability-engineha). Host-only. |
+| `replay` | map | unset | From 0.11.0. Recording for a later replay; [below](#replay-recording-enginereplay). |
 | `require_signed_config` | boolean | `false` | Since 0.5.0. Apply a configuration through the control API only when the console signed exactly that configuration for this engine (an ECDSA P-256 signature bound to the engine's current challenge); anything else, `syncd apply-config` included, is refused. Needs `config_signing_keys`. Host-only. |
 | `config_signing_keys` | list of paths | empty | Since 0.5.0. Files holding the public keys (PEM `PUBLIC KEY`; one file may hold several, for a rotation) whose signatures are accepted: the console's configuration signing key (`syncd-console admin config-signing-key`). Read at each apply, so a key is added or removed without a restart. `sudo syncdctl api-access signing-key` installs it on a package host. Host-only. |
 | `license_file` | path | unset | Since 0.5.0. The license of an engine **without a console**, relative to the configuration's directory; read at start and every few minutes. An engine the console manages takes the console's license instead. See [Licensing](licensing.md#without-a-console). Host-only. |
@@ -493,10 +521,14 @@ keys in strict access mode, it needs the control socket or a certificate listed 
 S3 credentials come from the engine's environment, never from the configuration; see the
 `AWS_*` [variables](#engine-environment-variables-and-options). The status and the
 metrics say when the last backup succeeded, and the `SyncdBackupStale` alert fires when
-none has for two intervals. The password keys go into the archive as they are on disk:
-sealed when the engine has a passphrase (`SYNCD_PASSWORD_KEY_PASSPHRASE_FILE`, see
-[Passwords](#passwords-passwords)), and then a restore needs that passphrase; in the
-clear otherwise, so protect the destination like a secret.
+none has for two intervals. From 0.12.0 a failed backup is taken again after ten minutes, then
+twenty, forty and so on, never later than the next one was due, and one whose older copies could
+not be removed counts as taken, with a warning and the `SyncdBackupPruneFailed` alert. Give an S3
+bucket a lifecycle rule for incomplete multipart uploads (see
+[Disaster recovery](availability-and-sizing.md#disaster-recovery)). The password keys go into
+the archive as they are on disk: sealed when the engine has a passphrase
+(`SYNCD_PASSWORD_KEY_PASSPHRASE_FILE`, see [Passwords](#passwords-passwords)), and then a
+restore needs that passphrase; in the clear otherwise, so protect the destination like a secret.
 
 ```yaml
 engine:
@@ -505,6 +537,24 @@ engine:
     every_secs: 21600
     keep: 28
     sse: aws:kms
+```
+
+### Replay recording (`engine.replay`)
+
+From 0.11.0. Without the section nothing is recorded. With it the engine keeps what a replay of a
+past interval needs: the records its sources sent, the resolvers' answers, the configurations
+applied (without their secrets) and base copies of the store. See [Replay](replay.md).
+
+| Key | Type | Default | What |
+|---|---|---|---|
+| `record` | boolean | `true` | `false` records nothing new, and keeps what was recorded until it expires. |
+| `jobs` | boolean | `true` | `false` refuses new replays; the recording goes on. |
+| `keep_days` | integer | `30` | Days the recording goes back. 1 to 3650. |
+| `base_every_hours` | integer | `168`, or `keep_days` × 24 when that is less | Hours between base copies of the store. At least 1, at most `keep_days` × 24, and no more than 1,000 copies in all. Each can grow to the size of the store (see [Sizing](availability-and-sizing.md#what-drives-the-size)). |
+
+```yaml
+engine:
+  replay: { keep_days: 30, base_every_hours: 168 }
 ```
 
 ### High availability (`engine.ha`)
@@ -523,7 +573,7 @@ active engine's snapshots, and takes over when the lease expires. See
 | `lease.url` | secret | | `postgres`: the database URL. The console's database works. |
 | `lease.tls_verify` | boolean | `false` | `postgres`: check the server's certificate. Without it TLS encrypts only. |
 | `lease.ca_file` | path | | `postgres`: PEM CA certificates for `tls_verify`. |
-| `lease.path` | path | | `file`: the lease file, on a file system both engines share. |
+| `lease.path` | path | | `file`: the lease file, on a file system both engines share. Up to 0.11.0 a renewal that the file system held up could overwrite the lease of the engine that had taken over since; from 0.12.0 a late one does nothing. |
 | `lease.name` | text | the pair's `name` | `kubernetes`: the `coordination.k8s.io/v1` Lease object, a DNS subdomain name (lower-case letters, digits, `-` and `.`). Set it when the pair's name does not fit. Since 0.5.0. |
 | `lease.namespace` | text | the pod's own | `kubernetes`: the Lease's namespace. Since 0.5.0. |
 | `lease.ttl_secs` | integer | `15` | How long the lease holds without a renewal; renewed every third of it. At least `3`. A failover takes at most this, plus the new engine's reconciliation. |
@@ -549,8 +599,9 @@ Since 0.5.0:
   started engine waits one lease duration before it takes over a lease whose holder is
   gone. Changing a running pair's lease kind needs both engines stopped first.
 - **Snapshots are incremental**: a manifest of the store's files with their SHA-256,
-  and only the files the passive engine lacks are sent. A pair with one engine still on
-  0.4.1 falls back to whole archives.
+  and only the files the passive engine lacks are sent, from 0.12.0 also the first time (up to
+  0.11.0 the first copy was one archive). A pair with one engine still on 0.4.1 falls back to
+  whole archives.
 - **Password changes survive a failover**: the passive engine follows the queue of
   password changes between snapshots, and answers on the password ingest port too,
   forwarding to the active engine.
@@ -580,6 +631,8 @@ The console and the `syncd` command line talk to the engine through its control 
 | `control_socket` | path | unset | A Unix socket where the engine also serves the API to its own user only (the socket is mode `0600`): everything in compatible mode, everything but applying a configuration in strict mode. `syncd` commands on the host use it when it exists. |
 | `metrics_listen` | `host:port` | unset | Serve Prometheus metrics over plain HTTP at `GET /metrics` (`127.0.0.1:9464`). Off unless set. Counters and states only, no attribute values. See the [operator guide](operator-guide.md). |
 | `access` | map | unset (compatible) | Since 0.5.0. Who may do what; [below](#who-may-do-what-apiaccess). |
+| `assessment_drafts` | boolean | `false` | From 0.11.0. Let the console draft an [assessment](assessment.md): the engine then reads the files and directories a draft names, applied or not. |
+| `probe_paths` | list of paths | empty | From 0.12.0. Directories whose files a configuration that is not applied yet may be tried on; [below](#probe-paths). |
 
 With `tls` set, the engine logs each command with the client certificate's name. The
 packaged configuration uses mutual TLS on loopback with certificates from the installer's
@@ -593,8 +646,8 @@ before, and is checked in one place before it runs:
 
 | Tier | Covers |
 |---|---|
-| `read` | The status, lists, the running configuration, simulations. |
-| `operate` | Runs, approving held changes, dead-letter actions, joins, password operations, backups, connector checks, asking for sensitive values; an HA pair's snapshot pulls. |
+| `read` | The status, lists, the running configuration. Up to 0.10.2 also simulations. |
+| `operate` | Runs, approving held changes, dead-letter actions, joins, password operations, backups, connector checks, asking for sensitive values; an HA pair's snapshot pulls. From 0.11.0 also what reads the whole store: simulations, key profiles and comparisons of join rules, replays, dry runs and assessments. |
 | `configure` | Applying a configuration. |
 
 | Key | Type | Default | What |
@@ -604,15 +657,63 @@ before, and is checked in one place before it runs:
 | `operate` | list | empty | Identities that may read and operate. |
 | `read` | list | empty | Identities that may only read. |
 | `passwords` | list | empty | Identities that may, on top of `operate` or above, set passwords and decide who else can: `syncd password set`, adding and binding capture agents, rotating the password keys, and an HA pair's passive engine forwarding agents' changes. Since 0.5.1, on an engine that holds password keys (a password key or an agent CA), also backups, snapshot pulls and following the password queue (`Backup`, `PullSnapshot`, `PullSnapshotFiles`, `FollowPasswordQueue`), which carry the keys: list the certificate the passive engine of a pair pulls with, and run `syncd backup` through the control socket. In strict mode nobody else may, except the control socket (the engine's own user). |
+| `approvers` | list | empty | From 0.11.0. Who may approve a decision that needs two approvers; [below](#approvers). |
 
 An identity is a client certificate's subject common name (`syncd console`), or one of
 its URI subject alternative names written with a `uri:` prefix
 (`uri:spiffe://prod/syncd/console`); `*` is every certificate the client CA signed. The
-four lists need `mode: strict`. A new install (the packaged `engine.yaml`, the image's
-initial configuration) is strict; an upgraded one keeps its file and stays compatible,
-with a warning, until `sudo syncdctl api-access strict` (or, on Kubernetes, an edit of the
-engine's file on its volume: the chart cannot set `api.access`). See
+four lists of tiers need `mode: strict`; `approvers` does not. A new install (the packaged
+`engine.yaml`, the image's initial configuration) is strict; an upgraded one keeps its file and
+stays compatible, with a warning, until `sudo syncdctl api-access strict` (or, on Kubernetes, an
+edit of the engine's file on its volume: the chart cannot set `api.access`). See
 [the packaged configuration](#the-packaged-configuration).
+
+#### Two approvers (`approvers`) { #approvers }
+
+From 0.11.0. A decision that holds changes to protected accounts (`anomaly.protected`, see
+[Holding unusual changes](change-safety.md#holding-unusual-changes)) needs two different people.
+`api.access.approvers` lists them, each with a client certificate of their own:
+
+```yaml
+api:
+  access:
+    approvers: ["Jane Doe", "uri:spiffe://prod/people/jlee"]
+```
+
+- Each entry is a common name, or `uri:` and a URI name. `*`, an empty entry and one listed twice
+  are refused. The list works in either `mode`.
+- An approver's certificate also needs the `operate` tier, as any approval does.
+- The control socket, a certificate that is not listed and a caller without one never count. An
+  engine without the list cannot release such a decision, and neither can the console.
+
+#### Files a check may read (`probe_paths`) { #probe-paths }
+
+From 0.12.0. A connector check, schema discovery, a preview or a dry run reads files with the
+engine's own account, for somebody who may be allowed to try a configuration and not to see the
+engine's passwords. The files that a `csv` or a local `dsml` connector of a configuration names
+are therefore limited, until the configuration is applied, to those the running configuration
+reads and others in the same directories; a glob may have its wildcard in the file name only. The
+rest is refused, with what to do (`403` in the console). Up to 0.11.0 such a check could read any
+file on the host that the engine's account can read.
+
+To let designers try files that nothing reads yet, list their directory, with what is below it,
+in the engine's own file, and restart the engine (in a pair, on both hosts):
+
+```yaml
+api:
+  probe_paths: [/srv/exports]
+```
+
+- Each entry is an absolute path; another is refused.
+- **Never read this way, listed or not:** the engine's data directory and the directory of its
+  configuration (a directory inside one of them may be listed by its own path), the password and
+  key files the running configuration names, and `/proc`, `/sys` and `/dev`. Other files with
+  secrets, such as one given with `--env`, are not known to the check: do not list a directory
+  that holds one.
+- **Not affected:** publishing, and `syncd test-connection` and `syncd discover` with `--config`
+  on the engine's host. An engine with `assessment_drafts` reads more.
+- Like the rest of the section it is host-only: import the running configuration in the console
+  afterwards, or add the same lines to the file in Git.
 
 !!! note "A control socket on a package install"
     The packaged configuration has `control_socket: /run/syncd/control.sock` commented
@@ -715,8 +816,8 @@ settings that match the type, the objects it reads, and an optional deletion thr
 | `type` | enum | required | `postgres`, `mysql` (MySQL 8 and MariaDB 10.5+), `sql_server` (SQL Server 2016+ and Azure SQL Managed Instance), `mongodb`, `ldap`, `active_directory`, `debezium`, `jdbc`, `csv` (a delimited file), `scim` (a SCIM 2.0 application, as a target), `entra` (Microsoft Entra ID through Microsoft Graph); since 0.5.0, as sources, `rest` (a REST or OData service), `workday`, `successfactors` (SAP SuccessFactors) and `ukg` (UKG Pro); since 0.6.0 `dsml` (DSML v2 files in a directory or on an SFTP server, across an air gap: a target on one side, a source on the other); since 0.7.0 `external` (a connector written with the [connector SDK](connector-sdk.md), called over gRPC). |
 | `connection` | map | required | The settings for the type, below. Settings of another type are refused. |
 | `objects` | list | empty | The object types read from it. A connector used only as a target needs none; a `scim` connector takes none. |
-| `deletion_threshold` | map | unset | Safety limit for deletes detected in one import run: `percent` and/or `count`. A run that deletes more than either is held until an operator approves it. Since 0.5.1 one without either (`{}`), or with a `percent` outside 0 to 100, is refused. |
-| `resolvers` | list | empty | From 0.9.0, `sql_server` connectors only: stored procedures that look a value up for each record of a source object (an object's `resolve`), such as a registry's master identifier; see [Resolvers](#resolvers-resolvers-and-resolve). |
+| `deletion_threshold` | map | unset | Safety limit for deletes detected in one import run: `percent` and/or `count`. A run that deletes more than either is held until an operator approves it. **From 0.11.0** a connector without one is held to `percent: 50` in a full read, where it deleted whatever the read did not find before: set `{ percent: 100 }` to turn that off. Since 0.5.1 one without either (`{}`), or with a `percent` outside 0 to 100, is refused. |
+| `resolvers` | list | empty | From 0.9.0 on `sql_server` connectors, from 0.11.0 also on `postgres` and `rest`: stored procedures, functions or requests that look a value up for each record of a source object (an object's `resolve`), such as a registry's master identifier; see [Resolvers](#resolvers-resolvers-and-resolve). |
 
 ```yaml
 deletion_threshold:
@@ -795,21 +896,26 @@ The account, the keytab, `krb5.conf`, the SPN and the login are set up as in
 
 From 0.9.0. A `sql_server` connector lists stored procedures as resolvers; an object
 of any source connector names one in its `resolve`, and its records wait until the procedure
-has answered for their current arguments. The guide, with the procedures' contract, is
+has answered for their current arguments. From 0.11.0 a `postgres` connector can list functions, or
+use [syncd's own registry](#syncds-own-registry-registry), and a `rest` connector requests to a
+service. The guide, with the procedures' contract, is
 [Master user record](master-user-record.md#the-registry). What 0.9.1 changes is marked.
 
 | Resolver key | Type | Default | What |
 |---|---|---|---|
 | `name` | text | required | Unique within the connector. |
-| `procedure` | text | required | `schema.procedure`, or `procedure` in the login's default schema. |
+| `procedure` | text | required on SQL connectors, without `registry` | `schema.procedure`, or `procedure` in the login's default schema. On PostgreSQL a function, called in a read-only transaction. |
+| `path` | text | required on `rest` | From 0.11.0. The path, relative to the connection's `url`, that the parameters are sent to as a JSON object (`POST`), named without their `@`. At most 512 characters. |
+| `registry` | map | unset | From 0.11.0, `postgres` only: answer from syncd's own registry, in place of `procedure`; [below](#syncds-own-registry-registry). |
 | `params` | list of text | required | The procedure's parameters, in order, as `@Name`. |
-| `result` | text | required | The column of the first result set holding the answer. Not `id` with `bulk`. |
+| `result` | text | required, without `registry` | The column of the first result set (on `rest`, the field of the answer) holding the answer. Not `id` with `bulk`. |
 | `timeout_secs` | integer | `10` | Seconds a call may take; 1 to 300. |
 | `concurrency` | integer | `4` | Calls at once, each on its own connection; 1 to 64. |
 | `retry_unknown_after` | span | `15m` | When a record the procedure did not know is asked again; at least `1m`. |
 | `unknown_alert_after` | span | `1d` | Records unknown for longer count as ageing (`SyncdResolverUnknownAgeing`). From 0.9.1 a value shorter than `retry_unknown_after` is warned about. |
 | `refresh_after` | span | unset (never) | When a known answer is asked again, so that a merge in the registry reaches syncd; at least `1m`. From 0.9.1 a value under `1h` is warned about: every known record is asked about again that often. |
-| `bulk.procedure`, `bulk.param` | text | unset | A set-based procedure taking one `nvarchar(max)` parameter, a JSON array of requests, and answering `id` and the `result` column. |
+| `bulk.procedure`, `bulk.param` | text | unset | A set-based procedure taking one `nvarchar(max)` parameter, a JSON array of requests, and answering `id` and the `result` column. A PostgreSQL function takes it as its one `jsonb` argument, without `param`. |
+| `bulk.path` | text | unset | From 0.11.0, on `rest`: the same as a request, in place of `bulk.procedure`. |
 | `bulk.batch_size` | integer | `500` | Requests per bulk call; 2 to 5,000. The engine hands the resolvers at most 2,000 requests in one pass (`HAND_PER_PASS` in the source), so a bulk call seldom carries more: from 0.9.1 a value above 2,000 is warned about. |
 | `bulk.min_batch` | integer | `50`, or `batch_size` when smaller | The bulk procedure is used only while at least this many requests wait; 1 to `batch_size`. |
 
@@ -819,6 +925,9 @@ has answered for their current arguments. The guide, with the procedures' contra
 | `resolver` | `connector/name`. |
 | `args` | CEL over `source`, one per parameter, in order; `null` (or an absent attribute) passes NULL. `lookup()` reads the lookup tables of the views that read this object: a table two of them have with different entries is refused, one none of them has is a warning (and gives its default). From 0.9.1: arguments that are all `null` are refused, and so is an argument that reads an attribute a `resolve` of the object sets; an argument that reads an attribute an LDAP or Active Directory object does not list in `attributes` is warned about. |
 
+- **An argument that changes each time** (`now()`, `uuid()`, `ulid()`) is refused from 0.11.0 in a
+  new configuration, since such a record never resolved. An engine whose configuration already has
+  one starts, and logs an error naming it.
 - **Tuning starts no full sync** (from 0.9.1). `timeout_secs`, `concurrency`,
   `retry_unknown_after`, `unknown_alert_after`, `refresh_after` and `bulk` say how a resolver is
   called, not what its records are asked with. In 0.9.0 changing one through the control API
@@ -860,6 +969,44 @@ connectors:
           - { attribute: muid, resolver: registry/muid, args: [source.employee_number, null, null] }
 ```
 
+#### syncd's own registry (`registry`)
+
+From 0.11.0. With `registry` in place of `procedure`, a resolver of a `postgres` connector answers
+from a registry syncd keeps in that database. `params` are `[@Namespace, @Anchor]`, or
+`[@Namespace, @Anchor, @Hint]`; for a hybrid one, `@Namespace` and `@Anchor` and then the external
+resolver's parameters. How to set one up is in
+[Master user record](master-user-record.md#own-registry).
+
+| Key | Type | Default | What |
+|---|---|---|---|
+| `authority` | text | required | The registry's name in the database: 1 to 64 letters, digits, `-` or `_`. An authority that issues belongs to one connector. |
+| `allocate` | boolean | `false` | Issue an identifier for an anchor the registry does not know. Off, such a record waits as unknown. |
+| `decision_record` | text | unset | Required with `allocate`, or to issue provisional identifiers: a reference to the decision that lets syncd issue them. |
+| `hint_key` | secret | unset | At least 32 bytes: the key the `@Hint` argument is hashed with. Required when a resolver with a hint issues, and with `changed_hint: conflict`. |
+| `changed_hint` | `known`, `conflict` | `known` | A known anchor that comes with another hint: answer its person (`known`), or nobody, so that the record waits and a [steward](master-user-record.md#stewards) decides (`conflict`, which needs `@Hint`). |
+| `external` | `connector/name` | unset | A hybrid registry: another resolver of this configuration that gives the permanent identifier. Not with `allocate`. |
+| `provisional` | map | unset | With `external`: identifiers to use until it answers. `prefix` (1 to 8 capital letters), `width` (6 to 12 digits, before the check digit) and `issue` (`true`; `false` issues no new ones). |
+
+```yaml
+connectors:
+  - name: registry
+    type: postgres
+    connection: { host: registry-db.example.com, user: syncd_registry,
+                  password: { env: REGISTRY_DB_PASSWORD }, dbname: registry, tls: verify_full }
+    resolvers:
+      - name: person_id
+        params: ["@Namespace", "@Anchor", "@Hint"]
+        registry:
+          authority: people
+          allocate: true
+          decision_record: CHG-2041
+          hint_key: { file: /etc/syncd-keys/registry-hint.key }
+          changed_hint: conflict
+```
+
+A publication of a view that a hybrid resolver reaches says what it does with the provisional
+identifiers: [`provisional`](#publications-publications).
+
 ### LDAP and Active Directory connections (`ldap`, `active_directory`)
 
 | Key | Type | Default | What |
@@ -882,7 +1029,7 @@ as before 0.5.0.
 
 | Key | Type | Default | What |
 |---|---|---|---|
-| `url` | text | required | `mongodb://host1,host2/?replicaSet=rs0` or `mongodb+srv://cluster.example.com`, **without credentials**. Other options, such as `authSource`, stay in the URL. |
+| `url` | text | required | `mongodb://host1,host2/?replicaSet=rs0` or `mongodb+srv://cluster.example.com`, **without credentials**. Other options, such as `authSource`, stay in the URL. From 0.12.0 a stream reads changed documents from the primary whatever `readPreference` says: up to 0.11.0 it could read an older copy from a secondary. |
 | `user` | text | unset | |
 | `password` | secret | unset | |
 | `dbname` | text | required | The database holding the collections. |
@@ -929,7 +1076,7 @@ See [CSV and flat files](connectors.md#csv-and-flat-files).
 | `watch` | boolean | `false` | Read the file again two seconds after it stops changing, or when its done file appears, on top of the object's `interval_secs` or `schedule`. (0.4.1 could miss a done file that appeared just after a read had found it missing.) |
 | `done_file` | text | unset | Read only when this file exists (`.done` for `<file>.done`, or an absolute path), and delete it once the read is committed (since 0.5.5; before, as soon as the file was read). Without one, since 0.5.5 a file is read only once its modification time is 3 seconds old and its size and time stay the same for a second. |
 | `max_bytes` | integer | `1073741824` (1 GiB) | A larger file is refused. |
-| `allow_empty` | boolean | `false` | Since 0.5.5. A file with a header and no rows empties the source: every record it had is deleted. Off, such a read deletes nothing and says so (`the file has no rows: nothing was deleted`), since it is far more often a failed export than an empty population. 0.5.4 took it for every record gone. |
+| `allow_empty` | boolean | `false` | Since 0.5.5. A file with a header and no rows empties the source: every record it had is deleted. Off, such a read deletes nothing and says so (`the file has no rows: nothing was deleted`), since it is far more often a failed export than an empty population. 0.5.4 took it for every record gone. From 0.12.0 a file without rows also holds every export until the source has been read once, unless this is on (see [Exports wait](change-safety.md#exports-wait)). |
 | `on_error` | `fail`, `skip` | `fail` | What a bad row does: fail the whole read, or skip the row, counted and reported. Since 0.5.1 a skipped row whose key can still be read keeps its record as it was, and when any skipped row's key cannot be read, that read deletes nothing (0.5.0 deleted the records of skipped rows). |
 
 ### DSML files (`dsml`)
@@ -947,17 +1094,39 @@ rest for both. [Air-gapped synchronisation](air-gap.md) shows the two sides toge
 | `location` | text | required | The directory: a path on this host, which must exist (an unmounted transfer volume is an error, not a new directory), or `sftp://user@host[:port]/path` (port 22 by default; `/~/path` for a path under the login directory), with `sftp`. |
 | `sftp` | map | unset | How to sign in to an `sftp://` location and which server to trust; below. Required for an `sftp://` location, refused for a local one. |
 | `prefix` | text | `syncd` | Write: files are named `<prefix>-<sequence>-<UTC time>.dsml.xml` (a snapshot `<prefix>-<sequence>-<UTC time>.full.dsml.xml`), each with a `<file>.sha256` written before it. Letters, digits, `-`, `_` and `.`, not starting with `.`. |
-| `done_files` | boolean | `false` | Write: a `<file>.done` after each file, for a transfer that waits for one. Read: a file is read only once its `.done` is there; without this, once it has not changed for three seconds. |
+| `done_files` | boolean | `false` | Write: a `<file>.done` after each file, for a transfer that waits for one. Read: a file is read only once its `.done` is there; without this, once it has not changed for three seconds. From 0.12.0 a `.done` that a stop kept the writer from making is made at its next start, and the source's status names a file that has waited for one. |
 | `pattern` | glob | `*.xml` | Read: the file names read, a glob over names (no `/`). |
 | `after_read` | `keep`, `delete`, `move` | `keep` | Read: what becomes of a file, with its `.sha256` and `.done`, once every object of the connector has read it: left in place (the checkpoint records it), deleted, or moved into `processed/` beside it. |
 | `poll_secs` | integer | `30` | Read: seconds between looks for new files. At least 1. |
 | `require_checksums` | boolean | `false` | Read: every file needs its `.sha256` and must match it; the source waits for one. Without this a checksum is checked when there is one. |
-| `on_gap` | `wait`, `continue` | `wait` | Read: a file missing from a writer's sequence holds the files after it until it arrives, or until a snapshot of the same writer arrives after it (`wait`; the status names the missing file), or is passed over with a warning (`continue`). |
-| `allow_empty` | boolean | `false` | Read: a snapshot with no entries for an object empties it. Off, such a snapshot, or one whose search failed, deletes nothing, with a warning. |
+| `on_gap` | `wait`, `continue` | `wait` | Read: a file missing from a writer's sequence holds the files after it until it arrives, or until a snapshot of the same writer arrives after it (`wait`; the status names the missing file), or is passed over with a warning (`continue`). Must be `wait` with `transfer.receive`. From 0.12.0 each writer's files are followed on their own in a shared directory; up to 0.11.0 the last name read stood for all. |
+| `allow_empty` | boolean | `false` | Read: a snapshot with no entries for an object empties it. Off, such a snapshot, or one whose search failed, deletes nothing, with a warning. From 0.12.0 it also lets a new, empty inbox count as read, where [exports would wait](change-safety.md#exports-wait) for its first entry. |
 | `max_bytes` | integer | `1073741824` (1 GiB) | The largest file read or written. Write: an interval's changes larger than this are split over several files, a file is written before the interval ends once this much is waiting, and a snapshot larger than this is not written (a warning says so). Read: a larger file stops the source with an error naming it. At least 1. |
 | `batch_secs` | integer | `900` | Write: seconds of exports gathered into one file, the intervals counted from midnight UTC (so every 15 minutes, on the quarter hour, by default). Exports wait in the engine's store meanwhile and count as exported once there; a full reconciliation writes them out at once. `0` writes each batch of exports as soon as the engine makes it. |
 | `full_snapshots` | boolean | `false` | Write: once every publication to the target has been reconciled in full (the first start, `syncd reconcile`, a configuration change's full sync), also a snapshot of every entry exported, which the far side reads as a full read. |
 | `profile` | `generic`, `openldap`, `389ds` (alias `rhds`), `unboundid` (aliases `ping`, `pingdirectory`) | `generic` | Write: how the directory the files are for disables accounts, as a modification of `pwdAccountLockedTime` (`openldap`), `nsAccountLock` (`389ds`) or `ds-pwp-account-disabled` (`unboundid`). With `generic`, a publication that disables (`disable`, `disable_and_move_to`, `disable_after`) is refused. |
+
+From 0.11.0, `transfer` signs what is written or verifies what is read; `profile` in it must be
+`syncd-transfer/1`, and it takes one of `send` and `receive`. How signed packages work, and what
+they are not, is in [Air-gapped synchronisation](air-gap.md#signed-packages). Names (a writer, a
+destination, a stream) are 1 to 64 letters, digits, `-`, `_` or `.`.
+
+| `transfer` key | Type | Default | What |
+|---|---|---|---|
+| `send.writer` | text | required | This side's name, which the receiver trusts a key for. |
+| `send.destination` | text | required | The receiving side's name. |
+| `send.stream` | text | `prefix` | The stream the packages belong to. |
+| `send.signing_key` | secret | required | An ECDSA P-256 private key (PKCS#8). |
+| `send.release.attributes` | list | required | The attributes that may leave; an export with any other fails. Password and key attributes cannot be listed, and a value that looks like a password hash or a private key is never written. |
+| `send.release.schema_version` | text | required | A name for the set of attributes, 1 to 64 characters. |
+| `send.expires_after_secs` | integer | `604800` | How long a package may be taken in: 60 seconds to 366 days. |
+| `send.marking` | text | unset | A handling marking in each manifest, up to 128 printable ASCII characters. |
+| `receive.destination` | text | required | This side's name: a package for another is refused. |
+| `receive.trust` | list | required | `{ writer, key_file, not_before, not_after }`, all four required: a writer's public key (PEM) and the interval it is trusted in (RFC 3339). ECDSA P-256 only; a key belongs to one writer. |
+| `receive.accept.attributes`, `.schema_versions` | list | required | A package with another attribute or schema version is refused. |
+| `receive.accept.markings`, `.streams` | list | any | The markings and streams taken in. |
+| `receive.clock_skew_secs` | integer | `300` | How far the two sides' clocks may be apart; at most 86400. |
+| `receive.freshness` | list | empty | `{ attribute, max_age_secs, action }`: what a value older than that becomes: `retain`, `flag`, `withhold` or `expire`. Its age counts from when the sending side observed it. |
 
 `sftp`:
 
@@ -1097,7 +1266,7 @@ what they have been tested against (fakes only).
 | `query` | Query parameters of every request. |
 | `records` | JSON path to the array of records in a page (`$.data`, `$.value`; `$` when the page is the array). |
 | `fields` | Attribute name to a JSON path relative to the record, or `{ path, type, format, zone, flatten }`: `type` is `string` (default), `int`, `bool`, `timestamp` or `list`; `format` a strftime pattern for a `timestamp`, read in `zone` (UTC by default); `flatten` `first` or `all`. Empty: every top-level field, as text. With `fields`, the object's `anchor` must be one of them. |
-| `paging` | `style`: `none` (default), `next_link`, `link_header`, `offset`, `page`, `odata` or `cursor`; with `next` (a JSON path; required for `next_link` and `cursor`), `page_size`, `size_param`, `offset_param`, `page_param`, `first_page`, `cursor_param`, `total`. |
+| `paging` | `style`: `none` (default), `next_link`, `link_header`, `offset`, `page`, `odata` or `cursor`; with `next` (a JSON path; required for `next_link` and `cursor`), `page_size`, `size_param`, `offset_param`, `page_param`, `first_page`, `cursor_param`, `total`. From 0.12.0 a target's listing that ends before `total` is an error (leave `total` out when the service's is not exact), and 100 empty `cursor` pages in a row end a read as incomplete. |
 | `delta` | For `mode: delta`, required: `query` with `{since}` in a value (`{ updated_since: "{since}" }`), or `style: odata` (the service's delta links). `format` writes `{since}` (a strftime pattern, `epoch`, `epoch_ms`; RFC 3339 in UTC by default); `server_time_header` (`Date` by default) or `server_time` (a JSON path) says where the service's own time is read; `overlap_secs` (60) reaches back; `modified` (a JSON path) drops records read again unchanged. |
 | `deletes` | For `mode: delta`: `tombstone` (`{ path, equals }`, `equals` `true` by default) or `endpoint` (`{ path, query, records, anchor, paging }`, a "deleted since" listing whose `query` has `{since}`). |
 
@@ -1273,6 +1442,8 @@ A view merges records from one or more sources into entities.
 | `quality` | list | empty | Data-quality checks run on every entity; [below](#data-quality-checks-quality) and [the guide](reports-and-data-quality.md#data-quality-checks). |
 | `must_agree` | list of attributes | empty | From 0.9.0. Attributes the records of one entity never disagree on, such as a registry identifier. A record does not join an entity holding another value (it waits as `conflict` when only such entities match); an entity whose records come to disagree is quarantined. |
 | `identity` | map | unset | From 0.9.0. The identity ledger: `key` (the attribute kept for life), `fingerprint` (attributes that never change under one key, kept only as a keyed hash), `fingerprint_key` (a secret reference to at least 32 bytes, needed with `fingerprint`), `aliases` (an attribute the engine fills with the keys merged into this one) and `retain_for` (a span of at least `1d`; for ever when unset). See [The identity ledger](master-user-record.md#the-identity-ledger). |
+| `relationship` | map | unset | From 0.11.0. Makes each entity of this view one relationship of a person in another view (staff, contractor, student); [below](#relationships-relationship-and-affiliation). |
+| `affiliation` | map | unset | From 0.11.0. Reads a relationship from attributes of the person themselves, for a view with one per person; [below](#relationships-relationship-and-affiliation). |
 
 ### Sources
 
@@ -1293,7 +1464,7 @@ A join rule is either one condition or several that must all match the same enti
 | `entity` | | View attribute to match against (one condition). |
 | `source` | | CEL over `source` producing the value to look up (one condition). |
 | `case_insensitive` | `true` | Compare ignoring case. |
-| `normalize` | `false` | Compare transliterated, lower-cased letters and digits only (`Zoë O'Neil` matches `zoe oneil`); implies case-insensitive. |
+| `normalize` | `false` | `true`: compare transliterated, lower-cased letters and digits only (`Zoë O'Neil` matches `zoe oneil`); implies case-insensitive. From 0.11.0 also a list of steps: `trim` (spaces around the value) and `nfc` (a letter typed with its accent as one character or as two), which leave letter case to `case_insensitive`. A changed list applies to waiting records at the full sync that follows; people already joined follow at `syncd correlation rebuild`. |
 | `all` | | Instead of `entity` and `source`: a list of conditions, each with `entity`, `source`, `case_insensitive` and `normalize`. |
 | `when` | | CEL over `source`: the rule only applies to records for which it holds. |
 
@@ -1346,6 +1517,23 @@ when the entities its keys find, or its source's joins, changed. When two record
 wait for the same entity and it appears, the first in order of source and record joins it and the
 other waits for review (in 0.5.1 either could). How a first read joins, and what keeps it fast, is
 in [Joins and first reads](availability-and-sizing.md#joins-and-first-reads).
+
+### Relationships (`relationship` and `affiliation`)
+
+From 0.11.0. [Relationships](relationships.md) has the guide; both are Core. One view of a
+configuration may have `relationship`, and it has no `affiliation` and no `identity`.
+
+| `relationship` key | Default | What |
+|---|---|---|
+| `person` | required | One of the view's `references`: the person, in another view. |
+| `affiliation` | required | The attribute naming the affiliation. |
+| `authority` | required | Affiliation to connector: the source that may assert it. A record of another source that does waits (`require:relationship-authority`). |
+| `persona`, `account` | unset | The attributes naming a persona, and an account of its own. |
+| `starts`, `ends` | unset | The attributes with the first and the last instant (RFC 3339 with an offset); the start is included, the end is not. |
+| `reason` | unset | The attribute saying why it ended. |
+
+`affiliation` takes the same keys but `person` and `authority`, with `attribute` (required) in
+place of `affiliation`.
 
 ### Precedence
 
@@ -1517,6 +1705,7 @@ access granted by the console's governance layer (see [Grants](#grants-grants)).
 | `account_state` | map | unset | Since 0.7.0. Table targets: `{ column, enabled, disabled }`, the column saying whether the account is enabled and its two values. Needed for a `deprovision` that disables. |
 | `rest` | map | | Since 0.7.0. REST targets, required: the request templates. |
 | `grants` | map | unset | Since 0.7.0. What the console's governance layer may grant to this publication's entities; without it, grants for the publication are refused. See [Grants](#grants-grants). |
+| `provisional` | map | unset | From 0.11.0. Required where the view's records are resolved by a [hybrid registry](#syncds-own-registry-registry): `resolver` (`connector/name`), `attribute` (the view attribute holding the identifier) and `publish` (`false`: entities that have only a provisional identifier are not exported). |
 | `licenses` | map | unset | Entra targets: the Microsoft 365 licences each user holds. |
 | `attributes` | map | required | Target attribute to a CEL expression over `e`. For SCIM, SCIM paths; for Entra, Graph property names. Since 0.5.5 a mapping that fails keeps the value exported before; 0.5.4 cleared it in the target. |
 | `dn_attributes` | map | empty | Values only the DN template uses, not exported: name to CEL over `e`. |
@@ -1693,6 +1882,7 @@ a predicate as a member.
 |---|---|---|---|
 | `name` | text | required | Unique within the publication. |
 | `filter` | CEL over `e` | required | Who is a member: `e.department == "Engineering"`. Since 0.5.5 a filter that fails on an entity keeps its membership as it was, and an attribute it reads that the view never sets is warned about. |
+| `justified_by` | attribute | unset | From 0.11.0. The view attribute that says which [relationships](relationships.md) give a member the group, shown when the access is explained. |
 | `dn` | DN | required | The group entry's fixed DN (no placeholders). For SCIM and Entra targets, `displayName=<name>`. |
 | `object_classes` | list | `[groupOfNames]` | |
 | `member_attribute` | text | `member` | The attribute holding member DNs. `members` for SCIM and Entra targets. |
@@ -2062,6 +2252,58 @@ Since 0.5.0:
 
 See [Password synchronisation](password-sync.md) for the commands.
 
+## Unusual changes (`anomaly`)
+
+From 0.11.0. The engine keeps a baseline of how much each source and publication normally changes,
+also without this section, and reports a run far outside it. Only `mode: enforce` holds anything.
+See [Holding unusual changes](change-safety.md#holding-unusual-changes).
+
+| Key | Type | Default | What |
+|---|---|---|---|
+| `mode` | `observe`, `enforce`, `off` | `observe` | `observe` reports; `enforce` also holds what `hold` names until an operator approves the decision; `off` keeps no baselines. |
+| `hold` | list | empty | Which kinds are held: `adds`, `modifications`, `deprovisions`, `protected`. Required with `enforce`; with `observe` it only says what would be held. |
+| `min_history` | integer | `14` | Complete runs needed before a metric has a normal range. Deprovisions above `floor` are unusual from the first run. |
+| `history` | integer | `60` | Runs the baseline is made of; at most 365. |
+| `multiplier` | number | `3` | A count is unusual above this many times its median, and above `floor`. |
+| `floor` | integer | `50` | A count up to this is not unusual. |
+| `rate_floor` | number | `0.05` | For the share of a source's records that lost an attribute in one read: unusual above the median plus this, and above `multiplier` times the median. |
+| `season` | `none`, `weekday` | `none` | Keep a baseline for each day of the week. |
+| `season_zone` | IANA name | `UTC` | The time zone of `season`. |
+| `protected` | list | empty | `{ publication, under, dns }`: accounts, by DN or below a DN, any change to which is unusual. With `hold: [protected]` it needs [two approvers](#approvers). |
+| `expected` | list | empty | `{ scope, metric, max, until, reason }`: a change announced beforehand, up to `max` (for the metric `missing`, in hundredths of a percent of the records) and until `until` (RFC 3339). |
+| `approval_expires_after` | span | `1h` | How long the first of two approvals counts. `5m` to `7d`. |
+
+```yaml
+anomaly:
+  mode: enforce
+  hold: [deprovisions, protected]
+  protected:
+    - { publication: people_to_ad, under: ["ou=Admins,dc=corp,dc=example,dc=com"] }
+```
+
+## Assessment (`assessment`)
+
+From 0.11.0. What `syncd assess`, and the console's assessments, compare a system's accounts
+against; nothing is written to any target. The console drafts one only on an engine with
+[`api.assessment_drafts`](#control-api-api). [Assessment](assessment.md) says how to use it and
+what it reads.
+
+| Key | Default | What |
+|---|---|---|
+| `view` | required | The view of people. |
+| `person.key` | required | The view attribute that identifies a person. |
+| `person.name`, `.status`, `.department`, `.observed_at` | unset | More attributes of the person, for the findings. |
+| `terminated` | `["terminated"]` | The values of `status` that mean the person has left. |
+| `stale_after_days` | `30` | A person's `department` counts as stale when it was observed (`observed_at`) longer ago than this. |
+| `inventory.connector`, `.object` | required | The accounts: an object of a connector. |
+| `inventory.account` | required | CEL over `source`: the account's name. |
+| `inventory.person`, `.service`, `.enabled`, `.privileged`, `.approved` | unset | CEL over `source`: the person's key, and whether the account is a service account, enabled, privileged, approved. |
+| `exceptions` | empty | `{ account, reason }`: accounts known to be right. |
+| `retention_days` | `30` | Days a run's results are kept. |
+| `max_records` | `2000000` | Records a run reads at most. |
+| `max_minutes` | `240` | Minutes a run may read for. Past it, or past `max_records`, the run ends as partial. |
+| `hash_key` | unset | A name in [`hash_keys`](#hash-keys-hash_keys). Required when the person's key or the anchor is sensitive. |
+
 ## Schedules
 
 An object's `schedule` is a cron expression of five fields: minute, hour, day of month,
@@ -2292,6 +2534,12 @@ DN. Beyond the per-key rules above, a configuration is refused when:
 - a package is listed twice, has a bad version or pin, or a `requires` the listed version
   does not meet; its `wasm` module is not pinned by a SHA-256, does not match it, is
   larger than 1 MiB, or cannot be read;
+- since 0.11.0: a `resolve` argument calls `now()`, `uuid()` or `ulid()`; a resolver mixes the
+  settings of a stored procedure, a REST path and a registry; two connectors issue for one registry
+  authority; `api.access.approvers` holds `*` or a name twice; `anomaly.mode: enforce` has no
+  `hold`; a DSML `transfer.receive` has no `on_gap: wait`, or its connector is a target; two views
+  have a `relationship`, or a relationship view has a source that is the authority of nothing;
+- since 0.12.0: an entry of `api.probe_paths` is not an absolute path;
 - in the console (and, for an engine without a console, at `ApplyConfig`) since 0.5.0:
   a connector type or a feature whose [pack](licensing.md#packs) the license does not
   include, named with its pack;
@@ -2373,14 +2621,14 @@ The `syncd` command reads these; a flag wins over its variable.
 | `SYNCD_CONSOLE_TOKEN_FILE` | `--token-file` | unset | `syncd config promote`: a file holding an API token with `configs:publish`. |
 | `SYNCD_AGENT_TOKEN` | `--token` | unset | `syncd password agent enroll`: the one-time token `syncd password agent add` printed. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | | unset | AWS credentials: for S3 backups and, since 0.5.0, `aws_secret` references and `awskms:` keys. |
-| `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME` | | unset | AWS credentials from a Kubernetes service account token exchanged with STS (IRSA, EKS Pod Identity). `AWS_ENDPOINT_URL_STS` names another STS endpoint. |
+| `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME` | | unset | AWS credentials from a Kubernetes service account token exchanged with STS (what EKS sets for IRSA; EKS Pod Identity is not supported). `AWS_ENDPOINT_URL_STS` names another STS endpoint. |
 | `AWS_SHARED_CREDENTIALS_FILE`, `AWS_PROFILE` | | `~/.aws/credentials`, `default` | AWS credentials from a credentials file, when none of the above is set. Since 0.5.0, last of all, the EC2 instance's role (the instance metadata service). |
-| `AWS_EC2_METADATA_DISABLED` | | unset | Since 0.5.0. `true` skips the instance's role: off EC2 with no other credentials, the error then comes at once instead of after a short wait. |
+| `AWS_EC2_METADATA_DISABLED` | | unset | Since 0.5.0. `true` skips the instance's role: off EC2 with no other credentials, the error then comes at once instead of after a short wait. From 0.12.0 the metadata service, Azure's included, is asked directly, also when `HTTP_PROXY` is set; up to 0.11.0 through the proxy, unless `NO_PROXY` names `169.254.169.254`. |
 | `AWS_REGION`, `AWS_DEFAULT_REGION` | | `us-east-1` | The bucket's region, when `engine.backup.region` is not set; the region of an `aws_secret` without its own. |
 | `AWS_ENDPOINT_URL_S3`, `AWS_ENDPOINT_URL` | | AWS | An S3-compatible endpoint, when `engine.backup.endpoint` is not set. |
 | `SYNCD_DRY_RUN_DIR` | `syncd dry-run first-load --scratch-dir` | the system's temporary directory (the CLI); the data directory (the engine) | From 0.9.0. Where a [first-load dry run](master-user-record.md#the-first-load-dry-run) makes its scratch store. Set in the engine's environment for a dry run the engine runs (`--engine`, the console). From 0.9.1 also where a [rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) (`syncd dry-run existing --scratch-dir`) makes its copy of the store: the data directory by default, where the copy costs hard links only. |
 | `SYNCD_DRY_RUN_MAX_RECORDS` | `--max-records` | `2000000` | From 0.9.0. Records a first-load dry run reads at most (0: no limit); past it, it stops, incomplete. From 0.9.1 also the staged records above which a rehearsal refuses to start. |
-| `SYNCD_DRY_RUN_MIN_FREE_MB` | `--min-free-mb` | `1024` | From 0.9.0. MiB the scratch store's disk must keep free, checked before the run and every 50,000 records. From 0.9.1 also what a rehearsal leaves free beside the store's size, checked before and while it runs. |
+| `SYNCD_DRY_RUN_MIN_FREE_MB` | `--min-free-mb` | `1024` | From 0.9.0. MiB the scratch store's disk must keep free, checked before the run and every 50,000 records. From 0.9.1 also what a rehearsal leaves free beside the store's size, checked before and while it runs. From 0.11.0 a simulation is refused, or stopped, below it too: set it in the engine's environment. |
 | `SYNCD_DRY_RUN_REGISTRY_CONNECTIONS` | `--registry-connections` | `0` (half the resolver's `concurrency`, at least one) | From 0.9.0. Registry connections per resolver a first-load dry run opens, beside the engine's own; from 0.9.1 a rehearsal too. |
 | `RUST_LOG` | | `info` | Log level filter (`debug`, `syncd=debug`). From 0.9.0 the SQL Server driver's own log, which can quote the values a resolver asks about, is off unless `RUST_LOG` names `tiberius`. |
 | `KRB5_CLIENT_KTNAME`, `KRB5CCNAME`, `KRB5_CONFIG` | | `keytab`; `MEMORY:syncd`; `/etc/krb5.conf` | From 0.9.3, for SQL Server connections with `auth: kerberos`: the Kerberos library's own variables. With a `keytab`, the engine sets the first two at start unless they are already set (one set outside syncd wins over `keytab`); `KRB5_CONFIG` names another `krb5.conf`. Set them in `/etc/syncd/engine.env`. See [Database connections](#database-connections-postgres-mysql-sql_server). |
@@ -2462,7 +2710,7 @@ beside it or instead of it. See [Single sign-on](single-sign-on.md) for setting 
 | `CONSOLE_OIDC_CLIENT_SECRET_FILE` | `--oidc-client-secret-file` | unset | A file holding the client secret, instead. |
 | `CONSOLE_OIDC_SCOPES` | `--oidc-scopes` | `openid profile email` | Scopes requested. Add what your provider needs for the role claim. |
 | `CONSOLE_OIDC_ROLE_CLAIM` | `--oidc-role-claim` | `groups` | The ID token claim holding the user's groups or roles (a string or a list). |
-| `CONSOLE_OIDC_ROLE_MAP` | `--oidc-role-map` | empty | Claim values to console roles: `syncd-admins=admin,syncd-designers=designer`. **Since 0.5.0 every entry that matches adds its role** (in 0.4.1 the first match won), and a role can carry a scope: an environment (`syncd-prod-ops=operator@prod`) or engines (`hr-team=designer@engine:hr-1,hr-2`); without one it is on everything. Separate entries with `;` when values contain commas (group DNs). An entry that cannot be read stops the console at start. |
+| `CONSOLE_OIDC_ROLE_MAP` | `--oidc-role-map` | empty | Claim values to console roles: `syncd-admins=admin,syncd-designers=designer`. **Since 0.5.0 every entry that matches adds its role** (in 0.4.1 the first match won), and a role can carry a scope: an environment (`syncd-prod-ops=operator@prod`), engines (`hr-team=designer@engine:hr-1,hr-2`), or from 0.11.0 the people of a registry (`operator@registry:people`, a [steward](master-user-record.md#stewards)); without one it is on everything. Separate entries with `;` when values contain commas (group DNs). An entry that cannot be read stops the console at start. |
 | `CONSOLE_OIDC_DEFAULT_ROLE` | `--oidc-default-role` | unset | Role for users no mapping matches, with a scope if wanted (`viewer@test`); unset, they are refused. |
 | `CONSOLE_OIDC_USERNAME_CLAIM` | `--oidc-username-claim` | `preferred_username` | The claim used as the console username. Choose one the provider controls and does not reuse. From 0.10.0 a token without it is refused, and `email` (as the claim, or with the fallback below) is taken only when `email_verified` is true; up to 0.9.4, `email`, then `sub`, stood in when it was missing. |
 | `CONSOLE_OIDC_EMAIL_FALLBACK` | `--oidc-email-fallback` | off | New in 0.10.0. A token without the username claim is named by its `email`, when the provider marks it verified (`email_verified`). |
@@ -2601,7 +2849,7 @@ Signed HTTPS posts in JSON, Slack, Teams or PagerDuty format, added on the
 
 | Variable | Default | What |
 |---|---|---|
-| `CONSOLE_WEBHOOKS_ENABLED` | `true` | `false` queues and posts nothing. |
+| `CONSOLE_WEBHOOKS_ENABLED` | `true` | `false` queues and posts nothing, and stops watching the engines for changes of state. |
 | `CONSOLE_WEBHOOKS_ALLOWED_HOSTS` | empty (any host the address rules allow) | Hosts a webhook may go to: names, `*.suffix` or CIDR ranges, comma-separated. A host listed here may be on a private network. |
 | `CONSOLE_WEBHOOKS_BLOCK_PRIVATE_NETWORKS` | unset | Private addresses (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7). Unset: refused for webhooks saved from now on, while a webhook saved earlier keeps its address. `true`: refused for every webhook. `false`: allowed. |
 | `CONSOLE_WEBHOOKS_CA_FILE` | unset | PEM CA certificates receivers may use besides the public roots. Since 0.5.1 webhooks and the pre-publish hook go straight to the address that was checked, never through a proxy named by `HTTPS_PROXY` or `HTTP_PROXY`. |
@@ -2617,7 +2865,7 @@ Signed HTTPS posts in JSON, Slack, Teams or PagerDuty format, added on the
 | `CONSOLE_WEBHOOKS_ENDPOINT_BUDGET_SECONDS` | `20` | *(hidden)* Time one endpoint gets in a pass. |
 | `CONSOLE_WEBHOOKS_RETRY_INITIAL_SECONDS` | `60` | *(hidden)* The wait after the first failed try; doubled after each. |
 | `CONSOLE_WEBHOOKS_RETRY_MAX_SECONDS` | `3600` | *(hidden)* The longest wait between tries. |
-| `CONSOLE_WEBHOOKS_GIVE_UP_AFTER_SECONDS` | `86400` | *(hidden)* A delivery this old is given up (`failed`). |
+| `CONSOLE_WEBHOOKS_GIVE_UP_AFTER_SECONDS` | `86400` | *(hidden)* A delivery this old is given up (`failed`). From 0.12.0 only once it has been tried twice, or when it is twice as old. |
 | `CONSOLE_WEBHOOKS_KEEP_DAYS` | `14` | *(hidden)* Days delivered and failed deliveries are kept. |
 
 ### Escalation records
@@ -2634,6 +2882,13 @@ say.
 | `CONSOLE_CORRELATION_CSV_KEEP_DAYS` | `--correlation-csv-keep-days` | `30` | Days a CSV of correlation decisions is kept after its upload; one whose proposal still waits, or that is being applied, is kept. |
 | `CONSOLE_CORRELATION_DISMISSAL_GRACE_DAYS` | `--correlation-dismissal-grace-days` | `7` | Days a dismissal is kept once the escalation scans of its view no longer see its record waiting. Only in views an escalation route scans. |
 | `CONSOLE_ESCALATION_PASS_SECONDS` | `--escalation-pass-seconds` | `300` | *(hidden)* The longest an escalation pass runs; what is left waits for the next pass. |
+
+From 0.11.0 two more, for the [correlation workbench](master-user-record.md#correlation-workbench):
+
+| Variable | Flag | Default | What |
+|---|---|---|---|
+| `CONSOLE_CORRELATION_REJECTION_KEEP_DAYS` | `--correlation-rejection-keep-days` | `365` | Days a rejected suggestion is kept. Once it is gone, the suggestion is made again. |
+| `CONSOLE_CORRELATION_ASSIGNMENT_KEEP_DAYS` | `--correlation-assignment-keep-days` | `90` | Days somebody stays named as looking after a waiting record. A decision made in the console ends it sooner. |
 
 ### Pre-publish hook
 
@@ -2658,7 +2913,7 @@ packages recommend it; the console image has it). See
 
 | Variable | Default | What |
 |---|---|---|
-| `CONSOLE_CONFIG_GIT_URL` | unset | The repository: `https://...`, `ssh://git@...` (or `git@host:path`), or `file://`. Not plain `http://`. The console image cannot use `file://`. |
+| `CONSOLE_CONFIG_GIT_URL` | unset | The repository: `https://...`, `ssh://git@...` (or `git@host:path`), or `file://`. Not plain `http://`. The console image cannot use `file://`. A change is followed from 0.12.0; up to 0.11.0 a console that had its clone stayed on the old repository, and sent it a new token. |
 | `CONSOLE_CONFIG_GIT_BRANCH` | `main` | |
 | `CONSOLE_CONFIG_GIT_PATH` | `syncd.yaml` | The configuration file, a relative path inside the repository. |
 | `CONSOLE_CONFIG_GIT_ENV_PATH` | unset | A directory of environment files (`<name>.env.yaml`) in the repository. A file with a secret value is refused. |
@@ -2683,7 +2938,7 @@ page. See [Scheduled reports](reports-and-data-quality.md#scheduled-reports) and
 | `CONSOLE_REPORTS_RECIPIENT_DOMAINS` | empty (no e-mail) | Domains a scheduled report may be e-mailed to (`example.gov`, `*.mil`), comma-separated. Nothing is e-mailed without it. |
 | `CONSOLE_REPORTS_SHARE_DIR` | unset | A directory scheduled reports may be written to (a mounted share). |
 | `CONSOLE_REPORTS_MAX_ROWS` | `50000` | The most rows a scheduled report's file holds; the mail says when it was cut. |
-| `CONSOLE_REPORTS_MAX_BYTES` | `15728640` (15 MB) | *(hidden)* The largest file a scheduled report sends. |
+| `CONSOLE_REPORTS_MAX_BYTES` | `15728640` (15 MB) | *(hidden)* The largest file a scheduled report sends. From 0.12.0 it holds for governance reports too, and for files written to a share; a PDF also stops at 20,000 rows. |
 | `CONSOLE_REPORTS_POLL_SECONDS` | `300` | *(hidden)* How often due reports are looked for. |
 | `CONSOLE_REPORTS_MAX_PER_USER` | `20` | *(hidden)* Scheduled reports one account may own. |
 
@@ -2714,6 +2969,37 @@ set. See [E-mail](reports-and-data-quality.md#e-mail).
 Since 0.5.0 the SMTP client speaks SMTPS as well as STARTTLS, and AUTH LOGIN as well as
 AUTH PLAIN. The console also mails group reviewers (a computed group's `reviewers`)
 through the same relay, to the domains `CONSOLE_REPORTS_RECIPIENT_DOMAINS` allows.
+
+### The assistant { #assistant-settings }
+
+From 0.12.0, off by default. What the assistant does, what it sends and how to stop it are in
+[The assistant](assistant.md); the provider has to speak the Chat Completions protocol with
+function calling. A setting that cannot work makes the assistant unavailable, and nothing else:
+the console starts all the same.
+
+| Variable | Default | What |
+|---|---|---|
+| `SYNCD_ASSISTANT_ENABLED` | `false` | Turns it on. Nothing below has an effect, and nothing is sent, until then. |
+| `SYNCD_ASSISTANT_MODE` | `advice` | The most it may do: `advice` explains, `simulate` also prepares and simulates a change, `propose` also lets a person save or propose it. An administrator can lower it for all consoles on **Users**. |
+| `SYNCD_ASSISTANT_DOMAINS` | all | Where: `sync`, `governance`, `self` (a person's own access), comma-separated. |
+| `SYNCD_ASSISTANT_PROVIDER` | `openai_compatible` | The protocol. There is no other. |
+| `SYNCD_ASSISTANT_ENDPOINT` | unset | The one `https://` URL requests go to (`https://models.example.gov/v1/chat/completions`). |
+| `SYNCD_ASSISTANT_MODEL` | unset | The model's name at the provider. |
+| `SYNCD_ASSISTANT_API_KEY_FILE` | unset | A file holding the provider's key, read for every run. |
+| `SYNCD_ASSISTANT_CA_FILE` | unset | PEM CA certificates trusted for the endpoint besides the public roots, read at the start. |
+| `SYNCD_ASSISTANT_FREE_TEXT` | `false` | Whether people's own words may be sent. |
+| `SYNCD_ASSISTANT_MAX_CALLS` | `6` | Requests to the model in one run, retries included. |
+| `SYNCD_ASSISTANT_MAX_TOOLS` | `12` | Things the model may look up or prepare in one run. |
+| `SYNCD_ASSISTANT_TIMEOUT_SECS` | `90` | How long one run may take, 5 to 270. A proxy in front must wait as long. |
+| `SYNCD_ASSISTANT_MAX_PARALLEL` | `4` | Runs at once in one console; each person has one at a time. |
+| `SYNCD_ASSISTANT_DEPLOYMENT_PARALLEL` | `8` | Runs at once on all consoles of the database, 1 to 1024. The same on every console. |
+| `SYNCD_ASSISTANT_DAILY_TOKENS_PER_PERSON` | `500000` | Tokens one account may use in a day (UTC); `0` for no limit, or at least what one run sets aside: 61,440 with the defaults, and 2,048 more for each request `MAX_CALLS` allows above 6. |
+| `SYNCD_ASSISTANT_DAILY_TOKENS` | `5000000` | The same for all accounts together. |
+| `SYNCD_ASSISTANT_MAX_MODIFIES` | `100` | Entries a change may modify and still be saved from the assistant. |
+| `SYNCD_ASSISTANT_PROPOSAL_TTL_SECS` | `1800` | Seconds a review of a prepared change can be acted on. |
+| `SYNCD_ASSISTANT_RECEIPT_DAYS` | `7` | Days it is remembered, without its content, that a review was saved or ended. |
+
+In the chart most of them are [`console.assistant.*`](#helm-chart-values).
 
 ### The packaged console.env
 
@@ -2768,7 +3054,8 @@ CONSOLE_LISTEN=@LISTEN@
 #CONSOLE_OIDC_CLIENT_ID=syncd-console
 #CONSOLE_OIDC_CLIENT_SECRET_FILE=/etc/syncd/oidc-client-secret
 # Groups to roles; every entry that matches adds its role. A role can be limited to an
-# environment (operator@prod) or to engines (designer@engine:hr-1,hr-2); see
+# environment (operator@prod), to engines (designer@engine:hr-1,hr-2) or to an identity
+# registry's people (operator@registry:people); see
 # console/README.md, "Roles and scopes".
 #CONSOLE_OIDC_ROLE_MAP=syncd-admins=admin,syncd-operators=operator,syncd-prod-ops=operator@prod
 # The claim that names console accounts (default preferred_username). A token without
@@ -2952,6 +3239,28 @@ CONSOLE_LISTEN=@LISTEN@
 # The engines the repository is for; all when unset:
 #CONSOLE_CONFIG_GIT_ENGINES=dev
 
+# The assistant (docs/ASSISTANT.md): explains the configuration and prepares changes for a
+# person to confirm, by asking a language model. Off by default: nothing is sent, and
+# nothing below is looked at. Read "What leaves the console" there first.
+#SYNCD_ASSISTANT_ENABLED=true
+# What it may do at most: advice (read and explain), simulate or propose. An administrator
+# can lower it for every console of the database at once, or stop it, on the Users page or
+# with a command (docs/ASSISTANT.md, "Stopping it, on every console at once"):
+#SYNCD_ASSISTANT_MODE=advice
+# All of them when unset:
+#SYNCD_ASSISTANT_DOMAINS=sync,governance,self
+#SYNCD_ASSISTANT_ENDPOINT=https://models.example.gov/v1/chat/completions
+#SYNCD_ASSISTANT_MODEL=example-model
+# Read for every request: a new key is used from the next one on.
+#SYNCD_ASSISTANT_API_KEY_FILE=/etc/syncd/assistant-api-key
+# A private CA the provider uses (read at the start):
+#SYNCD_ASSISTANT_CA_FILE=/etc/syncd/assistant-ca.pem
+# Limits over all consoles of the database together, a day being UTC: requests at once,
+# and tokens for one person and in all (0 for no limit). The same on every console:
+#SYNCD_ASSISTANT_DEPLOYMENT_PARALLEL=8
+#SYNCD_ASSISTANT_DAILY_TOKENS_PER_PERSON=500000
+#SYNCD_ASSISTANT_DAILY_TOKENS=5000000
+
 # The license (docs/LICENSING.md): a file instead of an upload on the License page, for
 # an air-gapped host (`syncdctl license install FILE` sets this). Without a license the
 # console runs a 30-day evaluation, then a grace period, then blocks publishing.
@@ -2980,14 +3289,14 @@ The images (`ghcr.io/winllc/syncd` and `ghcr.io/winllc/syncd-console`) and the H
 (`oci://ghcr.io/winllc/charts/syncd`) run the same two programs with the settings on this
 page. This section is a reference for what differs; [Install](install.md) has the
 procedure. They are pushed to GHCR, signed, when a `v*` tag is built in the repository's
-`release` environment. The latest published images and chart are 0.10.0's
-(`ghcr.io/winllc/syncd:0.10.0`, `ghcr.io/winllc/syncd-console:0.10.0` and their `-fips`
-variants, for amd64 and arm64, and chart 0.10.0), signed with cosign, the images with SBOM
-attestations. Not every release published both: the 0.7.0 chart was not published (an
-artifact upload in the push-and-sign job failed on GitHub Actions' storage quota, just before
-the chart step), and neither were the 0.6.1 images and chart (that tag's `Container` run
-failed building the amd64 binaries). [Install](install.md#getting-the-release) lists what
-each release published.
+`release` environment. The latest published images and chart are 0.11.0's
+(`ghcr.io/winllc/syncd:0.11.0`, `ghcr.io/winllc/syncd-console:0.11.0` and their `-fips`
+variants, for amd64 and arm64, and chart 0.11.0), signed with cosign, the images with SBOM
+attestations. 0.12.0's are not published yet. Not every release published both: 0.10.1 published
+neither, the 0.7.0 chart was not published (an artifact upload in the push-and-sign job failed
+on GitHub Actions' storage quota, just before the chart step), and neither were the 0.6.1 images
+and chart (that tag's `Container` run failed building the amd64 binaries).
+[Install](install.md#getting-the-release) lists what each release published.
 
 The images are built for `linux/amd64` and `linux/arm64` (unless a release was built with
 the arm64 jobs switched off). The `<version>-fips` images, for the same platforms since
@@ -3088,12 +3397,16 @@ system. Their base images are pinned by digest.
 
 ### Helm chart values
 
-The chart's `values.yaml`, by key. The chart's version is the release's; `0.10.0` is the latest
-published. 0.5.5 adds `engine.startupProbe` and `engine.minReadySeconds`, and points the
-console's probes at `/livez`; 0.6.0 to 0.9.4 add no values and change no templates, and
-neither did 0.5.2 or 0.5.4. 0.10.0 adds `console.startupProbe` (and the console's startup probe
-in its template), raises the engine's memory request to its limit (`4Gi`, from `512Mi`) and the
-console's memory limit to `1Gi` (from `512Mi`), and ships five more alert rules.
+The chart's `values.yaml`, by key. The chart's version is the release's; `0.11.0` is the latest
+published. 0.12.0, not published yet, adds `console.assistant.*`,
+`console.terminationGracePeriodSeconds`, `networkPolicy.console.metricsPort` and
+`networkPolicy.console.extraEgress`, new alert rules, and a longer deadline for the registration
+Job; 0.10.2 and 0.11.0 change no value and no template. 0.5.5 adds `engine.startupProbe` and
+`engine.minReadySeconds`, and points the console's probes at `/livez`; 0.6.0 to 0.9.4 add no
+values and change no templates, and neither did 0.5.2 or 0.5.4. 0.10.0 adds
+`console.startupProbe` (and the console's startup probe in its template), raises the engine's
+memory request to its limit (`4Gi`, from `512Mi`) and the console's memory limit to `1Gi` (from
+`512Mi`), and ships five more alert rules.
 
 | Key | Default | What |
 |---|---|---|
@@ -3106,7 +3419,7 @@ console's memory limit to `1Gi` (from `512Mi`), and ships five more alert rules.
 | `engine.environment` | empty | The console environment the engine runs in, passed at each registration (`--environment`). Empty: a new engine runs in `default`, and a registered one keeps the environment it has. |
 | `engine.envFromSecret` | empty | A Secret whose keys become the engine's environment variables: the secrets the configuration refers to. |
 | `engine.env` | `[]` | More environment variables (`RUST_LOG`, `SYNCD_FIPS_MODE`, `AWS_*` for backups). |
-| `engine.serviceAccount.create`, `name`, `annotations` | `false`, empty, `{}` | Since 0.5.0. The engine pods' service account: none by default (the namespace's `default`), one of the chart's with `create: true` (`<fullname>-engine`, or `name`), or an existing one by `name`. What a vault role, IRSA or another workload identity is bound to. With `engine.ha.lease.kind: kubernetes` the chart makes one regardless. |
+| `engine.serviceAccount.create`, `name`, `annotations` | `false`, empty, `{}` | Since 0.5.0. The engine pods' service account: none by default (the namespace's `default`), one of the chart's with `create: true` (`<fullname>-engine`, or `name`), or an existing one by `name`. What a vault role, IRSA or another workload identity is bound to; EKS Pod Identity is not supported. With `engine.ha.lease.kind: kubernetes` the chart makes one regardless. |
 | `engine.configSigning.publicKey`, `existingConfigMap`, `existingSecret`, `key` | empty, empty, empty, `console-signing.pub` | Since 0.5.0. The console's configuration signing key (the PEM that `syncd-console admin config-signing-key` prints), inline or from a ConfigMap or a Secret, mounted at `/etc/syncd/config-signing/<key>`. It changes nothing by itself: the engine's file must name it in `engine.config_signing_keys`, with `require_signed_config: true` to refuse unsigned configurations. |
 | `engine.extraCaCertificates.configMap`, `secret` | empty | Since 0.5.0. CA certificates for connections to systems with a private CA: every key of the ConfigMap or Secret becomes a file under `/etc/syncd/ca`, for a connector's `ca_file`. |
 | `engine.extraVolumes`, `engine.extraVolumeMounts` | `[]` | More volumes on the engine's pod: a CSV inbox, a Kerberos keytab, secrets from a vault. |
@@ -3129,9 +3442,9 @@ console's memory limit to `1Gi` (from `512Mi`), and ships five more alert rules.
 | `engine.ha.snapshotEverySeconds` | `60` | `SYNCD_HA_SNAPSHOT_EVERY_SECS`. `300` before 0.5.0; an upgrade with `--reuse-values` keeps the old value. |
 | `engine.ha.antiAffinity` | `soft` | `soft` prefers two nodes; `hard` requires them. Ignored when `engine.affinity` is set. |
 | `engine.ha.podDisruptionBudget.enabled` | `true` | A drain evicts one engine at a time. |
-| `engine.metrics.job` | `syncd` | The `job` label the ServiceMonitor gives the engine's metrics, which the alert rules select by. |
+| `engine.metrics.job` | `syncd` | The `job` label the ServiceMonitor gives the engine's metrics, which the alert rules select by (`SyncdEngineDown`, and from 0.12.0 `SyncdEngineMissing`). |
 | `engine.metrics.serviceMonitor.enabled` | `false` | A ServiceMonitor for the Prometheus operator (`interval` `30s`, `labels`). |
-| `engine.metrics.prometheusRule.enabled` | `false` | The shipped alert rules as a PrometheusRule, with `labels` for the Prometheus `ruleSelector`. One release per Prometheus is enough. |
+| `engine.metrics.prometheusRule.enabled` | `false` | The shipped alert rules as a PrometheusRule, with `labels` for the Prometheus `ruleSelector`. One release per Prometheus is enough, as long as all of them have the same `engine.metrics.job`. From 0.12.0 enable it only with the ServiceMonitor: `SyncdEngineMissing` fires where no engine is scraped. |
 | `engine.nodeSelector`, `tolerations`, `affinity`, `podAnnotations` | empty | |
 | `console.replicas` | `1` | |
 | `console.serviceAccount.create`, `name`, `annotations` | `false`, empty, `{}` | Since 0.5.0. The service account of the console's pods and the registration Job, as `engine.serviceAccount`. |
@@ -3153,6 +3466,12 @@ console's memory limit to `1Gi` (from `512Mi`), and ships five more alert rules.
 | `console.extraVolumes`, `console.extraVolumeMounts` | `[]` | More volumes on the console's pod: a hook secret, a Git deploy key. |
 | `console.resources` | requests `100m` CPU, `128Mi`; limit `1Gi` | `512Mi` before 0.10.0. A governance import of the largest file accepted (200,000 rows of 20 columns) takes about 700 MiB above the console's idle size while it is read. |
 | `console.startupProbe.periodSeconds`, `failureThreshold` | `10`, `360` | New in 0.10.0. How long the console may take to start before Kubernetes restarts it: `/livez` is checked every `periodSeconds`, `failureThreshold` times (an hour). The console listens once its database is migrated, and a pod restarted during a migration starts it again. |
+| `console.terminationGracePeriodSeconds` | `45` | From 0.12.0. How long a stopping console may take to answer the requests under way (15 s), push the versions just saved to Git (10 s) and end (5 s) before it is killed. Kubernetes' own 30 seconds before. |
+| `console.assistant.enabled`, `mode`, `domains` | `false`, `advice`, empty (all) | From 0.12.0. [The assistant](#assistant-settings): whether it is on, the most it may do, and where. |
+| `console.assistant.endpoint`, `model` | empty | From 0.12.0. The provider's URL and the model's name. |
+| `console.assistant.existingSecret`, `existingSecretKey` | empty, `api-key` | From 0.12.0. A Secret of your own holding the provider's key, mounted as a file. A changed Secret is used without a restart. |
+| `console.assistant.ca.configMap`, `ca.secret`, `ca.key` | empty, empty, `ca.crt` | From 0.12.0. CA certificates for a provider with a private one. A change needs a restart. |
+| `console.assistant.deploymentParallel`, `dailyTokensPerPerson`, `dailyTokens` | empty (the console's defaults) | From 0.12.0. The limits over all replicas together. The other `SYNCD_ASSISTANT_*` settings go in `console.env`. |
 | `console.service.type`, `port` | `ClusterIP`, `8080` | |
 | `console.ingress.enabled` | `false` | An Ingress for the console, with `className`, `annotations`, `host` (`syncd.example.com`) and `tls`. |
 | `console.nodeSelector`, `tolerations`, `affinity`, `podAnnotations` | empty | |
@@ -3162,6 +3481,8 @@ console's memory limit to `1Gi` (from `512Mi`), and ships five more alert rules.
 | `networkPolicy.monitoringNamespaceSelector`, `monitoringPodSelector` | empty | Where Prometheus runs. Empty means from anywhere, for that port. |
 | `networkPolicy.ingressNamespaceSelector`, `ingressControllerSelector` | empty | Where the ingress controller runs. |
 | `networkPolicy.console.extraIngressFrom` | `[]` | More `from` entries for the console's port. |
+| `networkPolicy.console.metricsPort` | empty | From 0.12.0. The port of `CONSOLE_METRICS_LISTEN` (`9464`), admitted from the monitoring selectors. |
+| `networkPolicy.console.extraEgress` | `[]` | From 0.12.0. With `egress.enabled`: more egress rules for the console's pods alone, such as its identity provider or the assistant's model. |
 | `networkPolicy.passwordIngestFrom` | `[]` | With `engine.passwordIngest.enabled`: the `from` entries allowed to the ingest port, such as the domain controllers' range. Empty: from anywhere (agents still need a certificate the engine issued). |
 | `networkPolicy.egress.enabled` | `false` | Limit egress to DNS and the engine's control API, plus `egress.extra`. |
 | `networkPolicy.egress.extra` | `[]` | More egress rules, applied to all three: the sources and targets, the database, the identity provider, webhook receivers. |

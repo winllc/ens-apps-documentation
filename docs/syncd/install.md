@@ -61,11 +61,11 @@ The requirements for the [Helm chart](#install-with-helm) are listed with it.
 | **The source and target systems** | Network access from the engine's host to the databases and directories it reads and writes, and the accounts it uses. See [Connectors](connectors.md). |
 
 **Supported platforms.** The source repository's `docs/SUPPORT.md` ("Supported platforms at
-0.10.0", and "at 0.9.0" at the tag `v0.9.0`) gives, for each platform, the release file,
+0.12.0", and "at 0.9.0" at the tag `v0.9.0`) gives, for each platform, the release file,
 where it is built and what CI tests; 0.8.1 and 0.8.0 change none of it from 0.7.1, nor 0.7.1 from
 0.7.0, nor 0.7.0 from 0.6.1, 0.9.0 adds only that SQL Server 2019 and 2022 are tested as the
 registry of the [master user record](master-user-record.md) (stored procedures), and 0.9.1, 0.9.2,
-0.9.3, 0.9.4 and 0.10.0 change none of it from 0.9.0 (0.9.3 adds the Kerberos library to the
+0.9.3, 0.9.4 and 0.10.0 to 0.12.0 change none of it from 0.9.0 (0.9.3 adds the Kerberos library to the
 prerequisites above). Tested: the bundle and the `.deb` on Ubuntu 24.04 x86_64 (install,
 and the upgrade from the previous release, under systemd), the `.rpm` on Rocky Linux 9 x86_64 and
 aarch64 and the `.el8.rpm` on Rocky Linux 8 (the package's install, upgrade and removal, in a
@@ -169,7 +169,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
     is not GPG-signed (see below); its images and chart are signed with cosign. The source
     repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.9.4.
 
-!!! note "0.10.0, the latest release"
+!!! note "0.10.0"
     **0.10.0** (tag `v0.10.0`, commit `987581d`) brings the fixes of a full-stack audit of the
     engine, the console and its web UI, and of a follow-up review of the console's governance
     scopes: some protect data (a stop during a full read's deletes, a large group written in
@@ -183,13 +183,47 @@ the `.rpm` files and publishes the apt and dnf repositories.
     [Upgrading from 0.9.4 to 0.10.0](#upgrading-from-094-to-0100)). Its notes are
     `docs/releases/0.10.0.md`. It was published on 13 December 2026. Like the releases before
     it, it is not GPG-signed (see below); its images and chart are signed with cosign. The
-    source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.10.0. The examples
-    on this page name 0.10.0's files.
+    source repository's `docs/RELEASE-KEY.md` publishes no fingerprint at 0.10.0.
 
-!!! warning "0.5.0 to 0.10.0: unsigned, and no package repositories yet"
+!!! note "0.10.1 and 0.10.2"
+    **0.10.2** (tag `v0.10.2`, commit `021e3bd`) keeps deletes that a deletion threshold holds on
+    a streaming source across a restart, exports the deletes applied when a source stops, resumes
+    Active Directory delta reads from their checkpoint, and answers single calls to the engine
+    without a 40 ms wait. **0.10.1** (tag `v0.10.1`, commit `1775244`, 17 December 2026) adds to
+    `syncd correlation explain` what keeps a record from joining; its release runs were cancelled,
+    so it has notes and no files: take 0.10.2. Neither changes the store's format, the console's
+    database schema or the configuration (see
+    [Upgrading from 0.10.0 to 0.10.2](#upgrading-from-0100-to-0102)). 0.10.2 was published on 19
+    December 2026, not GPG-signed; its images and chart are signed with cosign.
+
+!!! note "0.11.0, the latest release published"
+    **0.11.0** (tag `v0.11.0`, commit `feca3d6`) holds a full read that finds more than half of a
+    source gone, learns what is normal for each source and target and can hold what is not
+    ([Change safety](change-safety.md#holding-unusual-changes)), and adds
+    [replay](replay.md), the source [assessment](assessment.md),
+    [relationships](relationships.md), [signed DSML packages](air-gap.md#signed-packages) and
+    syncd's [own registry](master-user-record.md#own-registry) of people with its stewards. The
+    store's format stays 2; the console's database goes from schema 66 to 75; settings are only
+    added. Read [Upgrading from 0.10.2 to 0.11.0](#upgrading-from-0102-to-0110) first:
+    simulations need the `operate` tier. Its notes are `docs/releases/0.11.0.md`. It was
+    published on 24 December 2026. Like the releases before it, it is not GPG-signed (see below);
+    its images and chart are signed with cosign. The source repository's `docs/RELEASE-KEY.md`
+    publishes no fingerprint at 0.11.0. The examples on this page name 0.11.0's files, the newest
+    that can be downloaded.
+
+!!! note "0.12.0, documented here and not published yet"
+    **0.12.0** (commit `aab2c74`) is not tagged or published at the time of writing, 26 December
+    2026: there is no bundle, package, image or chart of it, and a command that names its files
+    fails. These pages describe it with "from 0.12.0". It adds the [assistant](assistant.md),
+    holds every export until each source has been read once, takes the console's database from
+    schema 75 to 112, and fixes many faults, some of which need work after the upgrade: read
+    [Upgrading from 0.11.0 to 0.12.0](#upgrading-from-0110-to-0120) well before you upgrade. Its
+    notes are `docs/releases/0.12.0.md`.
+
+!!! warning "0.5.0 to 0.11.0: unsigned, and no package repositories yet"
     0.5.0, 0.5.1, 0.5.4, 0.5.5, 0.6.0, 0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0, 0.9.1, 0.9.2,
-    0.9.3, 0.9.4 and 0.10.0 are tagged (14, 15, 18, 19, 20, 20 and 26 November, and 1, 3, 6, 8,
-    9, 10, 11, 11 and 13 December 2026), and
+    0.9.3, 0.9.4, 0.10.0, 0.10.2 and 0.11.0 are tagged (14, 15, 18, 19, 20, 20 and 26 November,
+    and 1, 3, 6, 8, 9, 10, 11, 11, 13, 19 and 24 December 2026), and
     their files are on the portal's **Downloads** page and on the source
     repository's GitHub releases. They were built without the release signing key: there is no
     `SHA256SUMS.asc`, the `.rpm` files are not signed, and the apt and dnf repositories were not
@@ -198,7 +232,23 @@ the `.rpm` files and publishes the apt and dnf repositories.
     [Verifying a release](#verifying-a-release)), which shows that a file is complete, not who
     built it. From 0.5.5 the release job refuses to publish without the signing key unless the
     maintainers set the repository variable `ALLOW_UNSIGNED_RELEASE`; they did, for 0.5.5, 0.6.0,
-    0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0, 0.9.1, 0.9.2, 0.9.3, 0.9.4 and 0.10.0.
+    0.6.1, 0.7.0, 0.7.1, 0.8.0, 0.8.1, 0.9.0, 0.9.1, 0.9.2, 0.9.3, 0.9.4, 0.10.0, 0.10.2 and
+    0.11.0.
+
+    - **0.11.0** (24 December, tag `v0.11.0`, commit `feca3d6`) adds unusual-change baselines,
+      replay, the source assessment, relationships, signed DSML packages and syncd's own
+      registry; the store's format stays 2 and the console's database schema goes from 66 to 75.
+      Its GitHub release holds 31 files with its notes, and the images
+      `0.11.0` and `0.11.0-fips` for amd64 and arm64 and chart 0.11.0 are pushed and signed.
+
+    - **0.10.2** (19 December, tag `v0.10.2`, commit `021e3bd`) brings fixes to streaming
+      sources, held deletes and the console's forms; the store's format, the console's database
+      schema (66) and the configuration are unchanged. Its GitHub release holds 31 files with its
+      notes, and the images `0.10.2` and `0.10.2-fips` for amd64 and
+      arm64 and chart 0.10.2 are pushed and signed.
+
+    - **0.10.1** (17 December, tag `v0.10.1`, commit `1775244`) has a tag and a GitHub release
+      with its notes, and **no files**: its release runs were cancelled. Take 0.10.2 instead.
 
     - **0.10.0** (13 December, tag `v0.10.0`, commit `987581d`) brings the fixes of a full-stack
       audit and of a review of the governance scopes; the store's format stays 2 and the
@@ -322,8 +372,9 @@ the `.rpm` files and publishes the apt and dnf repositories.
     - **0.5.0 and 0.5.1.** Their GitHub releases, marked pre-release, were made by hand; 0.5.1's
       holds only the images' SPDX SBOMs, not the bundles or the packages.
 
-    The 0.10.0, 0.9.4, 0.9.3, 0.9.2, 0.9.1, 0.9.0, 0.8.1, 0.8.0, 0.7.1, 0.6.0, 0.5.5, 0.5.4,
-    0.5.2 and 0.5.1 images and charts, and the 0.7.0 images, are on ghcr.io, signed with cosign.
+    The 0.11.0, 0.10.2, 0.10.0, 0.9.4, 0.9.3, 0.9.2, 0.9.1, 0.9.0, 0.8.1, 0.8.0, 0.7.1, 0.6.0,
+    0.5.5, 0.5.4, 0.5.2 and 0.5.1 images and charts, and the 0.7.0 images, are on ghcr.io,
+    signed with cosign.
 
 | File | For |
 |---|---|
@@ -335,7 +386,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
 | `syncd-capture_<version>_amd64.deb`, `syncd-capture_<version>_arm64.deb`, `syncd-capture-<version>-1.x86_64.rpm`, `syncd-capture-<version>-1.aarch64.rpm`, `syncd-capture-<version>-1.el8.x86_64.rpm` | The password capture agent alone, for the directory servers' hosts (see [The capture agent's package](#the-capture-agents-package)). New in 0.5.0 |
 | `syncd-<version>.cdx.json`, `syncd-console-<version>.cdx.json`, `syncd-capture-<version>.cdx.json` | The software bill of materials of the engine, of the console and of the capture agent (CycloneDX JSON) |
 | `SHA256SUMS` | The checksums of every file above |
-| `SHA256SUMS.asc` | The release signing key's GPG signature over `SHA256SUMS`. Not in 0.5.0 to 0.10.0, which are unsigned |
+| `SHA256SUMS.asc` | The release signing key's GPG signature over `SHA256SUMS`. Not in 0.5.0 to 0.11.0, which are unsigned |
 | `sbom-syncd-<version>[-fips]-<arch>.spdx.json`, `sbom-syncd-console-<version>[-fips]-<arch>.spdx.json` | The SPDX bill of materials of each container image and platform, attached to the source repository's GitHub release (not on the **Downloads** page). Not in `SHA256SUMS`: each is also a signed attestation on its image. New in 0.5.0; none for 0.6.1, whose images were not published, and none on 0.7.0's or 0.8.0's GitHub release (their images carry them as attestations only); from 0.8.1 each release has all eight |
 | `TESTED-<version>.md` | What CI ran the release against, row by row with the results. On the source repository's GitHub release only, not in `SHA256SUMS` |
 
@@ -356,7 +407,7 @@ the `.rpm` files and publishes the apt and dnf repositories.
 
 ### Verifying a release
 
-New in 0.4.0. Check what you downloaded before you install it. For 0.5.0 to 0.10.0, which
+New in 0.4.0. Check what you downloaded before you install it. For 0.5.0 to 0.11.0, which
 are unsigned, only step 2 applies: it shows that each file is complete and matches the `SHA256SUMS`
 you downloaded with it, and the **Downloads** page shows each file's SHA-256 as well.
 
@@ -379,11 +430,11 @@ sha256sum -c SHA256SUMS --ignore-missing
 - **`.rpm` signatures.** From 0.5.0 the `.rpm` files of a signed release carry the same key's
   signature, which `dnf` checks when it installs from the repository. To check a downloaded
   file: `sudo rpm --import syncd-release.asc && rpm -K syncd-*.rpm` (`digests signatures OK`).
-  The `.rpm` files of 0.5.0 to 0.10.0 carry no signature.
+  The `.rpm` files of 0.5.0 to 0.11.0 carry no signature.
 - **A release without `SHA256SUMS.asc`** was published without the signing key (the release
-  workflow's summary says so), as 0.5.0 to 0.10.0 were. Its checksums still show that a file is
+  workflow's summary says so), as 0.5.0 to 0.11.0 were. Its checksums still show that a file is
   complete, not who built it.
-- **The bundle alone:** `sha256sum -c syncd-0.10.0-linux-x86_64.tar.gz.sha256`. Inside the bundle,
+- **The bundle alone:** `sha256sum -c syncd-0.11.0-linux-x86_64.tar.gz.sha256`. Inside the bundle,
   every file is listed in `MANIFEST.sha256`, and the installer checks the release against it
   before it copies anything, so a damaged archive is refused even without these steps.
 - **SBOMs.** The two CycloneDX files list the crates and the web console's packages each
@@ -413,10 +464,11 @@ chart, and attached the images' SPDX SBOMs. Its run for `v0.9.2` took `main`'s b
 for `v0.9.0` did, and its run for `v0.9.3` built the binaries itself; each pushed and signed its
 release's images, their FIPS variants and the chart, and attached the images' SPDX SBOMs. Its
 runs for `v0.9.4` and `v0.10.0` do the same for 0.9.4 and 0.10.0, building the binaries
-themselves: the newest images and chart are 0.10.0's (see the note on 0.10.0 in
-[Getting the release](#getting-the-release)). From 0.9.3 the engine's image also carries
-the system's Kerberos library, for SQL Server's
-[Windows authentication](#sql-server-with-windows-authentication-kerberos).
+themselves. The images and charts of 0.10.2 and 0.11.0 are published and signed as well; 0.10.1
+has none. The newest are 0.11.0's (see the notes in [Getting the
+release](#getting-the-release)). From 0.9.3 the engine's image also carries the system's
+Kerberos library, for SQL Server's [Windows
+authentication](#sql-server-with-windows-authentication-kerberos).
 
 | What | Where |
 |---|---|
@@ -424,8 +476,8 @@ the system's Kerberos library, for SQL Server's
 | The console's image | `ghcr.io/winllc/syncd-console:<version>` (with the web UI, `git` and `ssh`), and `<version>-fips` |
 | The Helm chart | `oci://ghcr.io/winllc/charts/syncd`, version `<version>` |
 
-- **Tags.** Each release is tagged with its version, for example `0.10.0`, and its FIPS variant
-  `0.10.0-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
+- **Tags.** Each release is tagged with its version, for example `0.11.0`, and its FIPS variant
+  `0.11.0-fips`. There is no `latest`. The chart's version and `appVersion` are the release's.
 - **Platforms.** A tag holds `linux/amd64` and `linux/arm64`, unless the release was built with
   `ARM64_RUNNERS` set to `false`. `docker buildx imagetools inspect
   ghcr.io/winllc/syncd:<version>` lists a tag's platforms. From 0.5.0 the `-fips` tags are built
@@ -452,7 +504,7 @@ the system's Kerberos library, for SQL Server's
 
 ```bash
 # A tag's digest (the image index: every platform)
-docker buildx imagetools inspect ghcr.io/winllc/syncd:0.10.0
+docker buildx imagetools inspect ghcr.io/winllc/syncd:0.11.0
 
 # The image's signature, and its SBOM attestations
 cosign verify ghcr.io/winllc/syncd@<digest> \
@@ -476,10 +528,10 @@ the images (see [Air-gapped clusters](#air-gapped-clusters)).
 **Images you build yourself**, from the source repository:
 
 ```bash
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.10.0 .
-docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.10.0 .
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.11.0 .
+docker build -f deploy/container/Dockerfile --target console -t registry.example.com/syncd-console:0.11.0 .
 # The FIPS variant
-docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.10.0-fips \
+docker build -f deploy/container/Dockerfile --target engine -t registry.example.com/syncd:0.11.0-fips \
   --build-arg FEATURES=syncd/fips,syncd-console/fips .
 ```
 
@@ -510,13 +562,13 @@ production.
 ## Install from the bundle
 
 ```bash
-sha256sum -c syncd-0.10.0-linux-x86_64.tar.gz.sha256
-tar -xzf syncd-0.10.0-linux-x86_64.tar.gz
-sudo ./syncd-0.10.0-linux-x86_64/install.sh --local-database
+sha256sum -c syncd-0.11.0-linux-x86_64.tar.gz.sha256
+tar -xzf syncd-0.11.0-linux-x86_64.tar.gz
+sudo ./syncd-0.11.0-linux-x86_64/install.sh --local-database
 ```
 
-On aarch64, use `syncd-0.10.0-linux-aarch64.tar.gz`. For FIPS mode, use
-`syncd-0.10.0-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.10.0-linux-aarch64-fips.tar.gz`)
+On aarch64, use `syncd-0.11.0-linux-aarch64.tar.gz`. For FIPS mode, use
+`syncd-0.11.0-linux-x86_64-fips.tar.gz` (or, from 0.5.0, `syncd-0.11.0-linux-aarch64-fips.tar.gz`)
 and add `--fips`.
 
 `install.sh` runs `bin/syncdctl install` with the options you give it. On a host where syncd is
@@ -581,7 +633,7 @@ already has syncd; use `syncdctl upgrade` there.
 6. Issues the control API's certificates from a CA of the host's own, in `/etc/syncd/pki`. The
    engine and the console talk to each other over mutual TLS, even on loopback.
 7. Installs the systemd units, enables and starts both services, and waits for both to be
-   healthy (120 seconds; `SYNCD_HEALTH_TIMEOUT` changes it).
+   healthy (120 seconds, and from 0.12.0 10 minutes; `SYNCD_HEALTH_TIMEOUT` changes it).
 8. Registers the engine in the console, as `local` at `127.0.0.1:7443`.
 
 At the end it prints the console's address and the `admin` account's one-time password (see
@@ -605,9 +657,9 @@ left as they are.
 ## Install from a package
 
 ```bash
-sudo apt install ./syncd_0.10.0_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.10.0_arm64.deb)
-sudo dnf install ./syncd-0.10.0-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.10.0-1.aarch64.rpm)
-sudo dnf install ./syncd-0.10.0-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
+sudo apt install ./syncd_0.11.0_amd64.deb            # Debian, Ubuntu (arm64: syncd_0.11.0_arm64.deb)
+sudo dnf install ./syncd-0.11.0-1.x86_64.rpm         # RHEL, Rocky, Alma 9+, Fedora (aarch64: syncd-0.11.0-1.aarch64.rpm)
+sudo dnf install ./syncd-0.11.0-1.el8.x86_64.rpm     # RHEL, Rocky, Alma 8
 sudo syncdctl install --local-database              # or --database-url ...
 ```
 
@@ -633,7 +685,7 @@ release published with the signing key and with GitHub Pages set up; until then 
 answers 404 (see [Getting the release](#getting-the-release)).
 
 !!! warning "Not published yet"
-    0.5.0 to 0.10.0 were released without the signing key, so no repository has been published
+    0.5.0 to 0.11.0 were released without the signing key, so no repository has been published
     and the commands below do not work yet. Install and upgrade from the files on the portal's
     **Downloads** page, as in [Install from a package](#install-from-a-package).
 
@@ -676,9 +728,9 @@ servers people change their passwords in (OpenLDAP, 389 Directory Server). It is
 engine's host, and the bundle's `install.sh` is not for a directory server:
 
 ```bash
-sudo apt install ./syncd-capture_0.10.0_amd64.deb       # from the repositories, once published: apt install syncd-capture
-sudo dnf install ./syncd-capture-0.10.0-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
-                                                       # RHEL 8: ./syncd-capture-0.10.0-1.el8.x86_64.rpm
+sudo apt install ./syncd-capture_0.11.0_amd64.deb       # from the repositories, once published: apt install syncd-capture
+sudo dnf install ./syncd-capture-0.11.0-1.x86_64.rpm    # from the repositories, once published: dnf install syncd-capture
+                                                       # RHEL 8: ./syncd-capture-0.11.0-1.el8.x86_64.rpm
 ```
 
 It installs the agent (`/usr/bin/syncd-capture`), a sample `/etc/syncd-capture/capture.conf`
@@ -756,8 +808,9 @@ sudo systemctl restart syncd-console
   wait up to the client timeout or fail: a connection limit per address in a proxy in front
   (nginx `limit_conn`) stops many slow clients from one place.
 - **`syncdctl`'s health check.** From 0.5.1, with `CONSOLE_TLS_CERT` set, `syncdctl` checks the
-  console's health over HTTPS on this host (`https://127.0.0.1:8443/healthz` here) when an
-  upgrade, a rollback, a restore or another command restarts it. It does not check the
+  console's health over HTTPS on this host (`https://127.0.0.1:8443/healthz` here; from 0.12.0
+  `/livez`, so a background task that has stopped is a warning and does not roll an upgrade
+  back) when an upgrade, a rollback, a restore or another command restarts it. It does not check the
   certificate, which names the public address: the check sends nothing but the request, to this
   host. 0.5.0's `syncdctl` asked over plain HTTP, which a console serving HTTPS does not answer.
 - **Health.** Since 0.5.5 `/healthz` answers `ok`, or 503 naming each background task (the mail
@@ -768,7 +821,8 @@ sudo systemctl restart syncd-console
 - **Metrics.** From 0.10.0, with `CONSOLE_METRICS_LISTEN` (an address of its own, not the
   engine's `api.metrics_listen` on the same host), the console serves `/metrics` there, in plain HTTP and Prometheus' text format: its requests by route,
   method and status with their time, its database pool and its background tasks (see
-  [Operator guide](operator-guide.md#monitoring)).
+  [Operator guide](operator-guide.md#monitoring)). From 0.12.0 the shipped alert rules watch it
+  too: have Prometheus scrape it in a job called `syncd-console`.
 - **Request ids.** From 0.10.0 every response carries `x-request-id` (the one nginx or another
   proxy sent, when it is a plain token, else a new one), and every line logged while a request
   is served names it (`request{id=...}`). `CONSOLE_ACCESS_LOG=true` adds one line per request.
@@ -840,8 +894,11 @@ live status stream (server-sent events). From 0.5.0 it also sends HSTS (`max-age
 has commented lines for certificate sign-in through the proxy. From 0.10.0 it has a location of
 its own for a manual system's CSV import (`/api/v1/governance/systems/<id>/import`), which takes
 bodies up to 64 MiB, passes them on as they come rather than holding them in a file first, and
-waits up to 10 minutes for the answer. A host that copied 0.9.4's file keeps it: copy the new one,
-or add the location by hand, to import files over 2 MB.
+waits up to 10 minutes for the answer. From 0.12.0 it has one more, for the comparison on an
+engine's **Parity** page (`/api/v1/engines/<id>/parity`): bodies up to 32 MiB, which the console
+accepts, and 10 minutes for the answer; with certificate sign-in through nginx, uncomment its
+`X-SSL-Client-Cert` line too. An upgrade does not change the file a host copied: copy the new one,
+or add the locations by hand, for requests over 2 MB.
 
 **4. Tell the console about the proxy** in `/etc/syncd/console.env`, then restart it:
 
@@ -902,9 +959,9 @@ are refused, and so is one that breaks the password rule: the console does not s
 If the account locked, or the password is lost, issue a new one-time password on the host:
 
 ```bash
-sudo runuser -u syncd-console -- env -C / \
-  $(sudo grep -E '^[A-Za-z_][A-Za-z0-9_]*=' /etc/syncd/console.env) \
-  CONSOLE_DATA_DIR=/var/lib/syncd/console \
+sudo systemd-run --wait --pipe --collect \
+  -p User=syncd-console -p Group=syncd-console -p EnvironmentFile=/etc/syncd/console.env \
+  -E CONSOLE_DATA_DIR=/var/lib/syncd/console \
   /opt/syncd/current/bin/syncd-console admin reset-password --user admin
 ```
 
@@ -1000,8 +1057,9 @@ less than 60 days left, and when it has expired. See
 ## Control API access
 
 New in 0.5.0. Every call to the engine's control API belongs to a tier, each including the one
-before: `read` (status, lists, simulations, reports), `operate` (runs, approvals, dead-letter
-actions, joins, backups and HA snapshots, revealing values), and `configure` (applying a
+before: `read` (status, lists, reports; up to 0.10.2 simulations too), `operate` (runs, approvals,
+dead-letter actions, joins, backups and HA snapshots, revealing values, and from 0.11.0
+simulations, comparisons of join rules and replays), and `configure` (applying a
 configuration). Setting passwords through the API (`syncd password set`, adding or binding a
 capture agent) needs `passwords` on top of `operate`, which no certificate has by default; on the
 engine's host, `sudo syncd password ...` goes through the control socket, which may. From 0.7.0
@@ -1023,7 +1081,11 @@ does.
 `api.access` in `engine.yaml` names which
 client certificate (by common name, or a `uri:` subject alternative name) has which tier; the
 settings are in [Configuration](configuration.md#control-api-api), and the reasons in
-[Security](security.md#the-engine-control-api).
+[Security](security.md#the-engine-control-api). Two more settings of the `api` section belong
+beside it: from 0.11.0 `api.access.approvers`, who may approve a decision that needs
+[two approvers](configuration.md#approvers), and from 0.12.0 `api.probe_paths`, the directories
+from which a configuration that is not applied yet
+[may be tried](configuration.md#probe-paths).
 
 | Install | Access | What it means |
 |---|---|---|
@@ -1279,10 +1341,14 @@ console:
 Then install:
 
 ```bash
-helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.10.0 \
+helm install syncd oci://ghcr.io/winllc/charts/syncd --version 0.11.0 \
   --namespace syncd -f syncd-values.yaml --wait
 ```
 
+Charts 0.10.2 and 0.11.0 change nothing in chart 0.10.0 but their version, their `appVersion` and
+comments in `values.yaml`; chart 0.10.1 was not published. Chart 0.12.0, not published yet, adds
+the values marked so below, new alert rules, and a longer deadline for the
+registration Job (see [Upgrading from 0.11.0 to 0.12.0](#upgrading-from-0110-to-0120)).
 Chart 0.10.0 changes values and templates (`git diff v0.9.4 v0.10.0 -- deploy/helm`): the
 engine requests the 4Gi of memory it is limited to (512Mi before), the console's memory limit is
 1Gi (512Mi before), the console gets a startup probe (`console.startupProbe`), and the alert rules
@@ -1394,10 +1460,12 @@ kubectl -n syncd exec deploy/syncd-console -- syncd-console admin reset-password
 | `console.newMasterKey` | `false` | Starts the console and the registration Job with a new master key when the old one is lost (see [The master key Secret](operator-guide.md#the-master-key-secret)). For one upgrade only |
 | `console.resources` | Requests 100m CPU and 128Mi; memory limit 1Gi | The console's pods. The limit is 1Gi from chart 0.10.0 (512Mi before): a governance import of the largest file accepted takes about 700 MiB above the console's idle size while it is read |
 | `console.startupProbe.periodSeconds`, `.failureThreshold` | `10`, `360` | New in chart 0.10.0: how long the console may take to start (an hour by default) before Kubernetes restarts it. The console listens once its database is migrated, and a pod restarted during a migration starts it again |
+| `console.terminationGracePeriodSeconds` | `45` | New in chart 0.12.0: how long a stopping console has to answer the requests under way, push the versions just saved to Git and end |
+| `console.assistant.*` | Off | New in chart 0.12.0: the [assistant](assistant.md)'s provider, key, mode and limits (see [Helm chart values](configuration.md#helm-chart-values)). `console.env` takes its other `SYNCD_ASSISTANT_*` settings |
 | `console.nodeSelector`, `.tolerations`, `.affinity`, `.podAnnotations` | | Scheduling, annotations |
 | `console.service.type`, `.port` | `ClusterIP`, `8080` | The console's Service: HTTP, or HTTPS with `console.tls` |
 | `console.ingress.enabled`, `.className`, `.annotations`, `.host`, `.tls` | `false`, , `{}`, `syncd.example.com`, `[]` | An Ingress for one host, path `/` |
-| `networkPolicy.*` | Off | [NetworkPolicies](#networkpolicies). `networkPolicy.passwordIngestFrom` (new in 0.4.1): who may reach the ingest port |
+| `networkPolicy.*` | Off | [NetworkPolicies](#networkpolicies). `networkPolicy.passwordIngestFrom` (new in 0.4.1): who may reach the ingest port. New in chart 0.12.0: `networkPolicy.console.metricsPort` (empty) and `networkPolicy.console.extraEgress` (`[]`) |
 | `pki.days` | `3650` | How long the CA and the certificates the chart issues are valid |
 | `pki.existingSecret` | | The control API's certificates from a Secret of your own instead of the chart's (`ca.crt`, `engine.crt`, `engine.key`, `console.crt`, `console.key`; see [GitOps](#gitops)). New in 0.5.1 |
 
@@ -1488,6 +1556,9 @@ The console's Service is plain HTTP on 8080, unless the console has its own cert
           nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
           nginx.ingress.kubernetes.io/proxy-body-size: 64m
     ```
+
+    They also cover what 0.12.0 adds: parity comparisons of up to 32 MiB, and the
+    [assistant](assistant.md), one of whose answers can take 90 seconds.
 
     These are a suggestion that mirrors the shipped nginx configuration; the chart's CI test does
     not use an Ingress.
@@ -1587,7 +1658,8 @@ same directory serves a `scim` connector's `connection.tls.ca_file` and `engine.
 New in 0.5.0. By default the chart names no service account, and the engine, the console and the
 registration Job run as the namespace's `default` account, as before. Give them their own when a
 workload identity is bound to one (an IAM role through IRSA, a vault role, a Google service
-account):
+account). EKS Pod Identity is not supported: the engine does not read what it sets, and would go
+on to the node's role.
 
 ```yaml
 engine:
@@ -1696,7 +1768,9 @@ kind's does not, so the chart's CI test checks the objects, not the isolation.
   `ipBlock` for the domain controllers; from anywhere while it is empty). New in 0.4.1.
 - **The console** accepts its port (8080) from `networkPolicy.ingressNamespaceSelector` and
   `ingressControllerSelector`, plus `networkPolicy.console.extraIngressFrom` (more `from`
-  entries, an `ipBlock` for instance); from anywhere while all are empty.
+  entries, an `ipBlock` for instance); from anywhere while all are empty. From chart 0.12.0
+  `networkPolicy.console.metricsPort` (9464, say, for `CONSOLE_METRICS_LISTEN=0.0.0.0:9464` in
+  `console.env`) also admits its metrics from the monitoring selectors above.
 - **The registration Job** accepts nothing.
 
 ```yaml
@@ -1727,6 +1801,9 @@ networkPolicy:
       - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } }]
         ports: [{ port: 443, protocol: TCP }]           # the identity provider, webhooks, SCIM, Entra, S3
 ```
+
+From chart 0.12.0, `networkPolicy.console.extraEgress` takes the same rules for the console's pods
+alone: its identity provider, or the assistant's model.
 
 With egress closed, also allow:
 
@@ -1760,7 +1837,11 @@ packages ship) as a PrometheusRule. The labels are whatever your Prometheus's
 label to `engine.metrics.job` (`syncd`), and the rules are rendered with that job, so
 `SyncdEngineDown` fires for the engine the ServiceMonitor scrapes. Change `engine.metrics.job` if
 `syncd` is taken; the rules follow. With several releases scraped by one Prometheus, enable the
-PrometheusRule on one of them: its rules match every engine. See
+PrometheusRule on one of them: its rules match every engine. From chart 0.12.0 give those releases
+the same `engine.metrics.job`, since `SyncdEngineDown` and the new `SyncdEngineMissing` watch that
+one name, and enable the PrometheusRule only together with the ServiceMonitor: without an engine
+to scrape, `SyncdEngineMissing` fires. The ServiceMonitor does not cover the console's metrics:
+scrape those with a PodMonitor or a job of your own called `syncd-console`. See
 [Monitoring on Kubernetes](operator-guide.md#monitoring-on-kubernetes).
 
 #### Control API access on Kubernetes { #control-api-access-on-kubernetes }
@@ -1799,7 +1880,7 @@ the passive engine of a pair pulls snapshots with).
     ```bash
     kubectl -n syncd exec deploy/syncd-console -- syncd-console admin config-signing-key |
       sed -n '/BEGIN PUBLIC KEY/,/END PUBLIC KEY/p' > console-signing.pub
-    helm upgrade syncd oci://ghcr.io/winllc/charts/syncd --version 0.6.0 -n syncd --reuse-values \
+    helm upgrade syncd oci://ghcr.io/winllc/charts/syncd --version <version> -n syncd --reuse-values \
       --set-file engine.configSigning.publicKey=console-signing.pub
     ```
 
@@ -1817,7 +1898,7 @@ suits GitOps:
 
 ```bash
 kubectl -n syncd create secret generic syncd-license --from-file=license.lic=L-0001.lic
-helm upgrade syncd oci://ghcr.io/winllc/charts/syncd --version 0.6.0 -n syncd --reuse-values \
+helm upgrade syncd oci://ghcr.io/winllc/charts/syncd --version <version> -n syncd --reuse-values \
   --set console.license.existingSecret=syncd-license
 ```
 
@@ -1939,7 +2020,7 @@ with two engine processes on one host, not on a cluster.
 #### An active/passive pair { #an-active-passive-pair }
 
 ```bash
-helm upgrade syncd oci://ghcr.io/winllc/charts/syncd -n syncd --reuse-values \
+helm upgrade syncd oci://ghcr.io/winllc/charts/syncd --version <version> -n syncd --reuse-values \
   --set engine.ha.enabled=true
 ```
 
@@ -1999,7 +2080,7 @@ New in 0.5.0. `engine.ha.lease.kind: kubernetes` keeps the pair's lease in a
 availability no longer depends on the console's database:
 
 ```bash
-helm upgrade syncd oci://ghcr.io/winllc/charts/syncd -n syncd --reuse-values \
+helm upgrade syncd oci://ghcr.io/winllc/charts/syncd --version <version> -n syncd --reuse-values \
   --set engine.ha.enabled=true --set engine.ha.lease.kind=kubernetes
 kubectl -n syncd get lease syncd -o yaml     # holderIdentity, renewTime, leaseTransitions
 ```
@@ -2032,8 +2113,8 @@ kubectl -n syncd get lease syncd -o yaml     # holderIdentity, renewTime, leaseT
 
 ```yaml
 image:
-  engine: { tag: 0.10.0-fips }
-  console: { tag: 0.10.0-fips }
+  engine: { tag: 0.11.0-fips }
+  console: { tag: 0.11.0-fips }
 engine:
   env:
     - { name: SYNCD_FIPS_MODE, value: "true" }
@@ -2054,6 +2135,28 @@ FIPS mode with the console. Custom functions in WebAssembly are refused in FIPS 
 helm upgrade syncd oci://ghcr.io/winllc/charts/syncd --version X.Y.Z \
   --namespace syncd -f syncd-values.yaml --wait
 ```
+
+- **Always give `--version`,** also to change a single setting: then it is the version you run
+  (`helm list -n syncd` shows it after `syncd-`), as the commands on this page with `<version>`
+  mean. Without it Helm takes the newest chart of the registry, and with it a newer engine and a
+  console that migrates its database, which `helm rollback` does not undo. `--reuse-values` keeps
+  the values, not the chart's version.
+- **Without a values file,** upgrade with `--reset-then-reuse-values` (Helm 3.14 or newer): it
+  keeps your values and takes the new chart's defaults for the rest. `--reuse-values` keeps the
+  old chart's defaults, without the settings the new chart brings: use it for a change of setting
+  on the same version.
+- **`--timeout 70m`** where the new release migrates the console's database, as 0.11.0 and 0.12.0
+  do. Helm waits for the registration Job, which waits for the console, and gives up after 5
+  minutes by default. The upgrade goes on by itself then. Up to chart 0.11.0 the Job has 15
+  minutes; from chart 0.12.0 as long as `console.startupProbe` allows and 5 minutes more. What to
+  do when Helm gave up is in
+  [Upgrading from 0.11.0 to 0.12.0](#upgrade-0120-run).
+- **Open files.** The engine keeps all of its store's files open, some 16 per gigabyte. A
+  container has the limit its runtime gives it, often 1024, and at the limit the engine stops
+  writing and cannot start again. For a store over about 40 GB, raise the container runtime's
+  limit on the nodes (`LimitNOFILE=` of the containerd or CRI-O service): Kubernetes has no
+  setting for it. From 0.12.0 the engine warns at its start below 8192, and
+  `SyncdOpenFilesNearLimit` fires at 80 %.
 
 Unlike `syncdctl upgrade`, the chart takes no backup and does not roll back by itself. Back up
 first (see [Backups on Kubernetes](availability-and-sizing.md#backups-on-kubernetes)):
@@ -2076,7 +2179,11 @@ a large store and a release whose notes say it migrates the store; `engine.minRe
 a new engine pod stay ready that long before it counts as available). From chart 0.10.0 the
 console has a startup probe too (`console.startupProbe`, an hour by default), since it listens
 only once its database is migrated. `helm rollback` and its limits are in [Rollback](#rollback). What changes
-from chart 0.9.4 to chart 0.10.0 is in
+from chart 0.11.0 to chart 0.12.0 is in
+[Upgrading from 0.11.0 to 0.12.0](#upgrading-from-0110-to-0120), from chart 0.10.2 to chart 0.11.0
+in [Upgrading from 0.10.2 to 0.11.0](#upgrading-from-0102-to-0110), from chart 0.10.0 to chart
+0.10.2 in [Upgrading from 0.10.0 to 0.10.2](#upgrading-from-0100-to-0102), from chart 0.9.4 to
+chart 0.10.0 in
 [Upgrading from 0.9.4 to 0.10.0](#upgrading-from-094-to-0100), from chart 0.9.3 to chart 0.9.4 in
 [Upgrading from 0.9.3 to 0.9.4](#upgrading-from-093-to-094), from chart 0.9.2 to chart 0.9.3 in
 [Upgrading from 0.9.2 to 0.9.3](#upgrading-from-092-to-093), from chart 0.9.1 to chart 0.9.2 in
@@ -2122,15 +2229,15 @@ the console Secret alone loses the master key (see
 ### Air-gapped clusters
 
 1. On a connected host, get the chart: `helm pull oci://ghcr.io/winllc/charts/syncd --version
-   0.10.0` gives `syncd-0.10.0.tgz`. Verify it and the images with cosign there (see
+   0.11.0` gives `syncd-0.11.0.tgz`. Verify it and the images with cosign there (see
    [Verifying the images and the chart](#verifying-the-images-and-the-chart)).
-2. Copy `ghcr.io/winllc/syncd:0.10.0` and `ghcr.io/winllc/syncd-console:0.10.0` (or the `-fips`
+2. Copy `ghcr.io/winllc/syncd:0.11.0` and `ghcr.io/winllc/syncd-console:0.11.0` (or the `-fips`
    tags) into your registry, for example with `skopeo copy --all` (every platform) or `docker
    pull`, `docker tag` and `docker push`. The chart uses no other image.
 3. Install from the file, with your registry:
 
 ```bash
-helm install syncd ./syncd-0.10.0.tgz --namespace syncd -f syncd-values.yaml \
+helm install syncd ./syncd-0.11.0.tgz --namespace syncd -f syncd-values.yaml \
   --set image.engine.repository=registry.example.gov/winllc/syncd \
   --set image.console.repository=registry.example.gov/winllc/syncd-console
 ```
@@ -2325,6 +2432,452 @@ On Kubernetes, the keytab and a `krb5.conf` come in from one Secret, through
 On Kubernetes, upgrade with `helm upgrade` (see [Upgrade with Helm](#helm-upgrade)). On a host,
 upgrade as in [Bundle installs](#bundle-installs) or [Package installs](#package-installs). Read
 what changes first.
+
+### Upgrading from 0.11.0 to 0.12.0
+
+!!! note "Not published yet"
+    0.12.0 (commit `aab2c74`) is not tagged or published at the time of writing, 26 December
+    2026: there is no bundle, package, image or chart to download. This section is for reading
+    ahead, and for the day it is published.
+
+Work through the lists below in their order. They follow `docs/releases/0.12.0.md`
+("Upgrading"). **From 0.10.x you can go to 0.12.0 directly, without installing 0.11.0**: do what
+[Upgrading from 0.10.2 to 0.11.0](#upgrading-from-0102-to-0110) says too, with one backup and one
+restart for both (from 0.10.0 or 0.10.1, also
+[Upgrading from 0.10.0 to 0.10.2](#upgrading-from-0100-to-0102)). The step from 0.10.0 and the
+step from 0.11.0 are both tested on an engine and a console with data in them, back and up again.
+
+- **Formats.** The store's format stays 2, and the engine starts on what 0.10.0 left. The
+  console's database goes from **schema 75 (66 in 0.10.x) to 112**. The 37 migrations add tables
+  and columns and build indexes: 19 on small tables, and 30 on tables that grow with the number
+  of people or events, those without blocking writes. No existing row is rewritten. The console
+  answers only once they are done, and how long that takes on a large database **was not
+  measured**. A console stopped meanwhile goes on with the work at its next start.
+- **Settings are only added:** `api.probe_paths` in the engine's configuration, the
+  `SYNCD_ASSISTANT_*` settings of the console, and the chart values listed under
+  [Helm chart values](configuration.md#helm-chart-values).
+
+What concerns you:
+
+| You use | Read, besides the lists for everybody |
+|---|---|
+| Kubernetes, your own copy of the alert rules or of the nginx file, S3 backups | [The upgrade itself](#upgrade-0120-run) and [Deployment files](#upgrade-0120-files) |
+| Active Directory or another LDAP directory, SCIM, Entra ID, REST | [Sources](#upgrade-0120-sources), [Targets, groups and grants](#upgrade-0120-targets) |
+| DSML or CSV files, SQL databases, MongoDB, Debezium | [Sources](#upgrade-0120-sources), [Targets, groups and grants](#upgrade-0120-targets) |
+| Computed groups, access grants, an `identity` ledger, sensitive attributes, golden tests | [Before the upgrade](#upgrade-0120-before), [Targets, groups and grants](#upgrade-0120-targets) |
+| `syncd-capture` on directory servers | [Secrets and passwords](#upgrade-0120-secrets) |
+| The console's Git sync, governance, tickets, webhooks, reports | [Before the upgrade](#upgrade-0120-before), [Console and governance](#upgrade-0120-console) |
+
+#### Before the upgrade { #upgrade-0120-before }
+
+- [ ] **Take a backup.** `syncdctl` and the packages take one by themselves. **Helm takes none**:
+      back up the engine's store and the console's database yourself first (see
+      [Backups on Kubernetes](availability-and-sizing.md#backups-on-kubernetes)), because the
+      console's migration cannot be undone without its dump.
+- [ ] **Look for a source that was never read.** Up to 0.11.0 the engine exported without it.
+      From 0.12.0 nothing is exported to any target until every source a view uses has been read
+      in full once (see [Exports wait for the first full read](change-safety.md#exports-wait)).
+      People who leave another source, and time-limited access that runs out, wait too; only
+      terminations, grants revoked or ended by a command, ended relationships and password
+      changes still go out. On the old release, run `sudo syncd status` and look under
+      `sources:` for one that is `FAILED` or `RETRYING` with `last=never`, or that warns `the
+      file has no rows` (`last` counts from the engine's last start: a source that delivered
+      records before it holds nothing), and for a Debezium table from which nothing has come yet.
+      Repair it, take it out of the configuration, or set `allow_empty: true` on the connection
+      of a CSV file that rightly has no rows (it still needs its header line).
+- [ ] **Raise `identity.retain_for` if you still need old history.** The period counts from an
+      identity's retirement. Up to 0.11.0 a record that arrived with the retired key could make
+      it begin again; 0.12.0 counts from the retirement, also for what an earlier release
+      recorded, and erases what is overdue at its first hourly check. That cannot be undone, and
+      a [replay](replay.md) no longer reaches back before the erasure.
+- [ ] **Look through each DSML directory that several writers share.** Up to 0.11.0 a file whose
+      name sorted before the last one read was passed over. With `after_read: keep` such files
+      are still there and are read after the upgrade, each writer's in its own order. Remove what
+      is out of date: an old snapshot, or one with only its own writer's entries, deletes the
+      entries it does not have, as far as the deletion thresholds let it.
+- [ ] **Bring the Git repository up to date**, when the console reads its configurations from
+      one. Up to 0.11.0 a console that had kept its clone stayed on the old repository after
+      `CONSOLE_CONFIG_GIT_URL` was changed. The first pass of 0.12.0 follows the setting. It goes
+      on after the last commit the console saw, or, where the repository does not have that one,
+      starts with the last commit that changed the configuration or the environment files, and
+      sets the environment files' plain values again, over changes made to them in the console.
+      With `CONSOLE_CONFIG_GIT_AUTO_PUBLISH=publish` it publishes what it takes in, as far as
+      your approval rules allow. If you changed an `https://` address **and** the token on such a
+      console, the old host was sent the new token: replace it.
+- [ ] **Make the receiver of a ticket adapter look at `type`.** A task cancelled after it was
+      sent now sends the webhook adapter's receiver a signed `POST` with the `type`
+      `governance.fulfilment-task-withdrawn`; a new task has `governance.fulfilment-task`, as
+      before. A receiver that takes every message for a new task would open another one.
+- [ ] **Disable a webhook whose receiver cannot take a backlog.** Events that wait go out at
+      once: a JSON endpoint gets them as fast as it answers, Slack, Teams and PagerDuty about one
+      a second. Up to 0.11.0 it was about ten every 30 seconds. A disabled webhook keeps what is
+      waiting for 14 days, but events raised meanwhile are not queued for it.
+- [ ] **Time large golden tests** with `syncd test`. The console now stops rules that go through
+      lists after 30 seconds and counts the test cases as failed, so a configuration whose own
+      cases take longer cannot be published from it. There is no setting for this; `syncd test`
+      and the engine have no such limit.
+- [ ] **Look at which consoles run.** Stop every console of **0.10.x** before the first new one
+      starts: one that starts beside an index build can make the build fail. Consoles of 0.11.0
+      can be replaced one after the other.
+
+#### The upgrade itself { #upgrade-0120-run }
+
+=== "Bundle or package"
+
+    - [ ] Upgrade as in [Bundle installs](#bundle-installs) or
+          [Package installs](#package-installs); in a pair, the passive engine's host first, then
+          the active one's.
+    - [ ] **For a very large console database, give the health check more time.** The new
+          release's `syncdctl` waits up to 10 minutes for the services (up to 0.11.0, 2 minutes),
+          an estimate rather than a measurement, and rolls a bundle upgrade back when it ends.
+          The time is in seconds: `sudo SYNCD_HEALTH_TIMEOUT=3600 syncdctl upgrade <bundle>`, or
+          the same variable before `apt` or `dnf`. A service that has stopped again is given up
+          after 2 minutes; the variable sets both.
+
+=== "Kubernetes"
+
+    - [ ] Coming from 0.10.x, stop the consoles right before the upgrade: `kubectl scale
+          deployment -n syncd syncd-console --replicas=0`. Look at the number of replicas
+          afterwards.
+    - [ ] Upgrade with `--version` and **`--timeout 70m`**:
+
+        ```bash
+        helm upgrade syncd oci://ghcr.io/winllc/charts/syncd --version 0.12.0 -n syncd \
+          --reset-then-reuse-values --timeout 70m
+        ```
+
+        Helm waits for the registration Job, the Job for the console, and the console for its
+        migrations. The Job may take 65 minutes by default (`console.startupProbe` and 5 minutes
+        more; 15 minutes in earlier charts). Helm itself gives up after 5 minutes without
+        `--timeout`.
+    - [ ] **If Helm gives up first,** the upgrade goes on by itself. Wait until `kubectl get job
+          -n syncd syncd-register` shows the Job as completed, then run the same `helm upgrade`
+          again, which records the release as deployed. Run earlier, it deletes the Job, which
+          may be the one that is migrating the database. This was not tried on a cluster with a
+          large database.
+    - [ ] The engines of an HA pair are both replaced by `helm upgrade`.
+
+#### After the upgrade, in this order { #upgrade-0120-after }
+
+1. **Wait until `sudo syncd status` no longer says that exports wait.** `exports wait for the
+   first full read of <connector>/<object>` names a source that was missed above. Until then the
+   engine refuses `reconcile`, `full-sync`, `push`, `retry`, `check-drift` and approvals. A
+   source that an earlier release has read holds exports for at most 30 minutes after a start,
+   and not at all once it fails. No alert tells of the wait itself; `SyncdSourceDown` fires for a
+   source that fails, not for a CSV file without rows.
+2. **Move the membership rows** of publications that share one SQL table
+   ([below](#upgrade-0120-targets)), before any `syncd push`.
+3. **Read the sources again that need it** ([Sources](#upgrade-0120-sources)): `sudo syncd
+   approve "reread <connector>/<object>"`, or **Read in full again** on the engine's page. The
+   deletion thresholds judge what the read finds gone, so a large difference waits for your
+   approval.
+4. **Run `sudo syncd push <publication>`** once for each publication an item below asks it for:
+   one push serves all of them.
+5. **Check the computed groups**, and remove by hand what the items name.
+
+#### Deployment files { #upgrade-0120-files }
+
+- [ ] **Load the new alert rules**, `/opt/syncd/current/share/monitoring/syncd-alerts.yaml`, if
+      your Prometheus reads a copy; the chart's PrometheusRule changes with the upgrade.
+      `SyncdChangesNeedApproval`, `SyncdPasswordDeliveryFailures` and
+      `SyncdPasswordChangesDropped` now fire for each engine and carry `job`, `instance` and,
+      where the scrape has it, `namespace`; `SyncdHaNoActive` carries `namespace` too. Check
+      inhibition rules, grouping, message templates and silences that name the old labels. The
+      new alerts are in the [Operator guide](operator-guide.md#monitoring).
+- [ ] **Load the rules only where an engine is scraped.** The new, critical `SyncdEngineMissing`
+      fires after 5 minutes without any target of the scrape job `syncd`. If your job has another
+      name, change it in `SyncdEngineDown` and in `SyncdEngineMissing`. In the chart,
+      `engine.metrics.job` sets both; enable the PrometheusRule only together with the
+      ServiceMonitor.
+- [ ] **Add `--version` to every `helm upgrade` in your scripts**, also to those that only change
+      a setting: without it Helm takes the registry's newest chart, and with it a new engine and
+      a console whose migration cannot be undone without a backup (see
+      [Upgrade with Helm](#helm-upgrade)).
+- [ ] **Take over the new `location` in your nginx file.** The console takes up to 32 MiB on an
+      engine's **Parity** page; the nginx file shipped up to 0.11.0 refuses more than 2 MB with
+      a 413. The upgrade does not change your copy: compare it with
+      `/opt/syncd/current/share/nginx/syncd.conf`, take over the block for
+      `/api/v1/engines/<id>/parity`, and with certificate sign-in through nginx uncomment its
+      `X-SSL-Client-Cert` line (see [nginx in front of the console](#nginx-in-front-of-the-console)).
+- [ ] **Give the bucket of your S3 backups a lifecycle rule** for incomplete multipart uploads
+      (`AbortIncompleteMultipartUpload`, a few days): backups that an earlier release cut off left
+      uploads that S3 still stores and bills (see
+      [Disaster recovery](availability-and-sizing.md#disaster-recovery)). A backup directory
+      needs nothing.
+- [ ] **On Kubernetes, check the open-file limit** of a store over about 40 GB (see
+      [Upgrade with Helm](#helm-upgrade)).
+
+#### Sources { #upgrade-0120-sources }
+
+Read again in full, once (step 3 above):
+
+- [ ] **Every Active Directory object with `mode: stream`.** Up to 0.11.0 the stream did not hear
+      of an account whose only change was in something the object does not map: one that was
+      disabled, moved to another unit, or left the object's filter through another attribute.
+      Such people may still have accounts in your targets, and the stream finds only new cases by
+      itself.
+- [ ] **LDAP streams of an engine that ran 0.11.0** whose log has the line `a full read found
+      entries without the anchor: nothing unseen is deleted` (syncrepl, a changelog or DirSync).
+      People who had left before that read are still in syncd and in the targets. Give the
+      entries their anchor or narrow the object's filter first. An engine that comes straight
+      from 0.10.x is not affected.
+- [ ] **Sources that may have missed changes:** a MongoDB stream with another `readPreference`
+      than `primary` in its URL; a MySQL stream that caught up over an `ALTER TABLE`; a SQL
+      Server stream whose database was restored or failed over, or whose keys changed only in
+      letter case or trailing spaces; a SQL Server delta read by a `float`, `real`, `money` or
+      `smallmoney` column; and a PostgreSQL stream of a table whose replica identity leaves out
+      the anchor and whose rows were deleted and inserted again in one transaction.
+- [ ] **Debezium cannot be read again this way.** Where rows had their anchor cleared or changed,
+      look for records in syncd whose anchor the table no longer has. Removing the account alone
+      does not help, since the next push adds it again; the record goes when Debezium sends a
+      delete for that anchor. (This follows from the code and was not tried.)
+
+Then, by connector:
+
+- [ ] **Changelog and accesslog sources: index the anchor.** Before the engine deletes somebody
+      whose entry is no longer where the log says, it now looks for the anchor in the object's
+      base, up to 50 entries in one search. Give the attribute an equality index, and the
+      engine's account the right to search by it.
+- [ ] **REST:** a target's listing that ends before the service's `total` is now an error, where
+      what was missing was taken for gone. Leave `total` out of `paging` when the service's is
+      not exact. With `cursor` paging, 100 empty pages in a row, each with a new cursor, end the
+      read as incomplete: a service that does that at its end never completes a read, and no
+      delete from it is applied.
+- [ ] **DSML files cleared away unread.** With `after_read: delete` or `move`, a shared inbox may
+      wait for files that an earlier release removed; the source's status names what is missing.
+      Have that writer send a snapshot (`syncd reconcile` on its side, with `full_snapshots:
+      true`).
+- [ ] **DSML with `done_files`:** the reading side goes on waiting at a file from before the
+      upgrade that has no `.done`, and names it in its status after about ten polls. Check that
+      the file is whole, then create an empty `<file>.done` beside it.
+- [ ] **DSML snapshots from another tool** must end every search with a `searchResultDone` whose
+      result code is 0. Without it the snapshot no longer deletes anything: people who left stay,
+      and the source's status shows a warning.
+- [ ] **Entra ID groups that did not map `members`** are read in full once at the first start,
+      which takes a while in a large tenant. From now on an object is also read in full once
+      whenever its `attributes` change.
+- [ ] **Run `sudo syncd full-sync` once** if your rules build values through more than 15 levels
+      with `ref()` (a path, an inherited owner), read the attribute of `identity.aliases` in a
+      computed attribute, or use `must_agree`: an earlier release could leave old values there,
+      or records waiting as `ambiguous` with one person left to join.
+
+#### Targets, groups and grants { #upgrade-0120-targets }
+
+- [ ] **Several publications to one SQL table.** Up to 0.11.0 the second and later ones were
+      written with the first one's settings. **Before any `syncd push`,** look for leavers whose
+      accounts are still enabled, and move the membership rows from the first publication's table
+      to the right one: a push adds a row to the right table and leaves the old one, which a
+      later revoke does not take back.
+- [ ] **PostgreSQL targets with a `char(n)` column.** Only the first character of a value was
+      written, keys included, without an error, so two people could share a row. Run `syncd push
+      <publication>`, then find the old rows in the table and its membership table (`WHERE
+      length(<key column>) = 1`) and remove them, those of leavers too: nothing else does. Where
+      several publications share the table, move the membership rows first and leave out those
+      under a one-letter key. A value too long for a domain over `char(n)` or `varchar(n)` is now
+      refused, where it was cut.
+- [ ] **SQL Server targets with `datetime` or `smalldatetime` columns**, when the engine's login
+      has a language that puts the day first (German, French, British): `2026-03-04` was stored
+      as the 3rd of April, and a day after the 12th failed. Run `syncd push <publication>` once.
+      (Tested on the statement syncd sends, not on a SQL Server.)
+- [ ] **Computed groups of every target.** An earlier release could take a person out when their
+      source record got a new key, empty a group of a SCIM or Entra ID target and count it as
+      written, and leave an account made again without its groups; `syncd reconcile` does not
+      find that. For a publication with `drift`, run `sudo syncd check-drift --publication
+      <name>`: `syncd status` lists the members that are missing, and `drift: { default: revert }`
+      puts them back. For one without `drift`, and for memberships that access grants gave, run
+      `sudo syncd push <publication>`. Both take members added by hand out of a computed group
+      unless its `manual_members` is `keep` or `report`; a push also takes out those no drift
+      check has seen yet.
+- [ ] **Old names of renamed people** in the groups that grants write to, on LDAP directories
+      whose groups do not follow a rename and in groups that list logins (`memberUid`). A name
+      that could not be taken out stayed there unrecorded, and whoever gets it later has the
+      access. Look for members that name no account, or an old login, and remove them by hand.
+- [ ] **Grants of a publication without `grants.memberships`** can turn from `applied` to
+      `failed`: such memberships stay in the target when their grants end, and the engine now
+      says so, with a warning at every start and the webhook event `governance.grant-failed`. Put
+      the section back, and the engine removes the memberships of ended grants, or remove them by
+      hand.
+- [ ] **Expect new entries in `syncd dlq`** (and `SyncdDeadLetters`) for writes to SCIM and Entra
+      ID targets that were counted as done and were not: a grant for a person whose account is
+      not there, a full write of a group none of whose wanted members is there yet, and a manager
+      in Entra ID whose account was deleted.
+- [ ] **Golden files with sensitive values.** With `attributes.sensitive`, more counts as
+      sensitive: references matched on a sensitive attribute, target attributes that hold DNs
+      built from one, and values computed from another entity's. Run `syncd test` with the new
+      release before you publish. `syncd test --update` writes the files again; the difference
+      should only turn values into `<masked>`.
+
+#### Secrets and passwords { #upgrade-0120-secrets }
+
+- [ ] **Change the engine's passwords** if people may edit configurations whom you would not give
+      them. Up to 0.11.0 a connector check, schema discovery, a preview or a dry run of a
+      configuration that was not applied could read any file on the engine's host that the
+      engine's account can read, and the audit log does not name every such file. Change the
+      passwords and keys the engine uses.
+- [ ] **List the directories your designers try files from.** From 0.12.0 those checks read only
+      the files the running configuration reads and others in the same directories; the rest is
+      refused (`403` in the console). Add further directories to the engine's own file, as in
+      `api: { probe_paths: [/srv/exports] }`, in a pair on both hosts, and restart. Then import
+      the running configuration in the console, or add the same lines to the file in Git. See
+      [Files a check may read](configuration.md#probe-paths). Publishing is not affected.
+- [ ] **Replace the secret values of environments** that your designers must not know. Up to
+      0.11.0 somebody with the designer role, to whom the console does not show them, could get
+      them through a dry run of a configuration. Designers may also publish, and a publish still
+      gives the engine every value: have publishing need somebody else's approval first (on
+      **Users**, **Configuration approval**).
+- [ ] **Upgrade `syncd-capture` on the directory servers before the next `syncd password
+      rotate-key`**: the agent dropped a password change that it captured while it fetched the
+      new key. Once it is upgraded, rotate the key if the first item concerns you.
+
+#### Console and governance { #upgrade-0120-console }
+
+- [ ] **Check the identity sources of governance right after the upgrade** (**Check and preview**
+      on the governance settings page). When the engine withholds the attribute a source gives as
+      login, manager, manager key or status, because it is in `attributes.sensitive` or made from
+      what is, reading people from that source now stops and the page names the attribute. Up to
+      0.11.0 it was read as missing: people lost their manager, or counted as active whatever
+      their status said. Name another attribute, or change what makes it sensitive.
+- [ ] **Inventories may be held as `suspect`** that used to pass. The check now counts the known
+      accounts that are missing (20 % by default), and holds a run that finds no membership where
+      20 or more were known. After a real mass change, raise the system's limit for one run: the
+      column `max_gone_percent` of its row in the table `gov_system` (100 lets every run through),
+      which no page or API call sets; put it back afterwards. In a system of four accounts or
+      fewer, one leaver holds the run. See [Governance](governance.md).
+- [ ] **Give the ServiceNow and Jira accounts of the ticket adapters more rights.** The console
+      now also changes the ServiceNow record (`PATCH`), comments on the Jira issue, and moves it
+      when `mapping.close_transition` is set. Without the rights the task still ends in the
+      console, the error shows on the **Fulfilment** page, and the console tries again every ten
+      minutes for 30 days.
+- [ ] **Close the tickets of tasks cancelled before the upgrade**: the help desk can still give
+      that access. To have the console tell one ticket, set `ticket_checked_at` of its row in
+      `gov_task` to `NULL` within 30 days after the task ended.
+- [ ] **Look for work left with somebody who cannot act.** On **Fulfilment** and among the waiting
+      requests, complete or override those of a manager who has left, and requests that wait in a
+      step with the mode `all` for an approver whose time ran out. In a running access review,
+      use **Reassign** for the items of a terminated reviewer. Check that a running transfer
+      review is not also about another person with the same login.
+- [ ] **Look for commits from Git that were never published**: up to 0.11.0 the Git card forgot
+      why at its next look. Search the audit log for `config.git-failed` and `config.git-refused`
+      and the versions list for drafts from Git, and publish what is missing.
+- [ ] **Scripts that fetch a governance report as PDF:** over 20,000 rows the console answers
+      `400` and asks for CSV or Excel.
+- [ ] **Enable the webhooks again** that you disabled, once their receivers are ready.
+
+**What else behaves differently:** while exports wait, `syncd adopt` and group reviews are
+refused as well; a stopping console takes up to 30 seconds and the packaged unit allows 45
+(`TimeoutStopSec`; 30 before); a backup whose older copies could not be removed says `OLDER ONES
+NOT REMOVED` and raises `SyncdBackupPruneFailed`; an Entra ID source's `licenses` lists the
+licences assigned directly; a new SQL Server source reads a whole decimal as `12345`,
+where one that already holds records keeps `12345.0`; a new, empty DSML inbox needs
+`allow_empty: true` to count as read; dry runs from the console show `<hidden>` for what the
+caller may not see and stand in for environment secrets; and four reconciliation reports are
+built at a time, a fifth being answered `503` after 30 seconds. The owning pages describe each.
+
+**Rolling back** to 0.11.0 restores the console's database from the backup taken before the
+upgrade: see [Rolling back 0.12.0 to 0.11.0](#rolling-back-0120-to-0110).
+
+### Upgrading from 0.10.2 to 0.11.0
+
+Upgrade as usual: replace the binaries and restart. **From 0.10.0 or 0.10.1 you can go to 0.11.0
+directly**: read [Upgrading from 0.10.0 to 0.10.2](#upgrading-from-0100-to-0102) too. The step
+from 0.10.0 is tested on an engine and a console with held deletes, waiting records, a dead
+letter and an identity ledger in them. The release's notes are `docs/releases/0.11.0.md`.
+
+- **Formats.** The store's format stays 2: what is new is kept beside what is there. The console's
+  database goes from **schema 66 to 75**. Nine migrations add tables for assessment drafts,
+  comparisons, registry proposals and engines' registries, emergency actions, rejected
+  suggestions and assigned records, an index on `gov_grant`, built while the console starts, and
+  the constraint on roles' scopes. No existing row is rewritten. The configuration's `version`
+  stays 1, and settings are only added.
+- **Before upgrading:**
+    - [ ] **A source that rightly loses more than half of its records** (a list emptied and filled
+          again) needs `deletion_threshold: { percent: 100 }` on its connector. From 0.11.0 a full
+          read that finds more than half of the records gone is held for approval on **every**
+          connector, also on one without a threshold, which deleted whatever a full read did not
+          find before (see [Change safety](change-safety.md)).
+    - [ ] **Certificates that run simulations** need the `operate` tier. `syncd simulate` and a
+          version's **Simulate** tab needed `read` up to 0.10.2. Only a certificate listed under
+          `api.access.read` in strict mode is affected, a monitoring system's for example (see
+          [Control API](configuration.md#control-api-api)).
+    - [ ] **Members added to computed groups by hand** (`manual_members: keep` or `report`): if a
+          publication's deletes are held back when you upgrade, run `sudo syncd check-drift
+          --publication <name>` first, so that no member added since the last check is lost.
+    - [ ] **Free disk for simulations.** One is refused when the data directory's disk has less
+          than `SYNCD_DRY_RUN_MIN_FREE_MB` free (1,024 MiB by default), since it copies the store,
+          and stopped when it runs low meanwhile.
+- **After upgrading:**
+    - [ ] **From 0.10.0 or 0.10.1, run `sudo syncd reconcile` once.** Those releases could forget
+          the deletes a streaming source sent and a publication's `deletion_threshold` stopped:
+          the entries stay in the directory and nothing lists them. The reconciliation finds them
+          and holds them for your approval.
+    - [ ] **Look at `sudo syncd status` for unusual changes.** The engine now learns what is
+          normal for each source and publication and reports what is not. Nothing is held for it
+          unless you set `anomaly: { mode: enforce, hold: [...] }` (see
+          [Holding unusual changes](change-safety.md#holding-unusual-changes)).
+- **Behaviour that changes on its own:**
+    - **A `resolve` argument that calls `now()`, `uuid()` or `ulid()`** is refused in a new
+      configuration: such a record never resolved. An engine whose configuration already has one
+      starts and logs an error naming it. `effective()` and `effective_until()` there give a
+      warning.
+    - **A write the target gave no result for** is a dead letter whose error begins `outcome
+      unknown:`, held for an operator, and so is a REST create without `rest.find` that an engine
+      of a pair abandons at its lease's margin. Before, the source's position moved on without it,
+      or the create was sent again.
+    - **Another entry at a DN syncd manages** is not written over: the write fails with `held by
+      another entry`.
+    - **A takeover keeps the thresholds' window**, which began at zero on the new active engine;
+      and an entry disabled or moved aside counts in the `deletion_threshold`'s window, as a
+      delete does.
+    - **A Debezium source after a takeover or a restore** says `recovery required` until its data
+      has been sent again (see [What happens on failover](availability-and-sizing.md#what-happens-on-failover)).
+    - **A PostgreSQL stream whose replica identity lacks the anchor** keeps about 155 bytes a row
+      in memory and reads its table in full after a restart.
+    - **Previews run two at a time**; a third waits.
+    - **The packaged engine unit starts after `time-sync.target`.**
+- **New, and off until you turn it on:** enforcing baselines ([Change
+  safety](change-safety.md#holding-unusual-changes)); [replay](replay.md) recording, about 3 µs
+  and 280 bytes more per change, and copies of the store on the data disk; [signed DSML
+  packages](air-gap.md#signed-packages); [registry stewards](master-user-record.md#stewards),
+  syncd's [own registry](master-user-record.md#own-registry) and `changed_hint`; join rules with
+  `normalize: [trim, nfc]`; [relationships](relationships.md); and the source
+  [assessment](assessment.md). Their settings are in [Configuration](configuration.md).
+- **Helm.** Chart 0.11.0 changes only its version, `appVersion` and comments in `values.yaml`.
+- **Files.** The example custom-functions module's SHA-256 is `732b8651…` again: a package file of
+  your own that pins it needs that value.
+
+**Rolling back** to 0.10.x restores the console's database: see
+[Rolling back 0.11.0 to 0.10.2](#rolling-back-0110-to-0102).
+
+### Upgrading from 0.10.0 to 0.10.2
+
+Take 0.10.2 and pass over **0.10.1** (tag `v0.10.1`, commit `1775244`, 17 December 2026): its
+release runs were cancelled, so its GitHub release has notes and no files. Replace the binaries and
+restart. Neither release changes the store's format (2), the console's schema (66) or the
+configuration.
+
+- **0.10.1** adds to `syncd correlation explain` what keeps a record from joining: which record of
+  its source the entity already has, or which `must_agree` attribute differs, and whether only in
+  letter case.
+- **0.10.2, behaviour that changes on its own:**
+    - **Deletes of a streaming source that a `deletion_threshold` holds** survive a restart. Up to
+      0.10.1 the next restart lost the hold and the records stayed. Now the stream's position is
+      not stored while its deletes are held, so a restart reads the source in full.
+    - **Deletes applied when a source stops** are exported; they were applied to the store and
+      never sent.
+    - **An Active Directory source in `mode: delta`** resumes from its checkpoint at a start,
+      where it read the directory in full since 0.7.0.
+    - **Console forms:** "New identity" on the **Correlation** page and "Copy" in the product
+      dialog no longer submit the form around them. Up to 0.10.1 the first joined the record to an
+      entity id typed beside it.
+    - **API clients** see three new refusals: `409` for a second identical access request while the
+      first is being submitted, `400` for a search or filter with a NUL character, and `400` for an
+      identities cursor sent with another sort or direction. `PATCH /api/v1/users/{id}` takes an
+      optional `assignments_were` and answers `409` when the roles changed meanwhile.
+    - **Calls to the engine made one at a time** no longer wait about 40 ms each.
+- **Helm.** The charts change only their version and `appVersion`.
+- **Files.** The example custom-functions module's SHA-256 is `66671f41…` at 0.10.2.
+
+**Rolling back** needs nothing: see [Rolling back 0.10.2 to 0.10.0](#rolling-back-0102-to-0100).
 
 ### Upgrading from 0.9.4 to 0.10.0
 
@@ -3756,8 +4309,8 @@ Upgrade as below, with `syncdctl upgrade`, `apt` or `dnf`. What to know first:
 Either command upgrades:
 
 ```bash
-sudo syncdctl upgrade syncd-0.10.0-linux-x86_64.tar.gz
-sudo ./syncd-0.10.0-linux-x86_64/install.sh        # on a host that runs syncd
+sudo syncdctl upgrade syncd-0.11.0-linux-x86_64.tar.gz
+sudo ./syncd-0.11.0-linux-x86_64/install.sh        # on a host that runs syncd
 ```
 
 The new release's own `syncdctl` runs the upgrade:
@@ -3775,10 +4328,13 @@ The new release's own `syncdctl` runs the upgrade:
 5. It switches `/opt/syncd/current` to the new release and starts the services. The console
    updates its database schema when it starts, and the engine migrates its store if the format
    changed (see [Store format](#store-format)).
-6. It waits up to 120 seconds for both services to be healthy (`SYNCD_HEALTH_TIMEOUT` changes
-   this). If they are not, it rolls back to the previous release and restores the backup by
-   itself. From 0.5.1 it removes the failed release's store first, so this needs no more room
-   than the backup took; if the restore still fails, the failed release stays current and
+6. It waits for both services to be healthy: up to 120 seconds with a release up to 0.11.0, up to
+   10 minutes with 0.12.0, since a first start migrates the data before it answers. From 0.12.0 a
+   service that has stopped again is given up after 2 minutes. `SYNCD_HEALTH_TIMEOUT`, in
+   seconds, sets both: `sudo SYNCD_HEALTH_TIMEOUT=3600 syncdctl upgrade <bundle>`.
+   If they are not, it rolls back to the previous release and restores the backup by itself. From
+   0.5.1 it removes the failed release's store first, so this needs no more room than the backup
+   took; if the restore still fails, the failed release stays current and
    `syncdctl rollback` finishes the job once the cause is fixed.
 
 The services are down from step 4 until the health checks pass. Since 0.5.5 the engine store's
@@ -3798,7 +4354,7 @@ check counts on that much room in `/var/lib/syncd/backups`, and a tenth more.
 | Option | Effect |
 |---|---|
 | `--no-rollback` | Leaves a failed upgrade in place for investigation |
-| `--skip-db-backup` | Leaves the console's database out of the backup: when `pg_dump` is not installed, or cannot dump the server. From 0.5.1 it always leaves it out (0.5.0 only when `pg_dump` was missing). Without the dump, a schema change by the new release cannot be undone: since 0.5.5 the upgrade says so before it starts, its own rollback then leaves the new release in place, and `syncdctl rollback` refuses until the database is back at its old schema (restore it from a backup of your own first). Upgrading from 0.5.4 changes the schema (30 to 33), and upgrading from 0.6.1 (33 to 52) |
+| `--skip-db-backup` | Leaves the console's database out of the backup: when `pg_dump` is not installed, or cannot dump the server. From 0.5.1 it always leaves it out (0.5.0 only when `pg_dump` was missing). Without the dump, a schema change by the new release cannot be undone: since 0.5.5 the upgrade says so before it starts, its own rollback then leaves the new release in place, and `syncdctl rollback` refuses until the database is back at its old schema (restore it from a backup of your own first). Upgrading from 0.5.4 changes the schema (30 to 33), and so do upgrading from 0.6.1 (33 to 52), to 0.10.0 (62 to 66), to 0.11.0 (66 to 75) and to 0.12.0 (75 to 112) |
 | `--reinstall` | Installs the same version again |
 | `--yes` | Asks no questions |
 
@@ -3819,8 +4375,8 @@ strict pair that delivers passwords to 0.5.1, list the passive engine's certific
 Upgrade with the package manager:
 
 ```bash
-sudo apt install ./syncd_0.10.0_amd64.deb
-sudo dnf upgrade ./syncd-0.10.0-1.x86_64.rpm          # RHEL 8: ./syncd-0.10.0-1.el8.x86_64.rpm
+sudo apt install ./syncd_0.11.0_amd64.deb
+sudo dnf upgrade ./syncd-0.11.0-1.x86_64.rpm          # RHEL 8: ./syncd-0.11.0-1.el8.x86_64.rpm
 # From the package repositories, once they are published:
 sudo apt update && sudo apt install syncd
 sudo dnf upgrade syncd
@@ -3829,7 +4385,8 @@ sudo dnf upgrade syncd
 Before the new files are unpacked, the installed release stops syncd and takes the same backup.
 Afterwards the new release starts the services and checks they are healthy. Unlike a bundle
 upgrade, a package upgrade does not check the configuration first, and does not roll back by
-itself: a failed health check fails the package's configuration step and names the backup.
+itself: a failed health check fails the package's configuration step and names the backup. For a
+large console database, set `SYNCD_HEALTH_TIMEOUT` (seconds) in the package manager's environment.
 
 - **Checks before anything stops** (from 0.5.1, when the installed release is 0.5.1 or newer):
   room for the backup, and a `pg_dump` that can dump the console's database. When the backup
@@ -3837,7 +4394,7 @@ itself: a failed health check fails the package's configuration step and names t
   package's script does this, whatever the installed release).
 - **Without a working `pg_dump`**, leave the database out of the backup with
   `SYNCD_SKIP_DB_BACKUP=1` in the package manager's environment:
-  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.10.0_amd64.deb`, or the same with `dnf`.
+  `sudo SYNCD_SKIP_DB_BACKUP=1 apt install ./syncd_0.11.0_amd64.deb`, or the same with `dnf`.
   0.5.0's `syncdctl`, which takes the backup when you upgrade from 0.5.0, honours it only when
   `pg_dump` is not installed at all.
 - **To go back,** install the previous package version (`sudo apt install syncd=<version>`,
@@ -3915,6 +4472,67 @@ restored:
   or restore the engine to match.
 
 See [Security, backups](security.md#backups).
+
+### Rolling back 0.12.0 to 0.11.0
+
+- **While exports wait for a new source, do not go back.** 0.11.0 stops waiting as soon as that
+  source fails and then exports without it: attributes are cleared, and accounts disabled or
+  deleted as far as the deletion thresholds let it. Publish a configuration without the source
+  first. (This follows from the code and was not tried.)
+- **The console's database is restored**, since 0.12.0 changed its schema (75, or 66, to 112):
+  `sudo syncdctl rollback` puts back the database, the engine's store and `/etc/syncd` as they
+  were before the upgrade, and what was done since is lost, governance's records among it (see
+  [Rolling back once governance is in use](#rolling-back-once-governance-is-in-use)).
+  `--keep-data` is refused.
+- **On a package install**, install the older package, then `sudo syncdctl restore` the backup
+  whose name ends in `-upgrade-<old version>-to-0.12.0`.
+- **On Kubernetes**, scale the console to 0, restore its database from your own backup, then
+  `helm rollback`, which starts the earlier console again (see [On Kubernetes](#on-kubernetes)).
+- **The engine alone.** 0.11.0 opens the store again. Take `api.probe_paths` out of its
+  configuration first if you added it: 0.11.0 refuses it.
+- **Three kinds of connector are affected when the store is kept** (this follows from the code;
+  going back was not tried with them):
+    - a SQL Server source first read by 0.12.0 holds whole decimals as `12345`, which 0.11.0 reads
+      as `12345.0`: with such a column as the anchor, every record is deleted and added again;
+    - a DSML source goes by the last file name of the whole inbox again, and passes over or clears
+      away other writers' files it has not read: let it read what is waiting first;
+    - memberships that 0.12.0 wrote to a second publication's own SQL table are not revoked there
+      by 0.11.0.
+- **To be rid of the assistant alone**, turn it off (see [The assistant](assistant.md)).
+- **What comes back:** the faults 0.12.0 fixed, among them a connector check that reads any file
+  the engine's account can read, dry runs that show a designer an environment's secret values, and
+  exports without a source that was never read. Prefer fixing forward.
+
+### Rolling back 0.11.0 to 0.10.2
+
+- **The console's database is restored**, since 0.11.0 changed its schema (66 to 75): `sudo
+  syncdctl rollback` does this from the backup taken before the upgrade, and what was done in the
+  console since is lost. `--keep-data` is refused.
+- **The engine's store** needs no restore. 0.10.2, 0.10.1 and 0.10.0 open it again and go on from
+  it, on two conditions:
+    - **no unusual change is held:** they refuse a hold reason they do not know. Approve or wait
+      out every decision first, until `sudo syncd held` lists no `unusual`;
+    - **the configuration has none of 0.11.0's settings:** `anomaly`, `assessment`,
+      `engine.replay`, `api.assessment_drafts`, `api.access.approvers`, a DSML `transfer`, a
+      resolver's `registry` or `path`, a `relationship` or `affiliation` on a view, `justified_by`,
+      `provisional`, or `normalize` as a list. Publish one without them first.
+- **On a package install**, install the older package, then `sudo syncdctl restore` the backup
+  named `<time>-upgrade-<old>-to-0.11.0`.
+- **While you change over**, a 0.11.0 engine works with a 0.10.0 console and a 0.11.0 console with
+  a 0.10.0 engine, for status, held changes and publishing. What is new needs both.
+- **What comes back:** a connector without a `deletion_threshold` deletes whatever a full read
+  does not find. Prefer fixing forward.
+
+### Rolling back 0.10.2 to 0.10.0
+
+Going back to 0.10.0 needs nothing:
+
+- **Nothing is restored for the format's sake.** Neither 0.10.1 nor 0.10.2 changes the store's
+  format, the console's schema or the configuration, so `syncdctl rollback --keep-data` is not
+  refused for them, and a package downgrade or `helm rollback` to chart 0.10.0 works on the data
+  as it is.
+- **Approve or settle held deletes of streaming sources first**: a restart of 0.10.0 or 0.10.1
+  loses the hold, and the records stay. Prefer fixing forward.
 
 ### Rolling back 0.10.0 to 0.9.4
 
@@ -4213,6 +4831,15 @@ newer release changed neither the store's format nor the console's schema. Other
 backups taken before the upgrade first: the older engine refuses a store format it cannot read.
 See [Backups on Kubernetes](availability-and-sizing.md#backups-on-kubernetes).
 
+From chart 0.12.0 to 0.11.0, and from chart 0.11.0 to 0.10.2, the console's schema changed (75 to
+112, and 66 to 75), and an earlier console does not start on the newer database. Stop the console
+(`kubectl scale deployment -n syncd syncd-console --replicas=0`), restore its database dump taken
+before the upgrade into an empty database (drop and create it first), then `helm rollback`, which
+starts the earlier console again. The engine's volume can stay, on the conditions in
+[Rolling back 0.12.0 to 0.11.0](#rolling-back-0120-to-0110) and
+[Rolling back 0.11.0 to 0.10.2](#rolling-back-0110-to-0102). From chart 0.10.2 to 0.10.0 neither
+changed: `helm rollback` is enough.
+
 From chart 0.10.0 to 0.9.4, the console's schema changed (62 to 66), and the store may hold
 history entries 0.9.4 cannot read: restore the console's database dump taken before the upgrade
 into an empty database (drop and create it first), and the engine's volume from the same time,
@@ -4285,7 +4912,8 @@ and `syncd store-format` prints it (`--supported`: the newest format this `syncd
   backup taken before the upgrade; `syncdctl restore` and `syncd restore` refuse a backup whose
   store the installed release cannot read.
 - A large store can take longer to migrate than the upgrade waits for the engine to be healthy.
-  For such an upgrade, set `SYNCD_HEALTH_TIMEOUT` as the release notes suggest.
+  For such an upgrade, set `SYNCD_HEALTH_TIMEOUT` (seconds; 120 by default up to 0.11.0, 600 from
+  0.12.0) as the release notes suggest.
 
 Stores written by 0.2.1 and older record no format: they are format 1. 0.3.0 started recording
 it. **0.5.0 moved it to format 2**, which keeps a link from each source record to its entity for
@@ -4297,13 +4925,17 @@ and no feature. 0.10.0 keeps format 2 too, but **adds, without changing the form
 a feature,** a list at the end of a history entry for a multi-valued attribute that kept more than 16 of its
 values (the values that went and came, not both whole lists), which 0.9.4 and older refuse
 ("trailing bytes"): go back from 0.10.0 with the backup the upgrade took (see
-[Rolling back 0.10.0 to 0.9.4](#rolling-back-0100-to-094)). New column families, such as those 0.4.0 adds, 0.5.1's `unique_values/<view>`,
-0.7.0's grants and 0.9.0's resolver answers and identity ledger, are not a format change: an
-older release passes over them. 0.9.0 also adds, without changing the format, an optional
-section at the end of a staged record (the instants its values changed, written once a view
-uses `precedence.survivorship: most_recent`), which 0.8.1 cannot read ("trailing bytes"). The
-store records such an addition as a **feature** when it first writes it, and keeps that record:
-`syncd store-format --features` lists those a store holds (`record-stamps`), `syncd store-format
+[Rolling back 0.10.0 to 0.9.4](#rolling-back-0100-to-094)). 0.10.1, 0.10.2, 0.11.0 and 0.12.0 keep
+format 2, and 0.10.x opens the store of 0.11.0 or 0.12.0 again, on one condition: 0.11.0 adds a
+hold reason, `unusual`, which 0.10.x refuses while a change is held for it (see
+[Rolling back 0.11.0 to 0.10.2](#rolling-back-0110-to-0102)). New column families, such as those
+0.4.0 adds, 0.5.1's `unique_values/<view>`, 0.7.0's grants, 0.9.0's resolver answers and
+identity ledger and 0.11.0's two for replay, are not a format change: an older release passes
+over them. 0.9.0 also adds, without changing the format, an optional section at the end of a
+staged record (the instants its values changed, written once a view uses
+`precedence.survivorship: most_recent`), which 0.8.1 cannot read ("trailing bytes"). The store
+records such an addition as a **feature** when it first writes it, and keeps that record: `syncd
+store-format --features` lists those a store holds (`record-stamps`), `syncd store-format
 --supported --features` those a release reads (0.8.1 and older list none), and from 0.9.0
 `syncdctl rollback --keep-data` refuses a store holding one the older release does not read (see
 [Rolling back 0.9.0 to 0.8.1](#rolling-back-090-to-081)).
@@ -4329,7 +4961,7 @@ That stops and disables the services; `/etc/syncd` and `/var/lib/syncd` stay.
 
 - [ ] You verified the download: `sha256sum -c SHA256SUMS --ignore-missing`, and for a signed
       release `gpg --verify SHA256SUMS.asc SHA256SUMS` against the release key's fingerprint
-      (0.5.0 to 0.10.0 are unsigned).
+      (0.5.0 to 0.11.0 are unsigned).
 - [ ] `sudo syncdctl status` shows the engine `active, control API answers` and the console
       `active, http://127.0.0.1:8080 answers`.
 - [ ] The console is served over HTTPS (its own certificate, or nginx with
@@ -4342,6 +4974,8 @@ That stops and disables the services; `/etc/syncd` and `/var/lib/syncd` stay.
       api-access strict`, then import the running configuration in the console).
 - [ ] `/var/lib/syncd/console/master.key` is backed up somewhere safe (see
       [Operator guide](operator-guide.md#the-master-key)).
+- [ ] `sudo syncd status` does not say that [exports wait](change-safety.md#exports-wait) for a
+      source's first full read (from 0.12.0).
 - [ ] The secrets your configuration refers to are in `/etc/syncd/engine.env`, and
       `sudo syncd test-connection <connector>` connects for each connector.
 - [ ] Monitoring is set up: `api.metrics_listen` and the shipped alert rules (see

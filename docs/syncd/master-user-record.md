@@ -2,15 +2,18 @@
 
 A **master user record** is one identity per person, built from several authoritative
 sources and keyed by a **master user identifier (MUID)** that the person keeps for life. The
-MUID is not syncd's: an external **registry** holds it, and syncd asks the registry for each
+MUID comes from a **registry**: usually one outside syncd, or from 0.11.0
+[syncd's own](#own-registry). syncd asks the registry for each
 record's MUID, joins on it, keeps a ledger of each identity over its life, chooses each
 attribute's value by a rule of its own, and hands the records it cannot join to an operator,
 or to two.
 
 This page describes **syncd 0.9.0** (tag `v0.9.0`, commit `4a9a6ab`), **syncd 0.9.1** (tag
 `v0.9.1`, commit `7919791`), **0.9.2** (tag `v0.9.2`, commit `fb61cab`), **0.9.3** (tag
-`v0.9.3`, commit `5379f8b`), **0.9.4** (tag `v0.9.4`, commit `d124a62`) and **0.10.0** (tag
-`v0.10.0`, commit `987581d`), the latest release (see [Releases](index.md)). Everything on it
+`v0.9.3`, commit `5379f8b`), **0.9.4** (tag `v0.9.4`, commit `d124a62`), **0.10.0** (tag
+`v0.10.0`, commit `987581d`), **0.10.2** (tag `v0.10.2`, commit `021e3bd`), **0.11.0** (tag
+`v0.11.0`, commit `feca3d6`, the latest release published) and **0.12.0** (commit `aab2c74`, not yet
+tagged or published at the time of writing, 26 December 2026); see [Releases](index.md). Everything on it
 is new in 0.9.0: 0.8.1, the release before 0.9.0, has none of it. It follows the source
 repository's operator guide, `docs/connectors/registry-resolvers.md`, its worked example,
 `examples/master-record.yaml`, the runbook (`docs/RUNBOOK.md`), the release notes
@@ -44,6 +47,15 @@ account to its person ([Four-eyes, reasons and signed approvals](#four-eyes-reas
 [Upgrading from 0.9.3 to 0.9.4](install.md#upgrading-from-093-to-094) and
 [Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100).
 
+**0.10.2** brings what 0.10.1 added to `syncd correlation explain`: it says what keeps a record from
+the entity its rule finds ([Why a record waits](#why-a-record-waits)). **0.11.0** adds
+[syncd's own registry](#own-registry) and its [stewards](#stewards), resolvers over
+[a PostgreSQL function or a REST endpoint](#a-postgresql-function-or-a-rest-endpoint), the
+[correlation workbench](#correlation-workbench) and joins that ignore spaces and the spelling of
+accents. **0.12.0** counts `retain_for` from the retirement, which can **erase identities an hour
+after the upgrade** ([Retention and erasure](#retention-and-erasure)), and joins a record that waited
+between two people once only one is left.
+
 !!! warning "0.9.0: a registry added to sources already loaded asks about nothing"
     In 0.9.0 a record is asked about only when its source sends it. A stream resumed from its
     checkpoint and a delta read send only what changes, so after `resolve` is added to an object
@@ -55,8 +67,9 @@ account to its person ([Four-eyes, reasons and signed approvals](#four-eyes-reas
 !!! info "Licensing"
     The master user record needs no pack of its own: resolvers, the identity ledger,
     survivorship, four-eyes decisions and the data-quality functions are part of the engine.
-    A resolver is a setting of a **SQL Server** connector, which is in the **Enterprise
-    Database** pack. Escalation tickets go through a ticket adapter, and adding one, like the
+    A resolver is a setting of its connector: **SQL Server** is in the **Enterprise Database**
+    pack, and from 0.11.0 **REST** in the **Cloud and SaaS** pack and **PostgreSQL**, syncd's own
+    registry included, in Core. Escalation tickets go through a ticket adapter, and adding one, like the
     SCIM `externalId` setting, is part of governance (the **Governance** pack). See
     [Licensing](licensing.md#packs).
 
@@ -242,6 +255,10 @@ loads:
 | Every argument is `null`: the registry would be asked the same for every record | `connector hr_a: object person: resolve 1: every argument is null: at least one must read the record (source.<attribute>)` |
 | An argument reads the attribute a resolver's answer is given as (`source.muid` in the arguments of the `resolve` that sets `muid`, or of another `resolve` of the object) | `... resolve muid: argument 1 reads source.muid, which a resolver's answer is given as: it has no value before the registry answers, and another one after` |
 
+From 0.11.0 it also refuses an argument that calls `now()`, `uuid()` or `ulid()`, whose value is another
+one each time, so the registry would be asked again for ever. An engine that runs such a configuration
+already still starts, and logs an error. `effective()` and `effective_until()` get a warning.
+
 **And it warns about setups that load and cannot do what was meant.** A warning refuses
 nothing: a configuration that loaded before still loads. The engine logs the same warnings at
 every start, and the answer to an applied configuration lists them.
@@ -322,9 +339,17 @@ attributes:
   record does not join an entity holding another value; if those are the only entities its
   join rules find, it waits as `conflict`; from 0.9.2 it joins as soon as the entity comes to
   agree (0.9.0 and 0.9.1 left it waiting until the record changed or the engine restarted).
-  An entity whose records come to disagree later
+  Values are compared exactly, while a join rule ignores letter case unless it has
+  `case_insensitive: false`: an identifier that two sources write in different case is found by the
+  rule and then refused, for every person in both. Flow it in one case from every source
+  (`uid: lower(source.uid)`). An entity whose records come to disagree later
   (the registry changed its answer) is **quarantined**: its entries are not changed until an
   operator unjoins the wrong record. The quarantine names the attribute, never the values.
+- **`normalize`** on a join rule says what the comparison leaves out: `true` keeps letters and digits
+  only. From 0.11.0 it also takes a list, `normalize: [trim, nfc]`: `trim` ignores spaces around a
+  value, and `nfc` takes a letter typed as one character or as a letter and its accent (`é`) as the
+  same. Waiting records follow at the full sync the new configuration brings; people already joined,
+  or made twice, follow at a [rebuild](#rebuilding-a-views-correlation).
 - **Publish only identities with a MUID**: the example's publication has
   `filter: has(e.muid)` and `dn: uid={uid},ou=People,dc=example,dc=com` with `uid: e.muid`.
 - **National IDs are personal data.** `attributes.sensitive: [nationalId]` masks them, and
@@ -341,11 +366,20 @@ metrics and the console's Correlation page:
 |---|---|---|
 | `registry` | Has no answer from its resolver for its current arguments yet (the registry is down, the call failed, or it has not been asked yet) | Nothing, if the registry answers; see [Health](#health-and-what-to-do-when-it-fails) |
 | `no-match` | Found no entity, and its source does not create entities | Fix the data, or join it by hand |
-| `ambiguous` | Found several entities | Join it to the right one, or give it a new identity |
+| `ambiguous` | Found several entities, or one that already has a record of the same source | Join it to the right one, or give it a new identity; or correct the source that holds the identifier twice |
 | `conflict` | Found only entities holding another value of a `must_agree` attribute | Correct the registry or the source, unjoin the wrong record, or give it a new identity |
 | `reused` | Brings an identity key the ledger has with another fingerprint | [Keys are never reused](#keys-are-never-reused) |
 | `duplicate` | Shares a join key with another record of its source, under `duplicates: hold` | [Duplicates within one source](#duplicates-within-one-source) |
 | `require:<name>` | Fails the source's requirement `<name>` | Fix the data, or the rule |
+
+From 0.10.2 `syncd correlation explain` says more under a join rule that finds an entity and does not join
+it: that the entity already has a record of the record's source, and which, or that it holds another
+value of a `must_agree` attribute, and whether the two differ only in letter case or in what
+`normalize` drops. It reads at most 32 entities and names attributes, never values. `--json` has
+`occupied`, `occupied_by`, `disagreeing`, `disagrees_on` and `disagrees_in_form_only`.
+
+From 0.12.0 an `ambiguous` record in a view with `must_agree` joins as soon as one of the two entities
+stops agreeing. Up to 0.11.0 it went on waiting: run `syncd full-sync` once after the upgrade.
 
 An answer of "unknown" from the registry is an answer: the record is not held for it, and joins
 (or waits) on its other join rules without a MUID. It is asked again every
@@ -373,6 +407,11 @@ GRANT EXECUTE ON dbo.usp_GetMasterId TO syncd_registry;
   registry does not know the person yet. Several rows with different values are an error: the
   record is asked about again after 5 minutes (a record error), so fix the registry's data.
 - syncd's login needs only `EXECUTE` on the procedures, not `SELECT` on their tables.
+- **The procedure must only look up.** Dry runs, rehearsals and drift reports call it too, so one that
+  creates an identifier for a person it does not know would create it during a rehearsal.
+- Answer an `int`, a `bigint` or text. A `decimal` or `numeric` column without decimals gives
+  `12345.0`, and still does in 0.12.0, whose [sources](connectors.md#sql-server) read `12345`: write
+  `CAST(MasterId AS varchar(38))`.
 
 **Bulk.** A first read asks about every record, and a pass of `refresh_after` about every known
 one. A second, set-based procedure answers many in one call. syncd passes it one `nvarchar(max)`
@@ -406,6 +445,56 @@ How the engine uses it:
   counted as the registry failing.
 - Opening a connection has its own limit of 15 seconds: a registry that cannot be reached is
   the registry failing, not a batch too big.
+
+### A PostgreSQL function or a REST endpoint
+
+From 0.11.0 a resolver may also call a function on a `postgres` connector or a lookup endpoint on a
+`rest` connector. Everything else on this page (the queue, retries, bulk calls and their halving,
+drift, rehearsals) applies as it is. The console's configuration designer shows resolvers of SQL
+Server connectors only: write these in the YAML.
+
+```yaml
+connectors:
+  - name: registry
+    type: postgres
+    connection: { host: registry-db.example.com, user: syncd_registry,
+                  password: { env: REGISTRY_DB_PASSWORD }, dbname: identity,
+                  tls: verify_full }
+    resolvers:
+      - name: muid
+        procedure: registry.master_id       # schema.function
+        params: ["@EmployeeNumber", "@NationalId", "@EmployeeType"]
+        result: master_id
+        bulk:                               # optional
+          procedure: registry.master_ids    # takes one jsonb argument; leave param out
+          batch_size: 500
+
+  - name: registry_api
+    type: rest
+    connection:
+      url: https://registry.example.com/api
+      auth: { token: { env: REGISTRY_TOKEN } }
+    resolvers:
+      - name: muid
+        path: /people/lookup                # beneath url, in place of procedure
+        params: ["@EmployeeNumber", "@NationalId", "@EmployeeType"]
+        result: master_id
+        bulk: { path: /people/lookup-many, batch_size: 500 }   # optional
+```
+
+| | PostgreSQL function | REST endpoint |
+|---|---|---|
+| One record | Each argument as `text`, by position; `RETURNS TABLE` or `SETOF` with the `result` column | `POST` of an object of the parameters without `@`, each a string or null; the answer is a `200` with an array of rows, or one row |
+| Bulk | One `jsonb` argument, the array a SQL Server bulk procedure is given; returns `id` and `result` | `POST` of the same array; an array of rows with `id` and `result`, in any order |
+| Unknown | No row, or NULL | `[]`, or a `result` of null. A `404`, an empty body or another shape is a failed call, never "unknown" |
+| Refused for one record's values | SQLSTATE class 22, or an exception the function raises (P0) | `400` or `422` |
+| It must only look up | Each call runs in a read-only transaction that is rolled back: a function that writes fails with `the function tried to write` | The endpoint's own duty |
+| Rights | `EXECUTE` on the functions and `USAGE` on their schema | What the connector's `auth` signs in as |
+
+Both answer at most 16 rows for each record asked about; more is an error for that record. The REST
+calls share the connector's `max_concurrency` and rate limit with its reads, so keep the resolver's
+`concurrency` within `max_concurrency`. The source repository's
+`docs/connectors/registry-resolvers.md` has both functions written out.
 
 ### How records go through
 
@@ -442,7 +531,9 @@ How the engine uses it:
    other. `syncd status` counts these per source ("N records have nothing to ask the registry
    with (every argument is empty)"; `syncd_resolver_source_nothing_to_ask`), and the log says
    so once per source and start, as a warning. `refresh_after`, `syncd resolver drift` and
-   `syncd resolver ask` leave such records out too.
+   `syncd resolver ask` leave such records out too. From 0.11.0 this also holds for a record whose only
+   arguments with a value are literals (`args: [source.emp, '"staff"']`); before, it was asked about with
+   the literal alone, again and again.
 
 Answers are kept in the store, so a restart asks only about what was waiting; from 0.9.1 a start also looks through the staged records of a source whose `resolve` is new or
 changed (see [Adding a registry to sources already loaded](#adding-a-registry-to-sources-already-loaded)).
@@ -585,8 +676,8 @@ again after `refresh_after`. A load whose every commit of answers stayed under a
 their answers applied, between the pages of a full sync, of a reconciliation and of a check
 for unmanaged entries. In 0.9.0 the registry is not asked, and no answer applied, for as long
 as one runs. Still not: during the full sync of a rekeyed hash key (whose sources are stopped
-as well), during the export that ends an initial load, and during the reconciliation an
-approval runs. The registry is asked again when they end.
+as well), up to 0.11.0 during the export that ends an initial load, and during the reconciliation
+an approval runs. The registry is asked again when they end.
 
 **A single pass** (`syncd run --once`) waits, from 0.9.1, until the registry has
 answered for what its sources sent before it exports; a call that fails is left to the next
@@ -873,6 +964,186 @@ records change; a debug build of 0.9.1 is about 5% slower than 0.9.0's on the sa
 registry is still a sleep in the bench, and the daemon was not timed end to end against a
 registry.
 
+## syncd's own registry { #own-registry }
+
+From 0.11.0. Without a registry of your own, syncd can keep one in PostgreSQL and issue permanent
+identifiers from it. It is off unless a resolver has `registry`; other resolvers go on as they were.
+
+```yaml
+connectors:
+  - name: registry
+    type: postgres
+    connection: { host: registry-db.example.com, user: syncd_registry,
+                  password: { env: REGISTRY_DB_PASSWORD }, dbname: syncd_registry,
+                  tls: verify_full }
+    resolvers:
+      - name: pid
+        params: ["@Namespace", "@Anchor"]   # and optionally "@Hint"
+        registry:
+          authority: people                 # 1 to 64 of A-Z a-z 0-9 _ -
+          allocate: true                    # issue one for a person it does not know; default false
+          decision_record: CHG-1234         # needed with allocate
+          # hint_key: { env: REGISTRY_HINT_KEY }   # needed with allocate and "@Hint"
+          # changed_hint: conflict          # default known
+
+  - name: hr
+    type: csv
+    objects:
+      - type: person
+        anchor: employee_number
+        resolve:
+          - attribute: pid
+            resolver: registry/pid
+            args: ["'hr'", source.employee_number]
+```
+
+- **What it is asked.** A namespace (here the literal `'hr'`) and the record's stable key in it. Without
+  `allocate` it only looks up, and a person it does not know waits as unknown. With `allocate` the
+  running engine issues an identifier once; a retry gets the same one. Dry runs, rehearsals, drift
+  reports, simulations and `syncd resolver call` never issue.
+- **The identifiers** are a prefix, a number padded with zeros and a check digit: with prefix `P` and
+  width 8, the first is `P000000018`. A number is never used again. A retired person keeps theirs, and
+  gets it back when they return.
+- **The hint** is optional: a national ID, or a name and date of birth. Two anchors with the same hint
+  open a review and stay two people; nothing is merged by it. The engine hashes the hint with
+  `hint_key`, a secret of at least 32 bytes, before the registry sees it. Give every engine that issues
+  for the authority the same key, and keep it apart from the registry's database and backups.
+- **A number given to somebody else.** By default (`changed_hint: known`) a known anchor is answered with
+  its person whatever the hint, so a reused employee number gives the new person the old one's
+  identity. With `changed_hint: conflict` the record waits for the registry, and a review
+  (`reused-anchor`) opens for a [steward](#stewards) to decide. It needs `"@Hint"` and `hint_key`, and is
+  not for a hybrid resolver. Set it on every resolver of the authority. Records already joined are
+  compared only when they are asked about again (`refresh_after`, or `syncd resolver ask`).
+- **One connector issues for an authority.** `syncd validate` refuses two; others may look it up.
+
+### Setting it up
+
+Run `init` as a database login that no engine uses, so that no engine owns the tables, whose triggers
+protect the history of decisions. Then grant the engine's login `SELECT`, `INSERT` and `UPDATE` on the
+`syncd_registry_*` tables and `USAGE` on their sequences.
+
+```bash
+syncd registry init     --resolver registry/pid
+syncd registry create   --resolver registry/pid --prefix P --width 8
+syncd registry status   --resolver registry/pid        # inactive: it issues nothing yet
+# after a restore test of this database, and once the decision is approved:
+syncd registry activate --resolver registry/pid \
+      --decision-record CHG-1234 --restore-evidence RESTORE-TEST-2027-01-10
+```
+
+Until it is activated, and while it is suspended, records of unknown people wait for the registry as
+they would for one that is down: nothing is issued and nothing is lost. `syncd registry suspend
+--resolver registry/pid --reason "..."` stops issuing at once; lookups go on. Run `init` again after an
+upgrade.
+
+### Restores and failovers
+
+A registry database that goes back in time would issue numbers a second time. syncd suspends issuing
+when the database is not the one it last knew (restored, copied, or promoted in a failover, even a
+clean one), and when it is behind the highest number an engine has used, which each engine keeps in
+`<data_dir>/registry/<authority>.seen`. After a restore or a failover:
+
+1. Before any engine reaches the database: `syncd registry suspend --resolver registry/pid --restored
+   --reason "..."`.
+2. List the identifiers your targets hold in a file, one a line: `identifier`, or
+   `identifier,namespace,anchor`.
+3. Read the `.seen` file of each engine ("epoch sequence") and take the highest sequence.
+4. `syncd registry reconcile --resolver registry/pid --known FILE --at-least SEQUENCE --evidence REF`.
+   It reserves again what the registry lacks and raises the sequence. It stays suspended.
+5. Check `syncd registry status`, then `activate` again with the restore's evidence.
+
+`syncd registry gaps` counts numbers that nothing holds. They are never reused.
+
+### Hybrid: your registry first
+
+A resolver with `external` asks another resolver (a procedure, a function or an endpoint) first and
+remembers each answer. It can also give a person your registry does not know yet a **provisional**
+identifier:
+
+```yaml
+      - name: person
+        # namespace and anchor first, then the external resolver's own parameters
+        params: ["@Namespace", "@Anchor", "@EmployeeNumber"]
+        registry:
+          authority: people-t
+          external: mssql/muid
+          provisional: { prefix: T, width: 9 }     # optional
+          decision_record: CHG-1234                # needed while provisional ones are issued
+
+publications:
+  - name: people_to_ldap
+    view: people
+    provisional: { resolver: registry/person, attribute: pid }
+```
+
+- **Provisional identifiers are not published.** Every publication of a view these records reach must
+  name the resolver and the attribute under `provisional`. It leaves a person out until the external
+  registry knows them, unless `publish: true` is set.
+- **An identifier changes only by a decision.** When the external registry knows a person who has a
+  provisional identifier, or answers another one than before, a link proposal opens and the record
+  keeps what it had. `syncd registry proposals --resolver registry/person` lists them; `syncd registry
+  decide --resolver registry/person --proposal N --link --note "..."` (or `--keep`) decides one. After `--link`, run the
+  `syncd resolver ask <source> --all` the command prints, or wait for `refresh_after`. A change that was
+  linked, undone in your registry and then made again is proposed again from 0.12.0; 0.11.0 ignored it.
+  One decided with `--keep` stays closed.
+- Create the authority with `--provisional`. `allocate` and `hint_key` are refused here. To stop issuing
+  provisional identifiers, set `issue: false` under `provisional` and keep the block while anchors hold
+  some.
+- **For people already in your targets**, list `namespace,anchor,identifier`, a line each, and run `syncd
+  registry compare --resolver registry/person --from FILE`, then `backfill` with `--dry-run`, then
+  `backfill` with `--checkpoint FILE`, before you point the sources at the hybrid resolver. An anchor that
+  holds another identifier already gets a proposal and is not changed.
+
+### Limits of the registry
+
+- It is asked one record at a time, also the external one behind a hybrid resolver. Measured with the
+  database on the same machine, one connection issued about 900 identifiers a second and eight about
+  1,100 to 1,270; with 1 ms more a round trip, 76 and 120. Keep the database near the engines.
+- The members of an HA pair keep a `.seen` file each.
+- Link proposals of a hybrid registry are decided on the command line only.
+
+## Stewards of a registry { #stewards }
+
+From 0.11.0. The people of syncd's own registry belong to every engine that uses it, so a role on one
+engine is not enough to decide who is who. Give stewards the role `operator` with the registry as its
+scope, `operator@registry:<authority>`, on the **Users** page, and any role on the engine so that they
+can open it. `operator` and `admin` on everything may decide too.
+
+The **Identities** page has a **registry** panel for engines that use a registry: the person's identifier,
+state, anchors, aliases, merged people, open reviews, decisions and events, and what holds the
+identifier now (the entity in each view, the accounts in each target, the grants the console keeps),
+which is what a decision would reach. **Two people decide, always**: one proposes with a reason, another
+signed-in steward approves or rejects. Accounts linked to the same person count as one. A person is in
+one open proposal at a time, and a proposal ends after 7 days.
+
+| Decision | What it does |
+|---|---|
+| Merge | The second person is the first from then on: their identifier and aliases lead to the first |
+| Split | Undoes a wrong merge |
+| Keep apart | Closes a review: its two people stay two |
+| Same person | Closes a `reused-anchor` review: the hint was corrected |
+| New person | Closes a `reused-anchor` review: the number was given to somebody new. The first person keeps their identifier and loses the anchor; the record gets one of its own when it is asked about again |
+| Retire | The identifier stays reserved for ever; a returning anchor gets it back |
+| Rehire | The person is active again with the same identifier |
+
+- **On approval** the console signs the decision with its configuration signing key, and the engine
+  checks it against `engine.config_signing_keys`, as for
+  [correlation decisions](#four-eyes-reasons-and-signed-approvals). An engine without that key refuses. If a
+  person changed since the proposal, the registry refuses it as stale: propose again.
+- **A proposal marked unknown** lost the engine's answer. Look at the person's record before you propose
+  again.
+- **Targets change** only once the engine asks the registry again: at `refresh_after`, or with
+  `syncd resolver ask`.
+- **On the engine's host**, `syncd registry show`, `reviews` and `steward` do the same (`syncd registry
+  steward merge --resolver registry/pid --person A --person B --revision ...`). The command records the
+  proposer and the approver as they are typed, and they must differ. It checks nobody's sign-in, so
+  keep access to the registry's database to people who may decide alone.
+- **The history of events and decisions cannot be changed**: the database refuses it. `syncd registry
+  retention --resolver registry/pid --days N` lets rows older than that be deleted, by the database's
+  owner; the default keeps them for ever.
+- Looks at a person are audited as `registry.person.read`, and the steps of a proposal as
+  `registry.proposal.*`.
+
 ## The identity ledger
 
 A view whose key is for life keeps an **identity ledger**:
@@ -1055,6 +1326,17 @@ erases 1,000 identities at a time, between its other work; an identity whose era
 logged ("a retired identity could not be erased") and skipped until the next start.
 `syncd identity erase` does it on demand. Set `retain_for` and `engine.history` to what your
 records policy says.
+
+!!! warning "0.12.0 erases what is overdue about an hour after the upgrade"
+    `retain_for` counts from the retirement. Up to 0.11.0 a record that arrived with the retired key
+    could begin the period again, so some identities were kept longer than configured. 0.12.0 counts
+    from the retirement for those too and erases them at its first hourly check. That cannot be undone,
+    and where [replay](replay.md) is recorded, the time before the erasure can no longer be replayed. If
+    you still need that history, raise `retain_for` before you upgrade.
+
+From 0.12.0 a computed attribute that reads the merged keys (`identity.aliases`) is right as soon as two
+identities merge. Run `syncd full-sync` once after the upgrade if you have one: the upgrade computes
+nothing again by itself.
 
 ### Events for other systems
 
@@ -1254,6 +1536,63 @@ and reloads:
 for the `correlation-decisions-v1` capability and, without it, refuses dry runs, proposals,
 approvals, CSVs of decisions, reasons, splits and bulk actions other than `join` (409, "needs an
 engine of 0.9.0 or later"), which an older engine would ignore and apply.
+
+### The correlation workbench { #correlation-workbench }
+
+From 0.11.0 the Correlation page, and the command line, help you choose a join rule before you publish it
+and keep the queue of waiting records in order. None of it joins or links anything.
+
+**What would each field do as a join key?** **Join key profile** on the Correlation page, or
+`syncd correlation profile --view <view>`, reads the records in the engine's store. For each field of
+each source it shows how many records have a value, how many values are distinct, how many are shared by
+different people, how many records are stale, and whether it agrees with the other sources, with a
+verdict: `proposed`, `collides`, `ambiguous`, `conflicts`, `no evidence`, `empty`, `coverage unknown`,
+`display name` or `left out`. No value is shown, and sensitive fields are never profiled. A proposal is
+evidence, not a decision.
+
+- 24 fields for each source, up to 64 with `--max-fields`. A source with more than 100,000 records is
+  sampled (`--max-values`, at most 1,000,000), and a profile keeps 4,000,000 values at most: it says at
+  what rate it sampled. At most 32 pairs of fields are compared.
+- Staleness needs `--observed-at <field>`, the field that says when the source saw the record.
+- A profile is kept until a record or a link changes (the last four); `--refresh`, or **Make again**,
+  makes it anew.
+
+**What would another rule do?** Save the candidate as a version and choose **Compare join rules**, or run
+`syncd correlation compare <candidate.yaml> --view <view>`. The view is built from scratch under both rule
+sets, on a copy of the store, and the report shows the records joined and waiting under each, the pairs
+joined and parted, merges, splits, records that move, and what each publication would add, change,
+rename and remove.
+
+- Merges of records known to be different people are **flagged**: those with different values of a
+  `--distinct-on <field>`, those a label calls different, and those somebody unjoined by hand.
+- `--labels <pairs.csv>` takes `source_a,anchor_a,source_b,anchor_b,same|different` rows (at most
+  10,000) and adds precision and recall. Labels are not stored.
+- **It asks no registry**: records a changed `resolve` would ask about count as waiting. Use
+  [`syncd dry-run existing`](#the-rehearsal-for-sources-already-loaded) for those.
+- It needs free disk for the copy and stops when it runs low, under the same settings as the
+  [first-load dry run](#the-first-load-dry-run) (`SYNCD_DRY_RUN_DIR`, `SYNCD_DRY_RUN_MIN_FREE_MB`,
+  `SYNCD_DRY_RUN_MAX_RECORDS`). The console waits 9 minutes.
+- From 0.12.0 anchors and DNs that hold a sensitive value read `<hidden>` in it.
+
+Both need permission to edit the engine's configuration in the console, or the `operate`
+[access tier](security.md#access-tiers), and take the engine's one place for simulations and dry runs.
+
+**Rejected suggestions.** **Reject** a suggestion that is wrong, with a reason. It is not suggested again
+for that record while its evidence (the score's breakdown) stays the same, and comes back marked as
+rejected before when the evidence changes. It stays on the record's card; **Suggest again** takes the
+rejection back. **Accept all** leaves out a record whose best candidate is rejected. Rejections are kept
+for `CONSOLE_CORRELATION_REJECTION_KEEP_DAYS` (365) and change nothing on the engine.
+
+**Who looks after a waiting record.** **Take** names you, **Give** names another operator, **Take over** moves a
+record somebody else has, and **Release** lets it go. The card shows the owner and since when, an open
+escalation ticket and a waiting proposal. An owner whose account is disabled, or who may no longer
+operate the engine, is marked as no longer active, and their records can be taken. A decision in the
+console ends the assignment; one made on the command line leaves it for
+`CONSOLE_CORRELATION_ASSIGNMENT_KEEP_DAYS` (90). The API lists both, 500 a page:
+`GET /api/v1/engines/{id}/correlation/assignments?view=&owner=` and `.../correlation/rejections?view=`.
+
+From 0.12.0 a correlation proposal can be rejected or withdrawn while the engine cannot be reached. Up
+to 0.11.0 that could answer `503`.
 
 ### Decisions from a CSV
 
@@ -1769,7 +2108,8 @@ run reports adoptions and conflicts exactly as the LDAP connector decides them.
 
 The first eight are in 0.9.0's `syncd-alerts.yaml` (the packaging copy and the Helm chart's are
 the same file); 0.9.1's file adds the ninth, and 0.9.2 to 0.10.0 add none (0.10.0's five new
-rules are about the engine's run loop, disk and store; see the [Operator guide](operator-guide.md#alert-rules)). Load them on upgrade. There is no alert
+rules are about the engine's run loop, disk and store; see the [Operator guide](operator-guide.md#alert-rules)).
+Later releases add none about the master user record. Load them on upgrade. There is no alert
 on record errors (`syncd_resolver_request_errors_total`) or slow calls, and no metric for
 mismatches. The runbook (`docs/RUNBOOK.md`) has an entry for each situation: a resolver failing,
 a reused identity key, escalations ageing, duplicates in one source, a hash key changed, an
@@ -1783,8 +2123,9 @@ join rules changed". See also
 
 From 0.9.0's notes and the code at the tag `v0.9.0`:
 
-- **Resolvers**: only SQL Server stored procedures, single or bulk; not other databases,
-  functions or views. The first-load times are estimates from debug-build benches; the daemon
+- **Resolvers**: up to 0.10.2 only SQL Server stored procedures, single or bulk; from 0.11.0 also
+  [PostgreSQL functions and REST endpoints](#a-postgresql-function-or-a-rest-endpoint). syncd's own
+  registry has [limits of its own](#limits-of-the-registry). The first-load times are estimates from debug-build benches; the daemon
   was not timed end to end against a 100,000-row registry. After a restart, a record waiting on
   two resolvers is counted under all of its source's resolvers until it is looked at again.
 - **Drift and mismatch reports** need the running daemon.
@@ -1843,11 +2184,13 @@ From 0.9.1's notes and a binary built from its source:
 - **Thresholds**: a load whose answers take longer than ten minutes is judged in windows of
   ten minutes; an approval covers the rest of its window, and what arrives after is held
   again.
-- **Long operations**: the export after an initial load, and the reconciliation an approval
-  runs, give the resolvers no turn; the registry is asked again when they end.
+- **Long operations**: the reconciliation an approval runs, and up to 0.11.0 the export after an
+  initial load, give the resolvers no turn; the registry is asked again when they end.
 - **The console**: the Resolvers card shows the totals and each resolver, not the lines per
   source, and there is no page for `resolver ask`, `correlation explain` or `dry-run
   existing`. 0.9.1 changes no console page.
+- **Dry runs in the console**, from 0.12.0, show `<hidden>` for anchors and DNs that hold a sensitive
+  value, and cannot reveal them: run `syncd dry-run` on the engine's host, without `--engine`.
 - **The rehearsal** plans the publications once, after the answers, while the engine exports
   as they come: the counts are of the same changes, but which entity of a merged pair stays
   may differ. It compares with what the store says is exported, not with the targets; leaves

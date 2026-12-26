@@ -16,7 +16,8 @@ or run on Kubernetes from their container images with the Helm chart (see
 - **`syncd-console`**, the web console: accounts and their scoped roles, sign-in (local,
   OpenID Connect, and from 0.5.0 SAML 2.0 and client certificates), the audit trail,
   configuration versions, API tokens, webhooks, reports, Git sync, the license, from 0.7.0 the
-  [governance layer](#governance-and-grants), and the REST API
+  [governance layer](#governance-and-grants), from 0.12.0 the optional
+  [assistant](#the-assistant), and the REST API
   and UI. It keeps its own data in PostgreSQL and drives the engine through the engine's gRPC
   control API.
 
@@ -100,6 +101,7 @@ flowchart LR
     BG -->|"grants, inventory"| API
     BG --> OUT
     BG <--> GIT
+    SRV -.->|"HTTPS, only when configured, from 0.12.0"| AI["The assistant's model endpoint"]
     CLI -->|"gRPC, mTLS or control socket"| API
     SRV -->|"OIDC code + PKCE, SAML"| OIDC
 ```
@@ -115,6 +117,9 @@ flowchart LR
 | Target writers | Apply planned operations to a target: LDAP (parent entries first, a bounded number of entities in flight per connection), SCIM 2.0 (`POST`, `PATCH` or `PUT` with ETags, paced and waiting out `429`) and Entra ID (Microsoft Graph, members in `$batch`, licences, app roles); from 0.6.0 DSML files (the operations kept in the store, then written as one DSML v2 `batchRequest` per interval, with a `.sha256`, for another engine across an air gap). Every batch checks the HA lease first. From 0.7.0: SQL tables (`postgres`, `mysql`, `sql_server` with their own drivers, and `jdbc` through the bridge's transactions; one row per entity found by its key column, membership rows, an enabled column; PostgreSQL and MySQL write up to 50 entities per transaction, each behind a savepoint, SQL Server and the bridge commit per entity), REST services (`rest`, request templates per call, entities written side by side up to the connection's `max_concurrency`, in order per entity), and `external` connectors written with the SDK (`Apply` per batch over gRPC). Each also writes membership grants and lists its accounts and groups for the inventory | `engine/crates/connectors` (`ldap.rs`, `scim.rs`, `entra.rs`, `target.rs`, `dsml/`, `sql_target.rs`, `rest_target.rs`, `external.rs`) |
 | Password synchronisation | The engine's password keys (from 0.5.0 a ring, rotated with an overlap), HPKE envelopes, the agent CA, enrollment and agents' bindings to sources, the self-service policy, and delivery of captured changes and initial passwords to targets; from 0.7.0 resetting a password without the current one and unlocking an account, for the console | `engine/crates/password`, `engine/bin/syncd` |
 | Grants | From 0.7.0: the grants the console's governance layer sends (a group membership, a value of an attribute, a scope a publication's filter tests, or a revoke), each with a start and an end, kept in the store and planned with the entity's export; their states read back by the console. See [Governance and grants](#governance-and-grants) | `engine/crates/engine/src/grants.rs`, `engine/crates/store` |
+| Replay | From 0.11.0: the journal of what each source sent and what the registry answered, the base copies, and the replay of an interval in scratch storage. Off until `engine.replay` is configured. See [Replay](replay.md) | `engine/crates/store/src/journal.rs`, `engine/bin/syncd` |
+| Assessment | From 0.11.0: detectors over the merged people and their accounts, run by hand (`syncd assess`) or on the running engine, on a copy of the store. Writes to no target. See [Assessment](assessment.md) | `engine/bin/syncd` |
+| Migration | From 0.11.0: `syncd migrate`, which reads another system's export, drafts a configuration and compares what the two would write. See [Migrating from MIM](migrating-from-mim.md) | `engine/crates/migrate` |
 | Capture agent | From 0.5.0, `syncd-capture`: takes changes from a directory server's hook, seals each at once, spools it, and submits it over mutual TLS; the OpenLDAP overlay, the 389 Directory Server plugin and the Windows password filter as source | `engine/bin/syncd-capture`, `capture/` |
 | Control API | gRPC service `syncd.v1.EngineControl`: status, the status stream, runs, approvals, held changes, dead letters, quarantine, data quality, configuration, previews, the object explorer, lineage, reports, correlation, passwords, unmanaged entries, the license, backups and HA snapshots; from 0.7.0 grants (`ApplyGrants`, `ListGrantStates`), inventories (`ListInventory`), and password reset and unlock (`ResetPassword`, `UnlockAccount`, `GetPasswordPolicy`). From 0.5.0 every call has an access tier, checked in one place before its handler, and a configuration can be required to carry the console's signature | `engine/crates/api` (`access.rs`, `signing.rs`), `proto/syncd/v1/engine.proto` |
 | Password ingest | gRPC service `syncd.v1.PasswordIngest` on a listener of its own, for capture agents; on the passive engine of a pair (from 0.5.0), forwarded to the active one | `engine/crates/api/src/ingest.rs`, `replication.rs` |
@@ -128,6 +133,7 @@ flowchart LR
 | Console server | Accounts, sessions, scoped role assignments, single sign-on (OpenID Connect, and from 0.5.0 SAML 2.0 with the console's own XML reader, and X.509 client certificates with OCSP and CRL checks), the sign-in policy and consent banner, API tokens, the audit trail and its outputs, configuration versions and their signing, environments, promotion, the pre-publish hook, the license, the WebAssembly module store, the proxy to each engine's control API, the REST API and its OpenAPI document; from 0.7.0 the governance layer (below) and a read-only SCIM interface | `console/server` (`saml`, `x509`, `rbac.rs`, `signing.rs`, `license.rs`, `governance/`) |
 | Console background tasks | The status watcher and webhook sender, the audit outputs and retention, Git sync, scheduled reports and the mail outbox, the data-quality daily rollup; from 0.7.0 governance's projection, delivery, inventory, lifecycle, clock, connected products and risk tasks | `console/server/src/webhooks`, `audit`, `gitsync.rs`, `reports`, `mail.rs`, `governance/` |
 | Console UI | The single-page application, served by the console server from `CONSOLE_UI_DIR` | `console/web` |
+| Assistant | From 0.12.0, off by default: part of the console server, which sends a request to one HTTPS endpoint the administrator names. The engine has no part in it and makes no such call | `console/server/src/assistant`, `engine/crates/agent` (linked by the console only) |
 | `syncdctl` | Install, upgrade with rollback, backup (local or off-host), restore, the support bundle, status, renewing the control API certificates, uninstall; from 0.5.0 setting up an HA pair (`ha`), opting in to strict control API access and signed configurations (`api-access`), and installing a license (`license`) | `deploy/packaging/syncdctl` |
 | Container images and Helm chart | The engine and console images (multi-arch, and a FIPS variant), and the chart that runs them on Kubernetes | `deploy/container`, `deploy/helm/syncd` |
 
@@ -180,7 +186,10 @@ flowchart LR
 5. **Computed attributes.** Rules compiled from CEL run in dependency order. Calls to rule
    package functions are expanded by the compiler. Rules that read other entities
    (references, `referrers()`, groups) are re-evaluated across entities, up to 16 rounds per
-   change. From 0.5.4, when only the key such a rule found another entity by changes (a group's
+   change. From 0.12.0 a change that goes from entity to entity (down a tree of managers or
+   departments) takes no round and reaches every level, where it stopped after about 15 before;
+   a chain of more than about 130 levels loaded at one go can still stop early (a calculated
+   figure). The rounds are left for rules that feed each other in a circle. From 0.5.4, when only the key such a rule found another entity by changes (a group's
    `member`, a manager's employee id), only the entities of the values gained or lost are
    evaluated again, and the other entity is read without that key (a group without its member
    list); several related entities come in the order of their ids. When a rule with `on_error: quarantine` fails, the entity's exports are held back.
@@ -206,7 +215,12 @@ flowchart LR
    (`batch_secs`, 15 minutes by default) the waiting exports are written as one file, and taken
    out of the store in the commit that records the file's sequence number. On the far side of
    the air gap, another engine's `dsml` source reads the files and that engine publishes what
-   they carry. See [Air-gapped synchronisation](air-gap.md) and
+   they carry. From 0.11.0 the two sides can sign and verify each file
+   ([signed packages](air-gap.md#signed-packages)): the writer reserves each package in its store
+   before it writes the file, and after a stop finishes it with the same bytes; the reader keeps in
+   its store the generation and number it last applied, and applies packages in that order whatever
+   order they arrive in. After a restore or a takeover the writer holds its packages until `syncd
+   transfer new-generation`. See [Air-gapped synchronisation](air-gap.md) and
    [Connectors](connectors.md#dsml-files-air-gap).
 
 The CPU-bound, read-only stages (recomputing entities, planning exports) run on
@@ -222,6 +236,12 @@ permanent key has the batch recomputed before the next record. The result is the
 record at a time, which a property test checks. A transaction writes each entity to the store
 once, at its commit. The figures are in
 [Joins and first reads](availability-and-sizing.md#joins-and-first-reads).
+
+**Where identifiers come from.** From 0.9.0 a registry's stored procedures answer who a record is.
+From 0.11.0 the registry can be [syncd's own](master-user-record.md#own-registry): tables in a
+PostgreSQL database, which several engines may share, reached by the same resolvers on worker tasks
+beside the run loop. A decision about its people is taken by two stewards in the console, signed by
+the console and carried out by an engine; the console keeps the proposals, not the people.
 
 ## Timers and held changes
 
@@ -246,15 +266,17 @@ Since 0.4.0 the engine can act at a set time, not only when something changes.
   recompute at the same instant agree.
 - **Held changes.** A planned export that is not applied now is written to `held/<publication>`:
   one entry per entity, keyed by entity id and replaced as the plan changes, with the reason
-  (`window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed` or
-  `report`), the kinds of change, the DN, a summary of the operations without values, and when
+  (`window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed`,
+  `report` or, from 0.11.0, `unusual`), the kinds of change, the DN, a summary of the operations without values, and when
   it was first held. The engine also counts them in memory per publication; from 0.5.0 it keeps no
   other copy in memory.
 - **A held change is never replayed.** When its hold ends (the window opens, the canary has
   soaked, an operator approves) the entity is planned again from its current state, and what
   that plan says is applied. An entity that no longer needs a change loses its hold.
 - `overdue`, the thresholds and `canary_failed` need an approval (`syncd approve`, or the
-  console's **Approve and apply**); the others clear by themselves. Report mode records every
+  console's **Approve and apply**), and `unusual` one that names its decision, on the command line
+  (see [Holding unusual changes](change-safety.md#holding-unusual-changes)); the others clear by
+  themselves. Report mode records every
   plan as a would-do and writes nothing.
 
 `syncd status`, `syncd held`, the console's Held changes card, `ListHeld` and the
@@ -403,7 +425,7 @@ its values (a large group's members) by the values that went and came, listed in
 
 | Column family | Key | Value |
 |---|---|---|
-| `meta` | `attr/<id>`, `source/<id>`, settings | Attribute and source registries, the store format, the running configuration version, full-sync progress, when the last scheduled backup succeeded; from 0.5.0 also the installation id and the license ledger, each publication's unmanaged-entries result and adopted entries, the password queue's position (for an HA pair's follower), and the data-quality 24-hour trend; from 0.6.0 each `dsml` target's last file sequence number and the exports waiting for its next file (`setting/dsml/<connector>/sequence` and `.../spool/`); from 0.7.0 the store's **generation** (`generation`, below); from 0.9.2 the whole-entry writes a failed `syncd push` (or drift revert of a missing entry) still owes (`push_owed/<publication>/<entity id>`); from 0.9.3 each publication's thresholds' window as of the last commit that changed it (`threshold_window`, read back at the next start; see [The run loop](#the-run-loop-and-long-operations)) and the state of a view's correlation rebuild (`rebuild_view/<view>`, `rebuilding/<view>`, `rebuild_ids_recorded/<view>`, `rebuild_hold/<publication>`). None of these changes the store's format (2), and an older release ignores them |
+| `meta` | `attr/<id>`, `source/<id>`, settings | Attribute and source registries, the store format, the running configuration version, full-sync progress, when the last scheduled backup succeeded; from 0.5.0 also the installation id and the license ledger, each publication's unmanaged-entries result and adopted entries, the password queue's position (for an HA pair's follower), and the data-quality 24-hour trend; from 0.6.0 each `dsml` target's last file sequence number and the exports waiting for its next file (`setting/dsml/<connector>/sequence` and `.../spool/`); from 0.7.0 the store's **generation** (`generation`, below); from 0.9.2 the whole-entry writes a failed `syncd push` (or drift revert of a missing entry) still owes (`push_owed/<publication>/<entity id>`); from 0.9.3 each publication's thresholds' window as of the last commit that changed it (`threshold_window`, read back at the next start; see [The run loop](#the-run-loop-and-long-operations)) and the state of a view's correlation rebuild (`rebuild_view/<view>`, `rebuilding/<view>`, `rebuild_ids_recorded/<view>`, `rebuild_hold/<publication>`). None of these changes the store's format (2), and an older release ignores them; from 0.11.0 what [holding unusual changes](change-safety.md#holding-unusual-changes) keeps: the publications' baselines, the key of its digests (`anomaly-digest-key`), and per scope the decision that waits and those made (`anomaly-hold/`, `anomaly-decided/`, `anomaly-approved/`) |
 | `staging/<source id>` | anchor | Staged record |
 | `entities/<view>` | entity id | Merged entity |
 | `links/<view>` | source id and anchor | The entity of the view the source record belongs to. From 0.5.0 (format 2), one per view |
@@ -411,14 +433,14 @@ its values (a large group's members) by the values that went and came, listed in
 | `resolver_answers`, `resolver_waiting` | source id and anchor | From 0.9.0: each record's [registry answers](master-user-record.md#the-registry), by the hash of the arguments they were given for, and the queue of records waiting for one, ordered by when each is due. 0.9.1 adds no column family, only three settings in `meta`: `resolve_spec/<source>` (the `resolve` a source's staged records were last looked through with), `last_full_read_mode/<source>` and `config_computed` (a digest of what the configuration computes, with the syncd version) |
 | `unjoined_reasons/<view>` | source id and anchor | From 0.9.0: why each waiting record waits, and since when |
 | `identity/<view>`, `identity_feed` | identity key; event number | From 0.9.0: the [identity ledger](master-user-record.md#the-identity-ledger) (per key its state, spans, aliases, fingerprint hash and events) and its event feed. The ledger's descriptor and the hash keys' identifiers are settings in `meta`, and so is `feature/record-stamps`, written with the first staged record that carries the change instants of `most_recent` (a section 0.8.1 cannot read; `syncd store-format --features`) |
-| `exported/<publication>` | entity id | Last exported entry, with the entry's target id (`syncd-target-id`) when known, and the leaver clocks (`syncd-left-at`, `syncd-stripped`, `syncd-disabled`) |
+| `exported/<publication>` | entity id | Last exported entry, with the entry's target id (`syncd-target-id`) when known, and the leaver clocks (`syncd-left-at`, `syncd-stripped`, `syncd-disabled`); from 0.11.0 a second fingerprint beside the first, which also covers attributes that trade values. The first stays as earlier releases compute it, so they still read the entry |
 | `checkpoints` | source name | Opaque source position; for an LDAP object whose containers are checked, also the containers' DNs (`<connector>/<object>#containers`) |
 | `unique/<scope>` | claimed value | Entity id |
 | `unique_values/<view>` | entity id | The values the entity's computed attributes claimed through `unique()`, where they are not the attributes' own values. New in 0.5.1 |
 | `permanent/<view>/<attribute>` | normalized key | The entity that has (or last had) the key of a `permanent` computed attribute, and its values. Kept when the entity is deleted, so an entity that comes back with the key gets them again |
 | `quarantine/<view>` | entity id | The rule with `on_error: quarantine` that failed, its error, and since when |
 | `quality/<view>` | entity id | The data-quality checks the entity fails, their messages (never a value), and since when |
-| `held/<publication>` | entity id | A planned change not applied: held by a window, a threshold or a canary, or what a report-mode publication would do |
+| `held/<publication>` | entity id | A planned change not applied: held by a window, a threshold or a canary, or what a report-mode publication would do; from 0.11.0 also an unusual change that waits for a decision |
 | `timers` | due time, kind and key | Nothing: a persisted timer, in due order |
 | `timer_keys` | kind and key | The timer's due time, so arming it again replaces it |
 | `group_lifecycle/<publication>` | group id | When the engine created the computed group, last reviewed it, and when it expired |
@@ -429,6 +451,8 @@ its values (a large group's members) by the values that went and came, listed in
 | `pinned_joins/<view>` | source and anchor | The entity of the view an operator joined the record to (from 0.5.0; one `pinned_joins` for all views before) |
 | `exclusions` | link key and entity id | A record an operator kept from joining that entity; from 0.5.1 it applies only in the view whose entity it names |
 | `history` | entity id, time, sequence | The entity's change history (`engine.history`) |
+| `replay_journal` | sequence number | From 0.11.0, with `engine.replay`: what a source sent, an answer of the registry or a configuration applied, and when it took effect. Written in the same atomic write as the change it records; values of sensitive attributes are kept as digests |
+| `replay_index` | source, anchor and sequence number; or a kind and sequence number | From 0.11.0: where in the journal the entries about a record are, and the gaps, configurations and erasures |
 | `password_queue` | received time and a random suffix | A sealed password change waiting for delivery, the publications it was delivered to, and (from 0.5.0) who submitted it |
 | `password_sequences` | source, object type and anchor | The sequence of the last password change delivered for the account |
 | `password_agents` | agent name | The agent's enrollment token (its SHA-256), certificate fingerprint, revocation and activity; from 0.5.0 the sources it is bound to, its renewed certificate's fingerprint, and the changes refused for other sources |
@@ -456,7 +480,10 @@ waiting exports as settings in `meta`, beside the data, which 0.5.5 ignores (run
 before rolling such an engine back, to write out what waits). **0.7.0 keeps format 2** and adds
 the four grant column families, created when first written (`grant_changes` is built from the
 grants once when a store written before it opens), which 0.6.1 opens and leaves alone: rolled
-back with its store, an engine no longer enforces or reports granted access. See
+back with its store, an engine no longer enforces or reports granted access. **0.11.0 and 0.12.0
+keep format 2** as well, as every release between did. 0.11.0 adds the two replay column families
+and the `unusual` reason: 0.10.2 and earlier do not open a store that holds such a change, so
+decide every one before a rollback. See
 [Installation](install.md#store-format) for upgrades and rollbacks.
 
 From 0.7.0 the store also has a **generation**: a random value written when the store is
@@ -465,6 +492,11 @@ replaced its own: one restored from a backup, or the snapshot an HA pair's engin
 it takes over. `ApplyGrants` and `ListGrantStates` answer it, and the console sends every grant
 again to an engine whose generation is not the one it recorded, since such a store may lack
 grants the one before had taken.
+
+The store keeps all of its files open, about 16 for each gigabyte. At the limit on open files the
+engine stops writing and cannot start again, and in a container that limit is often 1,024. From
+0.12.0 the engine logs a warning at its start when the limit is below 8,192, and
+`process_max_fds` and the alert `SyncdOpenFilesNearLimit` watch it.
 
 History keeps at most `engine.history.keep_per_entity` entries per entity (100 by default) for
 `keep_days` (30 by default). Since 0.4.0 the newest `min_per_entity` entries of each entity (10 by
@@ -478,7 +510,10 @@ The data directory also holds the password key and the agent CA (`password.key`,
 0.5.0 previous password keys (`password.key.<id>`) until they are retired and, during a rotation,
 the previous agent CA (`password-agent-ca.previous.key`, `.crt`), and, while they are in use,
 `backups/` (a store checkpoint while a backup is taken), `restore/` and `replaced-<time>/` (left
-by `syncd restore`), and `ha/`: the swap's progress; on the active engine of a pair, from 0.5.0,
+by `syncd restore`), from 0.11.0 with `engine.replay` the base copies in `replay/bases/` (each
+shares the store's files at first and keeps the old ones as the engine rewrites its own; see
+[Disk use](replay.md#disk-use)), from 0.11.0 `registry/` (the highest identifiers it
+was given by syncd's own registry; not in the engine's backup), and `ha/`: the swap's progress; on the active engine of a pair, from 0.5.0,
 `ha/snapshots/` (the newest two snapshots, hard links to the store's files; `ha/snapshot.tar.zst`
 only while a whole snapshot is pulled); on the passive one, the snapshot it received and, from
 0.5.0, `ha/password-queue.replica`.
@@ -530,7 +565,7 @@ operations** that keep it busy:
 |---|---|
 | Full sync | `syncd full-sync`, the console's run of that kind, and every configuration reload. It recomputes every entity a page at a time (8 192 entities), then reconciles |
 | Reconciliation | Every `engine.reconcile_interval_secs` (by default `engine.scrape_interval_secs`, one hour), and on demand. It plans every entity of every publication against what was exported |
-| A full read's deletes | When a scrape or delta full read finds records gone, applied a page at a time. From 0.10.0 the read's checkpoint is committed only with the last page: up to 0.9.4 a stop (or an HA lease loss) in the middle left the remaining deletes in memory only while the checkpoint was committed, so a streaming source never read them again and those records stayed until the next full read |
+| A full read's deletes | When a scrape or delta full read finds records gone, applied a page at a time. From 0.10.0 the read's checkpoint is committed only with the last page: up to 0.9.4 a stop (or an HA lease loss) in the middle left the remaining deletes in memory only while the checkpoint was committed, so a streaming source never read them again and those records stayed until the next full read. From 0.11.0 every source has a guard here: a full read that finds more than half of its records gone holds the deletes until they are approved (see [Every full read has a guard](change-safety.md#every-full-read-has-a-guard)) |
 | Configuration reload | `ApplyConfig` (publishing from the console, or `syncd apply-config`) |
 | Push (from 0.9.2) | `syncd push`, and **Push** or **Push all** in the console. It reconciles the publication, so the changes it owes go through their usual gates, then writes every entry it exported that is still in scope as its whole entry, and its computed groups in full: what the target lacks is added, what differs is overwritten. A write that fails is marked in the store and written whole again by the next reconciliation, `syncd retry` or a restart |
 | Correlation rebuild (from 0.9.3) | `syncd correlation rebuild --view <view>` (`RebuildView`). The engine restarts; before the views load it forgets the view's entities, links, manual joins and unjoins, waiting records, quarantine and quality findings, `unique()` claims and identity ledger, and the registry's answers for its sources; then a full sync with the sources stopped correlates every record again, a page at a time. Each publication of the view holds its deletes until they are approved or a reconciliation finds none |
@@ -577,6 +612,18 @@ dead-letter retries, write-back, and the end-of-pass pages for thresholds and ca
 From 0.4.1 the status also counts the runs that end (`runs`: full syncs, reconciliations,
 reloads, drift checks, approvals and dead-letter retries), with the last one's activity, start,
 end and the source reads that failed meanwhile; the console's `run.*` webhooks come from it.
+
+**Exports wait for a first full read** (from 0.12.0). When a view uses a source that has never been
+read in full, the run loop reads and stores what every source sends but writes nothing to any
+target until that read has ended, and then reconciles every publication. Terminations, revoked
+grants, ended relationships and password changes still go out. After a start, a source that was
+read in full before holds the exports 30 minutes at most. Up to 0.11.0 the engine went on without
+the source, and could clear or delete what only it gives. See
+[Exports wait](change-safety.md#exports-wait).
+
+**After a failed read or write of the store** the engine starts again from the store, from 0.12.0
+after a command or a run too, as it did before for streamed changes. Up to 0.11.0 it could go on
+with numbers in memory that the store did not hold.
 
 **Thresholds across a restart** (from 0.9.3). A publication's deletion, modification and add
 thresholds judge everything that changes between two moments when the sources are quiet as one
@@ -707,13 +754,24 @@ back. See [Connectors](connectors.md).
 
 - **Simulate** (`SimulateConfig`) dry-runs a candidate configuration on a hard-linked copy of
   the store, through a reload's own steps, with recorders in place of the targets. It reports
-  what each target would receive. One runs at a time.
+  what each target would receive. One runs at a time. From 0.11.0 it needs the `operate` tier.
+- **On the same one slot**: the [first-load dry run](master-user-record.md#the-first-load-dry-run)
+  and the rehearsal, and from 0.11.0 the comparison of join rules, the key profile and
+  [assessments](assessment.md), each on a copy or a scratch store. A second is refused, not
+  queued. They need free disk space: below `SYNCD_DRY_RUN_MIN_FREE_MB` (1,024) one is refused.
+- **Replay** (from 0.11.0, `StartReplay`) runs a recorded interval again from a base copy in
+  scratch storage, checks the result against what was recorded, and can compare a candidate's
+  rules with it. One at a time. See [Replay](replay.md).
 - **Preview** (`PreviewConfig`) runs a candidate over a sample of source records in a scratch
-  store, and returns the entities it makes and what each publication would write.
+  store, and returns the entities it makes and what each publication would write. Two run at a
+  time; another waits for its turn.
 - **Connector checks** (`TestConnector`, `DiscoverSchema`) connect with one connector of a
   candidate configuration and list what it holds. They write nothing.
 
-None of these writes to a target or to the engine's state.
+None of these writes to a target or to the engine's state. A candidate comes from a designer, who
+need not be trusted with the engine's host: from 0.12.0 it can use a secret value of the environment,
+or a file of the host, only as the running configuration does already (see
+[Security](security.md#what-a-designer-can-reach)).
 
 ## High availability
 
@@ -765,9 +823,11 @@ flowchart LR
   and the configuration file. From 0.5.0 it has a manifest of every file's size and SHA-256
   (`SnapshotManifest`); since the store's table files never change once written, the passive
   engine asks only for the files it lacks (`PullSnapshotFiles`), checks each against the manifest,
-  and switches to the new snapshot only once all of it is there. The first snapshot, one the
-  incremental way fails for, and any from or to an engine before 0.5.0, come whole as one archive
-  (`PullSnapshot`). Sealed password keys travel sealed, so both engines need the same passphrase.
+  and switches to the new snapshot only once all of it is there. Up to 0.11.0 the first snapshot,
+  one the incremental way fails for, and any from or to an engine before 0.5.0 came whole as one
+  archive (`PullSnapshot`), and with a large store the first could fail each time, so that the
+  passive engine had nothing to take over with. From 0.12.0 the first comes file by file too, once
+  both engines run 0.12.0. Sealed password keys travel sealed, so both engines need the same passphrase.
   From 0.9.4 the passive engine loads the CA and the secrets again only when a new snapshot
   arrives; before, it did every five seconds, two key derivations of 600,000 iterations each, and
   a KMS call when the passphrase is wrapped by one, each time.
@@ -780,7 +840,8 @@ flowchart LR
   `engine.ha.password_replication_wait_ms` (2000) without it. The passive engine also listens on
   the password ingest port, once it has its first snapshot (which carries the agent CA), and hands
   each call to the active engine (`ForwardPasswordIngest`), which checks the agent as its own
-  listener would.
+  listener would. From 0.12.0 these calls no longer wait for each other, and one without an answer
+  ends after 25 seconds.
 - **Fencing.** Every export batch of every target kind (from 0.5.1, every 64 exports of it) and
   every password delivery asks first whether this engine holds the lease with more than a second
   to go. The lease's time is counted from when the renewal was sent, so a slow answer cannot
@@ -837,6 +898,10 @@ leaves nothing (a failed S3 multipart upload is aborted); archives without a man
 listed, restored or pruned, and backups are ordered by the time they were taken. `engine.backup`
 takes one on a schedule (`every_secs`, `keep`). S3 is reached with syncd's own SigV4 client on the process's
 crypto provider, with optional server-side encryption (`AES256`, `aws:kms`).
+From 0.12.0 an S3 request that fails for a passing reason is made up to five times, a scheduled
+backup that fails is taken again after 10, 20, 40 minutes and so on (a whole interval later
+before), the keys are taken together with the copy of the store, and a failure to remove older
+backups is reported apart from the backup itself (`syncd_backup_prune_failed`).
 
 `syncd restore` (with the engine stopped) verifies every file against the manifest, refuses a
 store format newer than it reads, and puts the backed-up configuration beside the live one as
@@ -912,6 +977,12 @@ flowchart LR
   engine whose store went back, and send it every grant again
   (`governance.delivery.redelivered`); `syncd-console governance redeliver --engine <name>` does
   the same by hand, after the console's database alone was restored.
+- **Emergency holds** (from 0.11.0). A termination also reaches the other engines that exported an
+  account of the person, and the console then reads each target back and keeps the evidence,
+  system by system (`gov_hold_target`). What no engine can do becomes a task.
+- **Relationships** (from 0.11.0) are the engine's: a person's affiliations with their start and
+  end, which rules turn into access. The console lists them from the engine and asks it to end one
+  (`EndRelationship`); it keeps none of its own. See [Relationships](relationships.md).
 - **Licensing.** `grants` on a publication is the Governance pack's feature, and the console
   refuses governance changes (`409`) when the license leaves the pack out; nothing is locked
   during the evaluation or the grace period, and reads are never refused.
@@ -980,6 +1051,26 @@ It serves:
 - the UI's static files, with `index.html` for the UI's own routes, including the public
   self-service password page (`/password`).
 
+### The assistant
+
+From 0.12.0 the console can answer questions about a configuration, about governance and about a
+person's own access, and prepare changes for a person to review ([Assistant](assistant.md)). It is
+part of the console's process (`console/server/src/assistant`, with the crate `syncd-agent`):
+
+- **It calls out only when configured.** Without its settings the console sends nothing, and the
+  pages do not offer it. With them, the console makes HTTPS requests to the one endpoint named,
+  from its own process; the browser and the engine never do.
+- **It has the rights of the person who asks**, checked at each step by the routes the pages use.
+  What it prepares waits as a proposal, sealed with the master key, until that person confirms it;
+  approval by somebody else applies as to any other change.
+- **Its limits are shared by the consoles of a database**: a switch, what runs now and the day's
+  tokens are kept in PostgreSQL.
+
+What leaves the console, and what never does, is in
+[Security](security.md#the-assistant) and
+[Assistant](assistant.md#what-is-sent-and-what-never-is).
+
+### Background tasks
 ### Background tasks
 
 The console process also runs these tasks. Each keeps its state in the database, so a restart
@@ -990,12 +1081,12 @@ started again, after a wait doubling from a second to a minute, and `/healthz` n
 
 | Task | Does | See |
 |---|---|---|
-| Status watcher | Reads every engine's status every 10 seconds; raises webhook events on each change (from 0.4.1 it tells runs by the engine's count of runs ended, so none is missed between two reads); keeps the data-quality daily rollup (`quality_daily`). From 0.5.0 it also compares the configuration an engine runs with the one last published (`config.unpublished-running`), gives engines the license and its assessment, adds up the managed identities, and raises `license.state-changed`, `group.review-due` (and the reviewers' mail) and `quality.errors` | [Webhooks](webhooks.md), [syncd licensing](licensing.md) |
+| Status watcher | Reads every engine's status every 10 seconds; raises webhook events on each change (from 0.4.1 it tells runs by the engine's count of runs ended, so none is missed between two reads); keeps the data-quality daily rollup (`quality_daily`). From 0.5.0 it also compares the configuration an engine runs with the one last published (`config.unpublished-running`), gives engines the license and its assessment, adds up the managed identities, and raises `license.state-changed`, `group.review-due` (and the reviewers' mail) and `quality.errors`. From 0.12.0 it also settles a publish whose answer never came, from what the engine reports running | [Webhooks](webhooks.md), [syncd licensing](licensing.md) |
 | Webhook sender | Posts queued deliveries, signed, with retries for a day | [Webhooks](webhooks.md) |
 | Audit outputs | One sender per output (stdout, file, Splunk HEC, syslog), each from its own cursor; from 0.5.5 one console at a time sends each output, holding its lease. The daily retention prune | [Audit trail](#the-audit-trail) |
 | Git sync | Polls the repository, turns new commits into configuration versions, pushes console versions back | [Configuration as code](#configuration-as-code) |
 | Scheduled reports and mail | Runs reports that are due, writes them to a share or queues them in the mail outbox, and sends the mail over SMTP with STARTTLS | [Reports, lineage and data quality](reports-and-data-quality.md) |
-| Housekeeping | Deletes ended sessions and old single sign-on requests every ten minutes; logs the audit chain's head every hour | |
+| Housekeeping | Deletes ended sessions and old single sign-on requests every ten minutes; logs the audit chain's head every hour; from 0.11.0 deletes parity comparisons after 30 days | |
 | Governance | From 0.7.0: the projection, the delivery of grants (a lease per engine), the inventory (a lease per system), lifecycle rules, the clock, connected products and risk scores, each under a lease of its own. Idle until governance is set up | [Governance and grants](#governance-and-grants) |
 
 ### The console database
@@ -1020,13 +1111,21 @@ tickets, episodes and scan positions, and the installation's key for ticket refe
 was confirmed for self-service), `0064_scim_page_keys` (an unlogged table of SCIM page keys,
 shared by every console replica), `0065_account_person` (the person an account belongs to, for
 four eyes) and `0066_leave_events` (an index for the leavers report, built `CONCURRENTLY`); a
-rollback to 0.9.4 restores the database.
+rollback to 0.9.4 restores the database. 0.10.1 and 0.10.2 keep it at 66. **0.11.0 takes it from
+66 to 75** (`0067_assessment_drafts` to `0075_registry_stewards`: the tables marked 0.11.0 below),
+and **0.12.0 from 75 to 112** (`0076_assistant_proposals` to `0112_config_git_commit_error`): the
+assistant's tables, when a governance projection began (`0081`), why Git sync could not take in a
+commit (`0112`), a key to compare names by (`0077`), and otherwise indexes, most of them for
+removing engines, systems and people quickly (`0083` to `0109`). Many of the indexes are
+built `CONCURRENTLY`, outside a transaction, and the console answers only once all migrations are
+done: allow for that on a large database. No row is rewritten. A rollback to 0.11.0, or from it to
+0.10.2, restores the database backed up before the upgrade.
 
 | Table | Holds | Migration |
 |---|---|---|
 | `users` | Accounts: username, display name, password hash (PHC string, or none for single sign-on accounts), forced change, disabled, failed sign-ins, lock time, OIDC subject, break-glass flag; from 0.5.0 the last sign-in (when, how, from where) and the sign-in attempts refused since; from 0.5.5 until when a one-time password an administrator issued is good (`one_time_until`; from 0.10.0 also the generated first `admin` password's); from 0.10.0 when and by whom the account was confirmed for self-service (`self_service_confirmed_at`, `_by`) and the person it belongs to (`person`, `person_linked_at`, `person_linked_by`). Its `role` column is dropped in 0.5.0 | `0001_init`, `0004_oidc`, `0005_local_sign_in`, `0019_sign_in_policy`, `0021_role_assignments`, `0029_motd_last_sign_in`, `0033_one_time_password_expiry`, `0063_self_service_confirmation`, `0065_account_person` |
 | `scim_page_key` | From 0.10.0: the last row of each SCIM page served, by listing and the next page's `startIndex`, so that the next page reads on through an index whichever console replica serves it (before, each replica kept its own and the others paged with `OFFSET`). Unlogged, kept ten minutes | `0064_scim_page_keys` |
-| `role_assignments` | From 0.5.0: each account's roles, each on everything, one environment or one engine (by name). The upgrade gives every account its former role on everything | `0021_role_assignments` |
+| `role_assignments` | From 0.5.0: each account's roles, each on everything, one environment or one engine (by name). The upgrade gives every account its former role on everything. From 0.11.0 also on an identity registry, by its authority | `0021_role_assignments` |
 | `sessions` | The SHA-256 of each session token, its account, last activity and end; from 0.5.0 its sign-in method, when the notice was accepted, and the sign-in before the one that started it (the dashboard's "previous sign-in") | `0001_init`, `0019_sign_in_policy`, `0029_motd_last_sign_in` |
 | `password_history`, `sign_in_consents` | From 0.5.0: earlier password hashes, for the sign-in policy's history rule; the notice-and-consent acceptances | `0019_sign_in_policy` |
 | `saml_logins`, `saml_assertions` | From 0.5.0: SAML sign-ins in flight, and the assertions already used (replay) | `0020_saml` |
@@ -1050,6 +1149,12 @@ rollback to 0.9.4 restores the database.
 | `wasm_modules` | From 0.5.0: WebAssembly modules uploaded for an engine, by SHA-256, with their manifest; approved by someone other than the uploader (from 0.5.1, other than the person accountable for an upload through a token; the database refuses otherwise) | `0024_wasm_modules`, `0030_review_fixes` |
 | `license_install`, `licenses`, `license_usage_daily` | From 0.5.0: the installation id and what the license state machine remembers; the licenses installed, kept after removal; each day's highest managed-identity count | `0025_license` |
 | `gov_*` | From 0.7.0: governance's records: its settings, the projected people and their events, systems, entitlements, accounts and inventory runs, assignments, grants, the outbox and each engine's delivery position and store generation (`gov_delivery`), campaigns and review items, requests and approvals, policies and violations, roles and their versions, lifecycle rules, fulfilment tasks and tickets, reports, workgroups, delegations and scopes, the IdentityIQ import, connected products, risk scores | `0034_governance_roles` to `0042_governance_roles`, `0044_governance_reporting` to `0047_governance_products`, `0049_governance_delivery_and_time` to `0052_governance_store_generation` |
+| `gov_emergency_action`, `gov_hold_target` | From 0.11.0: the actions every emergency hold gives to their owners, and each hold's evidence, system by system | `0071_emergency_hold` |
+| `correlation_rejection`, `correlation_assignment` | From 0.11.0: rejected suggestions with the evidence they were rejected on, and who looks after a waiting record | `0072_correlation_rejection`, `0073_correlation_assignment` |
+| `engine_registry`, `registry_proposal` | From 0.11.0: the registries each engine last reported, and the proposed decisions on their people. The registry itself is a PostgreSQL database of its own (see [Master user record](master-user-record.md#own-registry)) | `0069_registry_proposals`, `0070_registry_proposal_authority`, `0075_registry_stewards` |
+| `assessment_drafts` | From 0.11.0: each designer's guided assessment setups. The runs and their findings are on the engine | `0067_assessment_drafts`, `0074_assessment_draft_starting` |
+| `parity_comparisons`, `parity_rows` | From 0.11.0: comparisons with another system's export, 20 per engine, kept 30 days | `0068_parity` |
+| `assistant_proposals`, `assistant_control`, `assistant_running`, `assistant_usage`, `assistant_lost_run` | From 0.12.0: what the assistant prepared (sealed with the master key), its switch and limits, what runs now, the tokens used per day (kept 40 days), and runs that ended with their console | `0076_assistant_proposals`, `0082_assistant_control`, `0110_assistant_lost_run` |
 | `password_reset_links` | From 0.7.0: the SHA-256 of each reset link's token, who sent it, where it went, when it was used; the sessions' time of a fresh sign-in (`sessions.reauthenticated_at`) | `0043_password_reset`, `0048_fresh_sign_in` |
 
 At startup, and then every hour when it has changed, the console writes the head of the audit
@@ -1100,6 +1205,11 @@ console's certificate does not have by default. 0.9.2 adds the run kind `push` t
 `QualityPage`, so a listing of failing entities reads a bounded number of entities per call;
 0.10.0 adds `EngineStatus` fields 34 to 36 (`loop_turn_micros`, `source_queue`,
 `source_queue_capacity`) and `AttributeChange.partial` (5). An older client works as before.
+0.11.0 adds 22 calls and moves `SimulateConfig` from `read` to `operate`; 0.12.0 adds fields only.
+An engine and a console one release apart work together for what the earlier one has (see
+[Installation](install.md#upgrading-from-0110-to-0120)); what is new needs both. The calls are in the
+[API reference](api-reference.md#access-tiers). From 0.11.0 the console also signs the approvals of
+registry decisions, which the engine checks (`ApplyRegistryDecision`).
 From 0.10.0 the console delivers grants to its engines in parallel, in a bounded pass. From 0.9.4 the engine's gRPC servers send HTTP/2 keepalives and
 limit TLS handshakes in progress to 256, and `GetEntity`, `GetLineage` and the key-rotation
 listings run on the blocking pool, as `GetEntityHistory` does. The console remembers for 10
@@ -1179,7 +1289,8 @@ only a prefix of the chain. See
 
 The `Container` workflow publishes two container images and a Helm chart when a release is
 tagged (`v*`), once its kind tests have passed. The newest published images and chart are
-0.10.0's; from 0.7.1 every release published both (see
+0.11.0's. From 0.7.1 every release published both but 0.10.1, whose release runs were cancelled (take
+0.10.2), and there are none of 0.12.0 yet (see
 [Installation](install.md#getting-the-release)). From 0.9.3 the engine image carries the system's
 Kerberos library, for SQL Server's Windows authentication. Before 0.7.1: 0.6.1's were not
 published (the tag's Container workflow failed
@@ -1288,7 +1399,7 @@ the source to install or run syncd: install it from a release, as described in
 
 | Path | Contents |
 |---|---|
-| `engine/bin/syncd` | The daemon and command line (`run`, `status`, `reconcile`, `full-sync`, `dlq`, `held`, `quarantine`, `quality`, `approve`, `retry`, `discard`, `apply-config`, `check-drift`, `test-connection`, `discover`, `simulate`, `config diff`, `config render`, `config promote`, `test`, `report`, `lineage`, `history`, `group`, `correlation`, `password`, `backup`, `restore`, `support-bundle`, from 0.5.0 `unmanaged`, `adopt`, `license`, `secrets`, and from 0.7.0 `grants`, `inventory`, `connector-test`, ...), the run loop, HA and scheduled backups |
+| `engine/bin/syncd` | The daemon and command line (`run`, `status`, `reconcile`, `full-sync`, `dlq`, `held`, `quarantine`, `quality`, `approve`, `retry`, `discard`, `apply-config`, `check-drift`, `test-connection`, `discover`, `simulate`, `config diff`, `config render`, `config promote`, `test`, `report`, `lineage`, `history`, `group`, `correlation`, `password`, `backup`, `restore`, `support-bundle`, from 0.5.0 `unmanaged`, `adopt`, `license`, `secrets`, and from 0.7.0 `grants`, `inventory`, `connector-test`, from 0.11.0 `assess`, `assessment`, `replay`, `registry`, `transfer`, `migrate`, `reject`, ...), the run loop, HA and scheduled backups |
 | `engine/bin/syncd-capture` | The password capture agent (new in 0.5.0) |
 | `engine/bin/syncd-fakes` | Fake SCIM, Graph and S3 services for the tests |
 | `engine/crates/api` | The control API server and client, its access tiers and configuration signatures, the password ingest service and its replication between an HA pair's engines, the license on the engine, the status board, the explorer, reports, the metrics listener, process statistics |
@@ -1303,10 +1414,12 @@ the source to install or run syncd: install it from a release, as described in
 | `engine/crates/engine` | Correlation and suggestions, merge, computed attributes, data quality, groups and their lifecycle, export planning, change safety, timers, leaver stages, drift, writeback; from 0.7.0 grants (`grants.rs`) |
 | `engine/crates/connectors` | Source connectors (CSV, Entra ID and, from 0.5.0, REST and the HR presets included), the LDAP, SCIM and Entra ID targets, from 0.6.0 the `dsml` source and target and their file access (`dsml/`, local and SFTP), from 0.7.0 the SQL, REST and `external` targets (`sql_target.rs`, `rest_target.rs`, `external.rs`) and the inventory listings, connector probes, the unmanaged-entries search |
 | `engine/crates/ha` | The HA lease (PostgreSQL, file, and from 0.5.0 Kubernetes), the fence, the controller, snapshots (incremental from 0.5.0) |
+| `engine/crates/migrate` | From 0.11.0, `syncd migrate`: reading another system's export, drafting a configuration, comparing results |
+| `engine/crates/agent` | From 0.12.0, the assistant's conversation with a model endpoint and its limits (crate `syncd-agent`); only the console links it |
 | `engine/crates/password` | The password keys (from 0.5.0 a ring), HPKE, envelopes, the agent CA and tokens, self-service requests and policy, generated passwords |
 | `engine/crates/wire` | Decoders of `pgoutput`, DirSync and syncrepl (with fuzz targets) |
 | `engine/crates/crypto` | The crypto provider and FIPS mode |
-| `console/server` | The console server and its migrations; from 0.7.0 the governance layer (`src/governance/`, with the IdentityIQ import in `iiq/`) |
+| `console/server` | The console server and its migrations; from 0.7.0 the governance layer (`src/governance/`, with the IdentityIQ import in `iiq/`), from 0.12.0 the assistant (`src/assistant/`) |
 | `console/web` | The console UI, its OpenAPI types and its browser tests |
 | `proto/syncd` | gRPC definitions: `v1/engine.proto` (the control API and the password ingest service), `bridge/v1/jdbc.proto` (the JDBC bridge) and, from 0.7.0, `connector/v1/connector.proto` (the connector SDK's protocol) |
 | `sdk/connector-example` | From 0.7.0, the connector SDK's reference connector (entries in a JSON file) |

@@ -2,9 +2,11 @@
 
 This page describes syncd 0.8.0 (tag `v0.8.0`, commit `5fc0d9f`), with what 0.8.1 (tag `v0.8.1`,
 commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), 0.9.2 (tag `v0.9.2`, commit
-`fb61cab`), 0.9.4 (tag `v0.9.4`, commit `d124a62`) and 0.10.0 (tag `v0.10.0`, commit `987581d`,
-the latest release) change noted below;
-0.9.1 (tag `v0.9.1`, commit `7919791`) and 0.9.3 (tag `v0.9.3`, commit `5379f8b`) change
+`fb61cab`), 0.9.4 (tag `v0.9.4`, commit `d124a62`), 0.10.0 (tag `v0.10.0`, commit `987581d`),
+0.10.2 (tag `v0.10.2`, commit `021e3bd`), 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest
+release published) and 0.12.0 (commit `aab2c74`, not yet tagged or published at the time of
+writing, 26 December 2026) change noted below;
+0.9.1 (tag `v0.9.1`, commit `7919791`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.10.1 change
 nothing on it.
 The governance layer is
 new in 0.7.0; 0.7.1 wired its setup to what the engine runs. Its writes need the
@@ -139,6 +141,46 @@ systems yet is listed under [Tested, and not yet](#tested-and-not-yet).
     The schema goes from 62 to 66 (see
     [Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100)).
 
+!!! note "What 0.10.2 and 0.11.0 change"
+    **0.10.2**: six identical access requests submitted at once were all accepted, each with its
+    approvals and tasks; now one is, and the others are answered 409. A cursor of the people list
+    from another sort or direction is refused (400).
+
+    **0.11.0**:
+
+    - an [emergency termination](#emergency-termination) shows what it will reach before it is
+      made, reaches the other engines where the person has an account, gives what no engine can
+      do to a named owner, and shows system by system what is confirmed. **Only an administrator
+      or governance administrator of everything may make or end one**; up to 0.10.2 one on a
+      scope could;
+    - a person's [relationships](relationships.md) show on their page, and one can be ended early;
+    - an account that an administrator linked to a person counts as that person for a
+      termination: up to 0.10.2 it could end or reinstate its own person, and kept its sessions;
+    - **My team** lists every report. It stopped at the first 500.
+
+!!! note "What 0.12.0 changes"
+    Read [Upgrading from 0.11.0 to 0.12.0](install.md#upgrading-from-0110-to-0120) first: several
+    of these need a look after the upgrade. What changes for you:
+
+    - **Reading people stops** when the engine withholds the login, manager, manager key or status
+      attribute as sensitive ([The identity source](#the-identity-source)).
+    - **An inventory or CSV import is held as `suspect`** by the accounts that are missing, not by
+      how many were read, and when it finds no membership at all
+      ([The entitlement catalog](#the-entitlement-catalog)).
+    - **Tickets are told** when their task is withdrawn, or done in the console. The ServiceNow and
+      Jira accounts need more rights ([Ticket systems](#ticket-systems)).
+    - **Terminated people** are given no reviews or approvals, and can set no password
+      ([Access certifications](#access-certifications),
+      [Emergency termination](#emergency-termination)).
+    - **Whoever submitted a request for somebody else** cannot approve or override it, also from an
+      account linked to a person with another login ([Access requests](#access-requests)).
+    - **Approving a role version** counts the people who lose the role by its rule
+      ([Versions](#versions)).
+    - **A second save does not undo the first** ([Two people, one change](#two-people-one-change)).
+    - [The assistant](assistant.md), which is off, and **Sync and governance evidence**.
+
+    The schema goes to 112 (75 at 0.11.0, 66 at 0.10.x).
+
 !!! note "Changed by the review before 0.7.0"
     This page was first written from the development branch. The review before 0.7.0 changed
     these, and the page now describes them as released:
@@ -199,6 +241,8 @@ the console is down.
 | Manual systems: CSV imports, fulfilment tasks for the system's owner, tickets in ServiceNow, Jira or a webhook receiver | Console: Settings and systems (**Import CSV**), Fulfilment, My tasks |
 | Roles: versions a second person approves, membership rules, requests for roles, certifications of roles, role mining | Console: Roles (`/governance/roles`), Role mining |
 | Access history and search, risk scores, the governance report set, the summary dashboard | Console: Governance (`/governance`), Access search, Reports, Risk; see [Risk, access search and reports](#risk-access-search-and-reports) |
+| A person's relationships, with their own dates and accounts (from 0.11.0) | Console: a card on a person's page; see [Relationships](relationships.md) |
+| The assistant (from 0.12.0, off until it is set up) | Console: on Access search, a role, Policies, Access reviews, My access and Request access; see [The assistant](assistant.md) |
 | The Governance pack (`governance`): grants (`grants` on a publication) and the console's governance writes | Licensing |
 
 ## Getting around
@@ -252,7 +296,22 @@ The pages share one way of doing things:
 - **Tables** keep their row actions on screen on a phone, show that they scroll, and sort where
   that helps. **Dates** drop the seconds; lists show relative times ("2 hours ago") with the
   full date on hover. Empty pages say what would fill them and how, and lists say when they
-  are cut off.
+  are cut off (from 0.12.0 also one's own approvals, 250, one's own requests, 200, and the
+  catalogue of what can be asked for, 200 roles and 500 entitlements).
+- **Files** (from 0.12.0): a report or export that is refused leaves you on the page, which says
+  why there is no file. Before, the console was replaced by the raw answer.
+
+### Two people, one change
+
+A policy, a lifecycle rule, a workgroup, a governance scope and an
+[environment](configuration.md) are each saved as a whole. Up to 0.11.0 the second of two people
+to save put back what the first had changed, and neither was told. From 0.12.0 the second is told
+that it was changed meanwhile (409), nothing is saved, and what they typed stays in the dialog:
+open the item again to see it as it is now. If the answer to your own save is lost, saving again
+says the same; open the item to see that it was saved.
+
+An API client gets the same check by sending `was`, the fields as it read them, with the `PUT`.
+Without it the call works as before. The workflow and catalog dialogs have no such check.
 
 ## Setting a publication up for grants
 
@@ -303,6 +362,23 @@ decides its members.
   comes back.
 - Each grant succeeds or fails on its own: a missing group fails that grant, not the
   person's export.
+- **A publication whose `grants.memberships` section was taken out** cannot take its memberships
+  back. From 0.12.0 a grant that ends there reads `failed` and says that the membership was not
+  removed, the console sends `governance.grant-failed`, and the engine warns of each such
+  publication at every start. Up to 0.11.0 the grant read `applied` and the person kept the
+  access. Put the section back, and the engine removes the memberships of ended grants, or remove
+  the members by hand. Changing `member_attribute` still loses track of the memberships given
+  before: end those grants first.
+- **After a rename**, from 0.12.0, the new name is added to a granted group first. While the old
+  one cannot be taken out, the grant reads `failed` and the removal is tried again each time the
+  person is exported. Earlier releases recorded nothing: look once for old names in groups that
+  list logins.
+- **An account that somebody deleted in the target and that syncd made again** gets its granted
+  memberships back from 0.12.0, and its grants read `pending` until then. A target that gives an
+  entry no id of its own, such as a SQL table, is not covered.
+- While [exports wait](change-safety.md#exports-wait) for a new source (from 0.12.0), a revoke, a
+  termination and a grant ended by a command still go out; access whose end date passes meanwhile
+  is taken away only after the read.
 - A `groupOfNames` or `groupOfUniqueNames` group must keep a member. When a grant's end
   would remove its last member, the publication's `group_policy.placeholder_member` takes
   its place in the same modify, and an add to a group holding the placeholder takes the
@@ -420,6 +496,15 @@ typed:
 - When the engine's configuration cannot be read (the engine is down, or runs none), the
   fields take names as typed, and say so.
 
+**An attribute the engine withholds** (from 0.12.0). When the engine treats the login, manager,
+manager key or status attribute as sensitive, because it is in `attributes.sensitive` or made from
+something that is, reading people from that source stops and nobody is changed. The page names the
+attribute under **The last read stopped: nobody was changed**, and
+`governance.projection.halted` is recorded with `withheld`. Up to 0.11.0 such an attribute was read
+as missing: people lost their manager, or counted as active whatever their status said. 0.12.0
+counts more values as sensitive, so this can begin with the upgrade: run **Check and preview** right
+after it, then name another attribute or change what makes this one sensitive.
+
 What 0.8.0 adds to the page:
 
 - **Status.** A line at the top says where people are read from, how many were read (and how
@@ -509,6 +594,14 @@ violations, requests, the access search, a role's holders and the Risk page link
   or all of them.
 - **SecurID tokens and certificates**, when [connected products](#securid-tokens-and-certificates)
   are set up.
+- **Relationships** (from 0.11.0): the person's affiliations, each with its dates, state and
+  account, and **End early** (see [Relationships](relationships.md#ending-one-by-hand)).
+- **Emergency hold** (from 0.11.0), or **Last emergency hold**: what a termination reached, system
+  by system (see [What a termination reached](#what-a-termination-reached)).
+
+When several people have the same login (two engines, or two views), a login in a request, an
+owner in a catalog file or an account's name means, from 0.12.0, the active one first, then the one
+seen first.
 
 ### When an identity source changes
 
@@ -598,8 +691,21 @@ gave that ended since the system's last complete inventory, and nothing for a te
 person; what is left out is counted as skipped. Ending an adopted membership later has the
 engine remove it once.
 
-A run that would mark more than 20 % of a system's accounts gone marks nothing and is
-shown as **suspect** (`governance.inventory.suspect`); a run that cannot read the target,
+A run that would mark more than 20 % of a system's accounts gone marks nothing gone, completes no
+removal task and is shown as **suspect** (`governance.inventory.suspect`). From 0.12.0:
+
+- what counts is **the known accounts that are missing**, not how many were read. Up to 0.11.0 a
+  file with as many accounts of another system passed, marked every known account gone and
+  recorded removals as done that nobody had made;
+- a run that finds **no membership at all** where 20 or more were known is suspect too (unless the
+  limit is 100). One that loses some memberships but not all is not noticed;
+- in a system of four accounts or fewer, one leaver holds the run.
+
+After a real mass change, raise the limit for one run: set the column `max_gone_percent` of the
+system's row in the database table `gov_system` (100 lets every run through), and set it back. No
+page and no API call does this.
+
+A run that cannot read the target,
 or fails while the catalog is written, is **failed** and changes nothing. One run of a system
 is under way at a time (a second one asked for meanwhile is answered 409), and a run left
 **running** by a console that stopped no longer holds the schedule.
@@ -634,7 +740,10 @@ says what is reviewed and by whom:
   other than the reviewer approves), for the roles chosen or every active role. When that reviewer is missing or is the person reviewed, the
   person's manager reviews, then the definition's **fallback reviewer**. Nobody reviews
   their own access; a campaign with an item nobody can review does not start (it is
-  cancelled, saying why).
+  cancelled, saying why). From 0.12.0 a **terminated** reviewer counts as missing, and items
+  cannot be handed to one (400): they cannot open their reviews, so up to 0.11.0 nobody decided
+  those items and the campaign's default kept or removed the access. A manager campaign without a
+  fallback reviewer therefore does not start when one of the managers is terminated.
 - **Scope**: some systems or all, privileged entitlements only, only access nothing
   explains, and the people a CEL expression selects, over `login`, `display_name`, `mail`,
   `status` and the projected attributes (for example `e.department == "Finance"`).
@@ -669,6 +778,12 @@ What each decision does:
 | Keep | Recorded | Also recorded as an assignment with origin `certification`, so it reads as explained from then on |
 | Revoke | The assignments that give it end; the engine removes what it added | The engine removes the group membership once (a revoke grant). Other kinds of access cannot be revoked this way: flag them |
 | Flag | Recorded and listed in the report for whoever designs the configuration | The same |
+
+**Reassign** on a campaign's page hands a reviewer's undecided items to somebody else; those already
+decided stay where they are, and from 0.12.0 the page says how many of each. After the upgrade to
+0.12.0, use it for the items of terminated reviewers in campaigns that were already running. A
+review of more than 200 items could say that every item was decided while more were waiting; from
+0.12.0 it offers the rest.
 
 A revocation needs a reason, and so does keeping a privileged entitlement. The reviewer's
 task says when revocations take effect: at once, or when the campaign closes, by its due date
@@ -749,7 +864,11 @@ default; requests already submitted keep their steps.
 **Nobody approves a request they made, submitted or benefit from.** The requester, the
 beneficiary and, from 0.8.0, the administrator who submitted the request on someone's behalf
 are replaced by their manager, then by the default workflow's fallback approver; only active
-people are chosen. Whoever decides is checked again when they decide, whatever the approval
+people are chosen, and from 0.12.0 a team whose only possible approvers are terminated is passed
+over for the fallback approver. From 0.12.0 it is the *person* who is compared, not the account's
+name: up to 0.11.0 somebody who submitted a request for another person from an account linked to a
+person with another login could approve or override it. A request submitted with an API token
+counts as the token's, so whoever created the token may still approve it. Whoever decides is checked again when they decide, whatever the approval
 says: as a member of the approving workgroup, or after the approval was handed to someone and
 given back, they are refused (403); the database refuses it besides. A rejection needs a
 comment and ends the item. An end date given with the request is enforced by the engine. An
@@ -769,7 +888,12 @@ gets 409.
 **Escalation.** A step past its days to decide goes to the approver's manager, or, when there
 is none who may approve (a workgroup's approval, an approver without a manager), to the
 fallback approver, who is mailed; it is audited as `governance.request.escalated`. One that
-finds nobody is tried again at every pass until a fallback approver is set.
+finds nobody is tried again at every pass until a fallback approver is set. From 0.12.0, in a step
+where **All of them must approve**, an approver whose time ran out is no longer waited for: the
+person the step was escalated to settles it in their place. A decision made as its deadline passes
+stands. A team counts as one approver, so one member's approval is its approval. Requests that an
+earlier version left waiting this way are not moved: override them, as those that wait for a
+manager who has left or is terminated.
 
 **Deciding.** Approvers decide on **My approvals**, which from 0.8.0 shows one card per
 request (its reason, its ticket and the person's risk score once, then a row per item) with
@@ -784,7 +908,8 @@ included, on **My team**. See the [User guide](user-guide.md#requesting-access-m
 ticket, how long it has waited, and links to the person and the entitlement. They can approve
 or reject what waits in place of the approvers, with a reason, recorded as an override; never
 on a request they made, submitted on someone's behalf or benefit from, and the page does not
-offer it there.
+offer it there. It shows the newest 200; filtered by entitlement, only those are searched, and from
+0.12.0 the page says so when none matches.
 
 ### The Directory Services Portal
 
@@ -799,7 +924,11 @@ offer it there.
   with that secret. A member added there becomes an assignment with the origin `dsp` (a
   `conflict` in a group a syncd rule computes, because the engine will take the member out
   again); a member removed there ends it. Repeated deliveries are ignored, and from 0.8.0 so
-  is a signed delivery sent again under another event id.
+  is a signed delivery sent again under another event id. From 0.12.0 a member is found by DN
+  first, then by uid among the accounts that still exist: before, a uid that had been given to
+  somebody else could still mean its former holder. A uid that two people have counts as
+  `unknown` in the answer, and a member whose person comes from another engine is counted in the
+  new field `refused` while the others are recorded (before, the whole event failed).
 - **Tokens:** only the portal's `governance:delegate` token may say a request was made in the
   portal (`source: "dsp"`); a service desk's `governance:request` token must name its
   `ticket` (400 otherwise). See [Service-desk integration](service-desk.md).
@@ -845,7 +974,12 @@ On approval the change reaches everyone who holds the role: assignments are adde
 it gained and ended for what it lost. When that would end more assignments than the **role
 removal limit** (1,000 by default; **Grants a role version may remove without confirmation**
 on the settings page), the approval is refused until the approver ticks **Approve although it
-removes that much access**. A version whose entitlements alone violate a policy that blocks
+removes that much access** (in the API: 409 until the call carries `confirm_removals`). From
+0.12.0 that count includes the people who lose the role because its membership rule changed or was
+removed, also when they stop matching because of what the version itself takes out, and the page
+says who loses the role and when. Up to 0.11.0 they were not counted, and the page said that
+holders keep what they hold. What people lose through the rule of another role that includes this
+one is still not counted. A version whose entitlements alone violate a policy that blocks
 requests cannot be approved, and from 0.8.0 neither can one that would make a holder (of the
 role, or of a role that includes it) or someone its rule gives it to newly violate such a
 policy (409, naming the policy and how many people). A holder who has gone or is terminated
@@ -860,6 +994,9 @@ but this. The role's holders list says so ("Taken from them and not given back b
 assignment: end it and give the role again, and the person gets all of it. An assignment that
 ends because the role lost the entitlement is no exclusion.
 
+When the owner of a role leaves, the governance administrators get a task to name a new one (from
+0.12.0).
+
 **Retiring** a role ends every assignment of it; a role another active role includes cannot
 be retired until that role no longer includes it.
 
@@ -867,7 +1004,8 @@ be retired until that role no longer includes it.
 
 A version may give the role by a **rule**: CEL over the person `e`, with the attributes rule
 policies read (see [Policies](#policies)), for example `e.department == "Sales"`. **Try the
-rule** counts who would gain and lose the role, with some of their logins, writing nothing.
+rule** counts who would gain and lose the role, with some of their logins, writing nothing (from
+0.12.0 the result goes once the rule is changed: try it again).
 On approval the rule applies to everyone; after that, each joiner, mover and returner the
 projection sees is looked at once: who matches gains the role, and who no longer matches
 loses it after the version's **grace days** (0 by default). From 0.8.0 the rule's fields list
@@ -947,6 +1085,11 @@ A **policy** says what nobody should hold (**Policies**):
   does not compile is refused when the policy is saved, with where. **Try it** shows how many
   people a policy would find, and up to 50 of them, without saving anything.
 
+From 0.12.0 a separation-of-duties policy that names an entitlement the catalog does not have is
+refused when it is saved (400). Before, it was saved and the unknown entitlement never matched
+anybody. Policies saved earlier are not reported: check those that were made through the API. They
+can still be changed and switched off.
+
 What a person holds is **effective access**: what the inventory found on their accounts, and
 open assignments the engine may not have carried out yet.
 
@@ -996,7 +1139,10 @@ the item (see [Access requests](#access-requests)).
 A role is checked by everything it expands to. Giving an assignment or a role directly that
 would violate a policy is refused unless the call says `override_policy` with a reason,
 recorded as `governance.policy.overridden`; the page shows the refusal, naming the policy, and
-asks for the reason (**Give it anyway, because**). A policy deleted while an item waits at its
+asks for the reason (**Give it anyway, because**). From 0.12.0 choosing another person or
+entitlement clears the refusal and the reason. Up to 0.11.0 the reason typed for the first was sent
+along with the next one, who then got the access without the page showing the policy: look through
+the audit events `governance.policy.overridden` for reasons that do not fit. A policy deleted while an item waits at its
 exception step leaves nothing to except: the step is skipped
 (`governance.request.exception_dropped`). For a role's membership rule, see
 [Membership rules](#membership-rules).
@@ -1011,9 +1157,9 @@ view is active, someone removed from the view; from 0.8.0 the **Lifecycle** page
 
 | Action | What happens |
 |---|---|
-| Review (for movers) | The person's (new) manager reviews the access they keep, in a one-person campaign of everything no rule gives; what is undecided after the grace period (14 days) is revoked. From 0.8.0 a mover with no manager gets a task for the governance administrators instead |
+| Review (for movers) | The person's (new) manager reviews the access they keep, in a one-person campaign of everything no rule gives; what is undecided after the grace period (14 days) is revoked. From 0.8.0 a mover with no manager gets a task for the governance administrators instead, and from 0.12.0 so does one whose manager is terminated. From 0.12.0 the review covers only the person who moved: with several engines or views, another person with the same login was reviewed too, and lost access when nobody decided |
 | Tell the manager (for joiners) | Once the person has an account and nothing of theirs is pending, or after a day, their manager is mailed the accounts by system and what is still being set up. Never a password |
-| End assignments (for leavers) | Every assignment ends, each recorded as `governance.assignment.revoked`, except an emergency termination's own (only **Reinstate** ends those). From 0.8.0 the requests still waiting for approval for the person are cancelled. The person's open tasks go to their manager (undecided review items to the manager's own task of the campaign, never to their subject; an approval only where the manager may approve), or to the governance administrators; whatever they owned (entitlements, systems, policies, a workflow's fallback) gets a task for a new owner |
+| End assignments (for leavers) | Every assignment ends, each recorded as `governance.assignment.revoked`, except an emergency termination's own (only **Reinstate** ends those). From 0.8.0 the requests still waiting for approval for the person are cancelled. The person's open tasks go to their manager (undecided review items to the manager's own task of the campaign, never to their subject; an approval only where the manager may approve, and from 0.12.0 a violation never to the person it is about), or to the governance administrators, from 0.12.0 also when the manager has left, is inactive or is terminated (before, nobody noticed such tasks); whatever they owned (entitlements, systems, policies, a workflow's fallback) gets a task for a new owner |
 | Offboard in the RSA portal (for leavers) | The person's SecurID account is disabled and each token asked back; the run finishes when the portal's webhooks say every request is done. See [SecurID tokens and certificates](#securid-tokens-and-certificates) |
 | Offboard in CertAlert (for leavers) | A task for the governance administrators lists the person's unexpired certificates to have revoked by the CA and the servers that need a new point of contact |
 
@@ -1032,9 +1178,13 @@ not restored: they ask again.
 
 ### Emergency termination
 
-**Terminate** on a [person's page](#people) acts everywhere at once. From 0.8.0 the dialog says
-how much it ends (how many assignments, and in which systems the accounts are disabled or
-removed) and needs a reason and the person's login typed out. In one transaction:
+**Terminate** on a [person's page](#people) acts everywhere at once. From 0.11.0 it is for an
+administrator or governance administrator **of everything**: a termination reaches systems outside
+any [scope](#delegated-administration), so one on a scope is not offered it and is refused (403).
+The dialog shows **What the hold reaches** before anything is done: how many assignments end, and
+each system and emergency action, with who acts there (this engine, another engine, or its owner by
+hand). It needs a reason and the person's login typed out, and when that list has changed since it
+was shown, nothing is done and it is shown again (409). In one transaction:
 
 - every assignment ends (each recorded as `governance.assignment.revoked`), and group
   memberships found in place are revoked;
@@ -1043,11 +1193,17 @@ removed) and needs a reason and the person's login typed out. In one transaction
   scope grant, which takes the person out of the publication's scope whatever its filter
   says, so the leaver policy applies (under a staged policy the account is disabled at once).
   A publication without a `grants` section refuses it, and that assignment reads failed, with
-  the reason. A system of **another engine** where the person has a linked account cannot be
-  told: it is skipped and named in the answer (`skipped_systems`), for someone to act there by
-  hand;
+  the reason. From 0.11.0 the account is disabled and **kept** where the target can disable
+  (Active Directory, an LDAP directory with a `profile`, SCIM, Entra ID), whatever the leaver
+  policy says; other targets follow it. A publication of **another engine** that exported an
+  account of theirs is told in the same way. Up to 0.10.2 it was skipped, for someone to act there
+  by hand;
+- from 0.11.0, an account that no engine can act on (a manual system's, or one that no engine
+  exported) goes to the system's owner as a task and is named in the answer (`skipped_systems`),
+  and each [emergency action](#what-a-termination-reached) goes to its owner;
 - from 0.8.0 the person's open review, approval and fulfilment tasks move as a leaver's do,
-  and the console sessions of the account with the person's login end; the answer says how
+  and the console sessions of the account with the person's login end (from 0.11.0 also those of
+  every account an administrator linked to them); the answer says how
   many (`tasks_moved`, `sessions_ended`);
 - it is recorded as `governance.identity.terminated` with the severity **alert**, and raises
   the webhook event `governance.identity-terminated`.
@@ -1060,6 +1216,18 @@ does not end the termination when the identity source later reports the person g
 termination's own assignments cannot be ended one by one (409, "Reinstate the person
 instead").
 
+From 0.12.0 no password is set for them either: no reset link is made (409), links mailed before
+the termination stop working for good (410), their own reset and unlock are refused (403), and the
+public password page answers 401 as for a wrong password, with the reason in the audit log. Up to
+0.11.0 a terminated person could still get a new password these ways. This also holds for a console
+account that has their login but is linked to somebody else, and after they are gone from the
+identity source. Two limits remain: the public page recognises the login only in the form the
+identity source uses, and a change sent in the very moment of the termination can still get through.
+
+Access given in the very moment of a termination is ended by the governance clock at its next pass
+(from 0.12.0). It looks back 24 hours: what an earlier version left with a terminated person has to
+be ended by hand.
+
 **What it does not do:**
 
 - **Sign-in and API tokens.** The console does not refuse the account's next sign-in, nor
@@ -1067,7 +1235,8 @@ instead").
   the identity provider or directory the console signs people in with, so that it no longer
   maps to a console role, or, for an account kept in the console, disable it on **Users** and
   revoke its tokens on **Integrations**. Until then the person can sign in again, and is
-  refused on their own pages.
+  refused on their own pages. An [emergency action](#what-a-termination-reached) (from 0.11.0) gives this
+  to somebody by name each time.
 - **The connected products' offboarding.** The RSA portal and CertAlert offboarding is a
   lifecycle action of the leaver rule: it starts when the identity source reports the person
   gone, not at the termination, and there is no console action to start it sooner for one
@@ -1077,8 +1246,36 @@ instead").
   tokens and certificates.
 
 **Reinstate** ends the `terminated` grants: the engine brings the accounts back as it does for
-a rehire. Assignments that ended with the termination stay ended. Nobody reinstates themself
+a rehire, with only the access that is active and approved then. Assignments that ended with the
+termination stay ended, and an account whose reason ended meanwhile (an expired grant, a
+[relationship](relationships.md) that ended) does not come back. Nobody reinstates themself
 (403).
+
+#### What a termination reached
+
+From 0.11.0 the person's page has a card **Emergency hold**, which stays as **Last emergency hold**
+once the person is reinstated. It lists each system and emergency action with how it stands:
+
+| Result | Means |
+|---|---|
+| Pending | Sent to the engine and not answered, held there, or applied and not read back since |
+| Confirmed | An inventory that started after the engine applied it found the account disabled, locked or gone |
+| Failed | The engine refused or failed it, or the target still shows the account enabled |
+| No account | Read back: the person has no account there |
+| Owner's task | A task for the system's or the action's owner; done once they say so, shown as **Done (their word)** |
+| Unknown | The engine has not answered, or the target does not say whether the account is enabled |
+
+Nothing is confirmed from a command sent. **Run an inventory of each system after a termination**:
+until then the card says how many systems are not confirmed. Owners find their part on **My tasks**
+under **Emergency holds** and press **Mark done**; an administrator of everything can do it for
+them on the card.
+
+**Emergency actions** are what a termination needs where no engine writes: tokens, certificates, an
+external identity provider, an application the console does not manage. Each has a name, a kind
+(`token`, `certificate`, `idp` or `application`), instructions and an owner, a person or a
+workgroup, and is given to its owner at every termination. They are kept through the API
+(`/api/v1/governance/emergency-actions`); no page sets them up. The console does none of them
+itself.
 
 A publication must have a `grants` section for the engine to take the grant (see
 [Setting a publication up for grants](#setting-a-publication-up-for-grants)).
@@ -1118,9 +1315,13 @@ svc-batch,,disabled,Batch,
 ```
 
 An import is an inventory run: what is in the file is upserted, and accounts, entitlements
-and holdings that are not are marked gone, unless the file has far fewer accounts than are
-known (more than the system's limit, 10 % by default, would go), in which case nothing is
-swept and the run is `suspect`. Files up to 64 MiB and 200,000 rows; the API takes the file
+and holdings that are not are marked gone, unless that would be too much of what is known: more
+than the system's limit of the known accounts (20 % by default) are not in the file, or, from
+0.12.0, the file has an `entitlement` column and nobody in it holds anything while 20 or more
+holdings were known. Then nothing is marked gone, no removal task is completed and the run is
+`suspect`; the page says which of the two it was, and the API's answer gives it as `reason`. A file
+that names other entitlements than those known is not held back (see
+[The entitlement catalog](#the-entitlement-catalog) for the limit). Files up to 64 MiB and 200,000 rows; the API takes the file
 as a `text/csv` body, so a script or a scheduled job can send it. From 0.10.0 the file is read a
 record at a time, and is refused (400, naming the line) past 1,000 columns, at a row with more
 fields than the header, or past 4,000,000 attribute values and entitlements held in all; the
@@ -1135,7 +1336,8 @@ you press **Import**: it shows the accounts in the file, those known now, how ma
 marked gone (naming the first ten) and the entitlements named, and says when the file has no
 entitlement column. When known accounts are missing from the file, the button says so
 (**Import, marking N accounts gone**): if the file is partial, choose the whole export
-instead. **Download a sample CSV** gives the columns.
+instead. The preview compares the first 5,000 known accounts, the import all of them; from 0.12.0
+the dialog says "Over" and "At least" where there are more. **Download a sample CSV** gives the columns.
 
 ### Tasks
 
@@ -1147,6 +1349,15 @@ open tasks follow a new owner. Access ended is a task to remove it; ending acces
 give it is still open cancels that task. The owner sees their tasks on **My tasks** and marks
 each done, with a note; the assignment becomes active and the request completes. Nobody
 completes a task about their own access (403): someone else, a ticket or an import does.
+
+From 0.12.0 a task for access that starts later says so: its title ends with `from YYYY-MM-DD`
+(UTC). It is still made as soon as the access is approved, and **completing it early makes the
+access active early**, so whoever does the work has to keep the date.
+
+When the last two grants of the same access ended at the same moment, nobody was asked to remove it
+(up to 0.11.0). From 0.12.0 the removal is asked for; access missed before shows as unexplained
+after the next import. Tasks that an earlier version left with a manager who has left or is
+terminated are not moved: complete them on **Fulfilment**.
 
 The next import that finds the change made also completes the task: an add once the person
 holds the entitlement. From 0.8.0 a removal is completed by an import only on evidence: the
@@ -1184,16 +1395,49 @@ of an adapter saved from 0.8.0's page, unless you meant those states. In Jira, a
 status whose resolution or name is Won't Do, Won't Fix, Rejected, Declined, Cancelled,
 Duplicate, Cannot Reproduce, Incomplete, Not Done or Abandoned is not done.
 
+**When the task ends first** (from 0.12.0). Up to 0.11.0 the ticket of a task that was cancelled, or
+completed in the console or by an import, stayed open and said nothing, so the help desk could
+still give access that had been withdrawn. Now the ticket is told:
+
+| | The task was withdrawn (cancelled) | The task was done in the console or by an import |
+|---|---|---|
+| ServiceNow | The record is closed as not done, with a note: the first of `mapping.not_done_states` (by default 8 on `incident`, 4 on the task tables) that `mapping.done_states` does not also name. If no such state is left, it only gets the note | The record is closed as done with `mapping.resolve_state` (by default 6 on `incident`, 3 on the task tables) |
+| Jira | The issue gets a comment and stays open | The issue gets a comment, and is closed only when `mapping.close_transition` names a transition's id |
+| Webhook | The receiver gets a signed `POST` of the type `governance.fulfilment-task-withdrawn` | Nothing: the receiver completes tasks itself |
+
+- A withdrawn task's ServiceNow or Jira ticket is read until it is closed, for 30 days at most. If
+  it is closed **as done** all the same, somebody gave the access, and the console makes a task to
+  remove it (`governance.fulfilment.given_after_withdrawal`).
+- **The ServiceNow and Jira accounts need more rights** than for creating and reading: to change the
+  ServiceNow record (`PATCH`), to comment on the Jira issue, and to move it where
+  `close_transition` is set. Without them the task still ends, the ticket stays as it is, the task
+  on **Fulfilment** shows the error, and the console tries again every ten minutes for 30 days. An
+  adapter also used for [escalations](service-desk.md#escalation-tickets-from-090) has these
+  rights already.
+- `mapping.resolve_state` and `mapping.close_transition` are set through the API; the page has no
+  field for them.
+- Tickets of tasks that ended before the upgrade are not told. Look through the open tickets of
+  tasks that were cancelled lately. To have the console tell one, set `ticket_checked_at` of its row
+  in the database table `gov_task` to `NULL` within 30 days after the task ended.
+- A Jira issue or a webhook receiver is not told when the creation of the ticket was never
+  answered. ServiceNow is asked for the record first.
+
 ServiceNow and Jira tickets are read back every ten minutes; a ticket done completes its task
-and the request. A webhook receiver gets a `POST` signed as [webhooks](webhooks.md) are
-(`X-Syncd-Signature`), with `type: governance.fulfilment-task` and the task; it may answer
+and the request. From 0.12.0 the ticket systems take turns in a pass, so that one that does not
+answer no longer holds up the others. A webhook receiver gets a `POST` signed as [webhooks](webhooks.md) are
+(`X-Syncd-Signature`), with `type: governance.fulfilment-task` and the task (from 0.12.0 with
+`task.starts_at` and `task.ends_at`; a ticket's text says "Not before" and "Until"); it may answer
 `{"id", "url"}` to show its ticket on the task. Ticket systems are held to the same address
 rules as webhooks (`https://` only, no private addresses unless allowed). Credentials are
 encrypted with the console's master key and never shown again. From 0.8.0 a change of a ticket
 system's address or kind must give its credentials again (400), so stored credentials never
-follow a changed address, and a webhook adapter without a signing secret sends nothing. A
+follow a changed address, and a webhook adapter without a signing secret sends nothing. From 0.12.0
+the page wants a user with its password, and an email with its token, together or not at all: typing
+only a renewed one replaced the working pair with half of it. A Jira token without an email has to
+be ticked as a personal access token. The API still takes what it is sent. A
 ticket that cannot be opened keeps its error on the task and is tried again ten minutes later;
-one adapter that cannot be loaded fails its own tasks, not the others'. After a failed try,
+one adapter that cannot be loaded fails its own tasks, not the others'. After a failed try, and
+from 0.12.0 before every ticket (one more read request each),
 ServiceNow is first asked for a record with the task's id as its correlation id, so a ticket
 the failed try made is not made twice, and the webhook receiver is told it is a retry
 (`task.retry`); Jira has no such field, so a second issue can still be made there.
@@ -1250,7 +1494,10 @@ accounts report lists.
 **Reports.** Ten reports of the catalog, as CSV, Excel or PDF, from the **Governance
 reports** page (`/governance/reports`) or on a schedule from the **Reports** page. From 0.10.0
 at most two are built at once for people asking on the page or the API: a third is answered
-503 ("2 governance reports are being built; try again in a moment"). Each
+503 ("2 governance reports are being built; try again in a moment"). From 0.12.0 a report of more
+than 20,000 rows is refused as PDF (400: take CSV or Excel), and a scheduled file stops at 15 MB, a
+PDF also at 20,000 rows, and says that it was cut (see
+[Reports and data quality](reports-and-data-quality.md)). Each
 download is recorded as `governance.report.exported`, and holds at most
 `CONSOLE_EXPORTS_MAX_ROWS` rows (200,000 by default; a capped file carries
 `X-Syncd-Truncated: true`). The certification status report takes `campaign` (one
@@ -1359,9 +1606,14 @@ route:
   of Finance in the directory sees a Finance person, but not what that person holds or is
   given in Payroll; one holding two scopes reaches each scope's people in that scope's
   systems, not one scope's people in the other's. Lists and reads leave out the rows of a
-  system outside the scope. Terminating a person is the exception: it is for the person, in
-  every system.
-- **404 outside the scope**: people (and what they hold, terminating and reinstating them),
+  system outside the scope. Terminating and reinstating a person is not for an administrator on a
+  scope at all (403, from 0.11.0): it reaches every system.
+- **Lists and totals are of the scope** (from 0.12.0). The members of a role, the catalog and the
+  requests were cut to their limit before the scope was applied, so a list could be empty although
+  there was more; the parallel-run report counts only the people of the scope. The members of a
+  role (5,000) or of an entitlement (10,000) and the catalog of the API (200 roles, 500
+  entitlements) are still cut, and the answer then has the header `x-syncd-truncated: true`.
+- **404 outside the scope**: people (and what they hold), their relationships (from 0.11.0),
   their assignments, accounts, systems, entitlements and their members, requests, fulfilment
   tasks, violations, role members, the list of portals reporting changes, lifecycle runs, the
   access search, the parallel run and the dashboard's riskiest people. An owner or a person
@@ -1381,7 +1633,7 @@ route:
   to register one for, imports (a system's CSV, the entitlement import), adding a portal that
   reports changes (from 0.8.0), ticket systems, connected products, workgroups and scopes,
   relinking people without a source, the governance reports, and the risk settings and
-  scoring.
+  scoring; from 0.11.0 also terminating and reinstating, and the emergency actions.
 
 Definitions (roles, policies, workflows, lifecycle rules, campaign definitions, products)
 are still listed to a scoped administrator. From 0.8.0 the dashboard's counts are of the
@@ -1393,6 +1645,10 @@ own; one person in two sources is two people. What happens when a source changes
 [When an identity source changes](#when-an-identity-source-changes).
 
 ## API
+
+From 0.12.0 a `PUT` of a policy, a lifecycle rule, a workgroup or a governance scope takes an
+optional `was` (the same fields as they were read) and answers 409, changing nothing, when somebody
+else saved meanwhile (see [Two people, one change](#two-people-one-change)).
 
 | Method and path | Who | What |
 |---|---|---|
@@ -1437,7 +1693,7 @@ own; one person in two sources is two people. What happens when a source changes
 | `GET /api/v1/scim/v2/Users`, `/Groups`, ... | `governance:read` | People and roles over SCIM 2.0, read-only ([API reference](api-reference.md#scim-20-read-only)). `meta.lastModified` is when the person's data last changed; a group's members come at most 10,000 to a response (more is refused, `tooMany`), and `excludedAttributes=members` leaves them out |
 | `GET`, `POST /api/v1/governance/ingest-sources`; `POST /api/v1/governance/ingest/dsp` | readers, writers on everything (from 0.8.0 a scoped one gets 403); the portal's signature | Portals reporting group changes |
 | `GET /api/v1/my/catalog`, `GET`, `POST /api/v1/my/requests`, `GET .../{rid}`, `POST .../{rid}/cancel` | every signed-in role | Asking, and one's requests |
-| `GET /api/v1/my/approvals`, `POST .../{tid}/approve`, `/reject`, `/delegate`; `GET /api/v1/my/team` | every signed-in role | Approving, and a manager's team. From 0.8.0 each approval task has `decision`, `decided_by`, `decided_at`, `comment`, `item_state`, `item_step` and `risk_cap`; an approval that fails the item answers 200 with `item_state: "failed"` and a `detail`; the second of two approvers deciding one step at once gets 409. A team member has `assignments` |
+| `GET /api/v1/my/approvals`, `POST .../{tid}/approve`, `/reject`, `/delegate`; `GET /api/v1/my/team` | every signed-in role | Approving, and a manager's team. From 0.11.0 `/my/team` answers a page of at most 500 reports (`limit`, `after`; the next page's start in the header `x-syncd-next-after`), and `member` asks for one report. From 0.8.0 each approval task has `decision`, `decided_by`, `decided_at`, `comment`, `item_state`, `item_step` and `risk_cap`; an approval that fails the item answers 200 with `item_state: "failed"` and a `detail`; the second of two approvers deciding one step at once gets 409. A team member has `assignments` |
 | `GET`, `POST /api/v1/governance/policies`; `PUT`, `DELETE .../{pid}` | readers; writers | Policies |
 | `POST /api/v1/governance/policies/simulate`, `.../{pid}/simulate` | readers | Whom a policy would find, writing nothing |
 | `POST /api/v1/governance/policies/scan` | writers | Scan now |
@@ -1445,7 +1701,13 @@ own; one person in two sources is two people. What happens when a source changes
 | `GET /api/v1/governance/violations/summary` | readers | New in 0.8.0. The violations counted by state and by policy, the last scan and how many policies are on, for the people the caller governs |
 | `GET /api/v1/my/violations`; `POST .../{vid}/remediate`, `/exception` | the policy's owner | Their policies' violations |
 | `GET`, `POST /api/v1/governance/lifecycle-rules`; `PUT`, `DELETE .../{lid}`; `GET /api/v1/governance/lifecycle-runs` | readers; writers | Lifecycle rules and what they did |
-| `POST /api/v1/governance/identities/{gid}/terminate`, `/reinstate` | writers | Emergency termination, with a reason; from 0.8.0 the answer has `skipped_systems`, `tasks_moved` and `sessions_ended`. Reinstating oneself is 403 |
+| `POST /api/v1/governance/identities/{gid}/terminate`, `/reinstate` | writers | Emergency termination, with a reason; from 0.8.0 the answer has `skipped_systems`, `tasks_moved` and `sessions_ended`, from 0.11.0 also `other_engines`, `actions` and `incomplete`. From 0.11.0 for writers on everything only (403), with an optional `revision` from the preview (409 when what it showed has changed). Reinstating oneself is 403 |
+| `GET /api/v1/governance/identities/{gid}/terminate/preview` | writers on everything | New in 0.11.0. What a termination would reach, changing nothing, with its `revision` |
+| `GET /api/v1/governance/identities/{gid}/hold`; `POST .../hold/{tid}/done` | readers (a scoped one: their systems only); writers on everything | New in 0.11.0. What a termination reached, system by system; mark an owner's part done, never an engine's (400) |
+| `GET /api/v1/my/hold-tasks`; `POST .../{tid}/done` | the system's or the action's owner | New in 0.11.0. Their part of terminations |
+| `GET`, `POST /api/v1/governance/emergency-actions`; `DELETE .../{aid}` | readers; writers on everything | New in 0.11.0. The emergency actions given to their owners at every termination |
+| `GET /api/v1/governance/identities/{gid}/relationships`; `POST .../{rid}/preview`, `/end` | readers; writers | New in 0.11.0. A person's relationships, and ending one early ([Relationships](relationships.md)). The pack is needed for reading them too |
+| `GET /api/v1/governance/freshness` | readers | New in 0.12.0. When people and each system's accounts were read, and whether their engine got another configuration since |
 | `GET /api/v1/governance/unsourced` | readers on everything | New in 0.8.0. The people no enabled identity source reads any more, and the changes that left them so |
 | `POST /api/v1/governance/identity-sources/{isid}/relink-preview`, `.../relink` | writers on everything | New in 0.8.0. Who of them would be relinked to the source, changing nothing; then relink the `identity_ids` previewed (409 for someone who no longer matches, or comes from another engine) |
 | `POST /api/v1/governance/identities/{gid}/mark-gone` | writers | New in 0.8.0. Mark a person without a source gone, with a reason; the leaver rules act. 409 for a person a source reads |
@@ -1505,7 +1767,9 @@ a license lapses.
 | `governance.fulfilment.completed`; from 0.8.0 `governance.fulfilment.reassigned` (a system's open tasks follow its new owner) | authorization |
 | `governance.identity_source.unsourced`, `governance.identity.relinked` (from 0.8.0) | configuration |
 | `governance.identity.marked_gone` (from 0.8.0) | authorization |
-| `governance.fulfilment.ticket_opened` | system |
+| `governance.fulfilment.ticket_opened`; from 0.12.0 `governance.fulfilment.ticket_withdrawn` (the ticket of a withdrawn task was told) and `governance.fulfilment.given_after_withdrawal` (the access was given all the same, and a task to remove it was made) | system |
+| `governance.relationship.ended`, `governance.hold.done` (from 0.11.0) | authorization |
+| `governance.emergency-action.created`, `governance.emergency-action.deleted` (from 0.11.0) | configuration |
 | `governance.projection.halted`, `governance.inventory.completed`, `governance.inventory.suspect` | system |
 | `governance.inventory.requested` (from 0.10.0: a manual inventory run, with who asked; the run's own events stay the system actor's) | data |
 | `governance.risk.scored` | system |

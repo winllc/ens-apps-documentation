@@ -7,8 +7,11 @@ air gap, monitoring, certificates, the master key and the password keys. It desc
 (tag `v0.8.1`, commit `f102341`), 0.9.0 (tag `v0.9.0`, commit `4a9a6ab`), marked "from 0.9.0",
 0.9.1 (tag `v0.9.1`, commit `7919791`), marked "from 0.9.1", 0.9.2 (tag `v0.9.2`, commit
 `fb61cab`), marked "from 0.9.2", 0.9.3 (tag `v0.9.3`, commit `5379f8b`), marked "from 0.9.3",
-0.9.4 (tag `v0.9.4`, commit `d124a62`), marked "from 0.9.4", and 0.10.0 (tag `v0.10.0`, commit
-`987581d`, the latest release), marked "from 0.10.0".
+0.9.4 (tag `v0.9.4`, commit `d124a62`), marked "from 0.9.4", 0.10.0 (tag `v0.10.0`, commit
+`987581d`), marked "from 0.10.0", 0.10.2 (tag `v0.10.2`, commit `021e3bd`), 0.11.0 (tag
+`v0.11.0`, commit `feca3d6`, the latest release published), marked "from 0.11.0", and 0.12.0
+(commit `aab2c74`, not yet tagged or published at the time of writing, 26 December 2026), marked
+"from 0.12.0".
 [Running on Kubernetes](#running-on-kubernetes) covers the same for the Helm chart.
 Installing and upgrading are in [Installation](install.md); the license is in
 [Licensing](licensing.md); what to do when something goes wrong is in
@@ -126,12 +129,38 @@ packaged unit sets `LimitNOFILE=8192`, `MemoryMax=2G` and `OOMScoreAdjust=500`
 limited to ([Running on Kubernetes](#running-on-kubernetes)). The store keeps format 2, but going
 back to 0.9.4 takes the upgrade's backup; the console's database goes from schema 62 to 66.
 
+0.10.2 is a correction release
+([Upgrading from 0.10.0 to 0.10.2](install.md#upgrading-from-0100-to-0102)); 0.10.1, which it
+contains, has no files to install. For an operator: deletes held on a streaming source stay held
+until they are approved ([Change safety](change-safety.md#deletes-held-on-a-streaming-source)),
+and `syncd correlation explain` says more about a record that waits. The console's schema stays
+at 66.
+
+0.11.0 ([Upgrading from 0.10.2 to 0.11.0](install.md#upgrading-from-0102-to-0110)) brings, for an
+operator: the engine's health in one word at the top of `syncd status`
+([Health checks](#health-checks)); [replay and explanation](replay.md) of the past; the
+[read-only assessment](assessment.md); [unusual changes held for a decision](change-safety.md#holding-unusual-changes),
+with `syncd reject`; a guard on
+[every full read](change-safety.md#every-full-read-has-a-guard); a list of the sources that must
+send their data again after a takeover or a restore ([Failover](#failover)); `syncd approve
+"reread ..."`, which reads one source in full again, and more commands ([Commands](#commands));
+and simulations at the `operate` tier ([Control API access](#control-api-access)). The console's
+database goes from schema 66 to 75.
+
+0.12.0 ([Upgrading from 0.11.0 to 0.12.0](install.md#upgrading-from-0110-to-0120)) brings, for an
+operator: no export until a new source was read once
+([Change safety](change-safety.md#exports-wait)); seven new alerts, two of them for the console,
+and rules that keep several installs apart ([Monitoring](#monitoring)); a longer wait of
+`syncdctl` for a new release ([syncdctl commands](#syncdctl-commands)); and many repairs of S3
+backups and restores ([Backups](#backups)). The console's database goes from schema 75 to 112.
+The store keeps format 2 in all of these.
+
 ## What runs where
 
 | Process | systemd unit | Runs as | Listens on |
 |---|---|---|---|
 | Engine (`syncd run`) | `syncd.service` | `syncd` | Control API (gRPC, mutual TLS): `127.0.0.1:7443`. The control socket `/run/syncd/control.sock`, when `api.control_socket` is set. Prometheus metrics, when `api.metrics_listen` is set (for example `127.0.0.1:9464`). The password agents' ingest listener, when `passwords.ingest` is set (for example `0.0.0.0:7445`; from 0.5.0 on both engines of a pair, the passive one forwarding to the active one). The listeners of any `debezium` connectors |
-| Console (`syncd-console serve`) | `syncd-console.service` | `syncd-console` | `127.0.0.1:8080` (`CONSOLE_LISTEN`): plain HTTP, or HTTPS when given `CONSOLE_TLS_CERT` and `CONSOLE_TLS_KEY`; from 0.10.0 its metrics on `CONSOLE_METRICS_LISTEN`, when set. From 0.10.0 the unit sets `LimitNOFILE=8192` (the console serves at most `CONSOLE_MAX_CONNECTIONS`, 512, connections), `MemoryMax=2G` and `OOMScoreAdjust=500`: past 2G the kernel ends the console and systemd starts it again, and when memory is short anyway the kernel ends the console before the engine |
+| Console (`syncd-console serve`) | `syncd-console.service` | `syncd-console` | `127.0.0.1:8080` (`CONSOLE_LISTEN`): plain HTTP, or HTTPS when given `CONSOLE_TLS_CERT` and `CONSOLE_TLS_KEY`; from 0.10.0 its metrics on `CONSOLE_METRICS_LISTEN`, when set. From 0.10.0 the unit sets `LimitNOFILE=8192` (the console serves at most `CONSOLE_MAX_CONNECTIONS`, 512, connections), `MemoryMax=2G` and `OOMScoreAdjust=500`: past 2G the kernel ends the console and systemd starts it again, and when memory is short anyway the kernel ends the console before the engine. From 0.12.0 the unit gives a stop 45 seconds (`TimeoutStopSec`, 30 before): requests under way get 15, versions just saved 10 to reach Git, the rest 5 |
 | nginx *(optional, you install it)* | `nginx.service` | nginx | 443 (HTTPS) and 80 (redirect), in front of the console |
 | PostgreSQL | your PostgreSQL service | postgres | The console's database, and the lease of an HA pair. On this host or elsewhere |
 | JDBC bridge, Debezium Server *(optional)* | yours | yours | See [Installation](install.md#the-jdbc-bridge) |
@@ -200,7 +229,9 @@ sudo syncd status                          # what the engine is doing
 - **Stopping the engine is safe.** It stops between pages, within seconds; systemd waits up to 90
   seconds (`TimeoutStopSec=90`). A full sync in progress resumes where it stopped at the next
   start, and each source carries on from its last committed checkpoint. A backup under way
-  finishes first; from 0.5.5 a stop waits at most 30 seconds for a backup or a snapshot. Also from
+  finishes first; from 0.5.5 a stop waits at most 30 seconds for a backup or a snapshot. From 0.12.0
+  a backup under way has 25 seconds to end, then gives up and removes what it wrote; the next
+  one is taken a minute after the start. Also from
   0.5.5 a drift check, an unmanaged-entries pass, a dead-letter retry and a history prune stop
   between pages, and the export after an initial load that a stop cuts short is still owed at the
   next start. The active engine of a pair gives its lease up, so the passive one takes over
@@ -231,8 +262,9 @@ sudo syncd status                          # what the engine is doing
   publication's counts. So a mass change streamed across a restart (an upgrade, a crash, a
   reload) is judged whole; before 0.9.3 each half was judged alone. An approval is not carried
   on: what the same change still brings after the restart is held again and needs `syncd
-  approve` again. A window older than an hour, one after an HA takeover, and a single pass
-  (`syncd run --once`) start from zero. See
+  approve` again. A window older than an hour and a single pass (`syncd run --once`) start from
+  zero; so does one after an HA takeover up to 0.10.2, and from 0.11.0 the engine that takes over
+  carries on with the counts in the snapshot. See
   [Change safety](change-safety.md#modification-and-add-thresholds).
 - **A restart with an edited `engine.yaml` may run a full sync** (from 0.9.1). Up to
   0.9.0 a file edited on the host and loaded by a restart is never recomputed: an entity keeps
@@ -313,6 +345,12 @@ that much behind. It also shows:
 | Line | What it says |
 |---|---|
 | `engine 0.7.0  up 3d2h  fips off`, `configuration version ...` | The version, uptime, FIPS mode and the configuration running |
+| `health: healthy`, `catching up`, `held: waits for an approval` or `needs an operator`, then a reason per line | From 0.11.0, at the top: the engine as a whole. The worst state wins, and every reason is listed. See [The engine's health](#the-engines-health) |
+| `recovery required: cdc/person since 1h30m ago: ... (once it was sent again: syncd approve "recovery cdc/person")` | From 0.11.0. A source that does not send again by itself what the engine lost in a takeover or a restore (Debezium). See [Failover](#failover) |
+| `writes: stopped: this engine is passive: the active engine writes` | From 0.11.0. Why this engine may not write now: it is passive, or its lease was not renewed |
+| `exports wait for the first full read of <connector/object>; every publication is reconciled once it ends` | From 0.12.0. Nothing is written to any target until a source this engine never read has been read in full. See [Exports wait for a new source's first read](change-safety.md#exports-wait) |
+| `dead_letters=3 (of which 1 of unknown outcome: check the target, then syncd retry --publication people_out --entity <id>)` | From 0.11.0, on a publication's line. An add the target may or may not have made: see [Troubleshooting](troubleshooting.md#the-engine-at-work) |
+| ``baselines: enforce, holding what `hold` names: 9 normal, 1 unusual, 0 planned, 2 learning``, then a `decision` | From 0.11.0, with `anomaly`: how the publications' changes compare with their usual, and the decisions that wait. See [Holding unusual changes](change-safety.md#holding-unusual-changes) |
 | `target <name> UNREACHABLE (since ... ago); failed exports wait in the dead-letter queue (a DSML target keeps its exports for the next file it writes)` | A target the engine cannot reach. The last part, in brackets, is new in 0.6.0; a script matching `target <name> UNREACHABLE` is unaffected. A `dsml` target that cannot write its file keeps the exports in its store and tries again within a minute: nothing goes to the dead-letter queue (see [DSML files across an air gap](#dsml-files-across-an-air-gap)) |
 | `configuration applied by CN=syncd console at 10.0.0.5:41234, 2h ago (signed by key ..., sha256 ...)`, or `configuration from the file on this host, not applied through the control API (...)` | Who applied the running configuration, when, and whether the console signed it (new in 0.5.0; see [Control API access](#control-api-access)) |
 | `control API access: strict (...)`, or `control API access: COMPATIBLE: every client certificate from the CA may apply configurations and approve changes; ...` | Who may use the control API (new in 0.5.0). `configurations: applied only when the console signed them` follows with `engine.require_signed_config` |
@@ -330,14 +368,42 @@ that much behind. It also shows:
 | `source hr_a/person   staged=120000 known=119000 unknown=500 waiting=300; 200 records have nothing to ask the registry with (every argument is empty)` | From 0.9.1. Under `resolvers:`, one line per source object with a `resolve`. A record counts once: `waiting` (no answer for its current values), else `unknown` (the registry answered none), else with nothing to ask, else `known`. `known` is left out, and the line ends `; its staged records are being looked through for ones to ask about (N read)`, while a look through the source's staged records is under way or due; `; its answered records are being asked about again` while a `syncd resolver ask --unknown` or `--all` is under way. The console's Resolvers card does not show these lines |
 | `timers: N pending, next due in 4h` | Persisted timers: effective dates, leaver stages, change windows, canaries, group expiry |
 | `history: N entries, oldest 30d ago, pruned 12m ago, N pruned since start` | Entity history kept (see [Entity history](#entity-history)) |
-| `backups: to s3://... every 1d0h, last syncd-idm1-... 2h3m ago (4.0 MiB), next in 21h57m` | Scheduled backups, with `FAILED <ago>: <why>` when the last attempt failed |
+| `backups: to s3://... every 1d0h, last syncd-idm1-... 2h3m ago (4.0 MiB), next in 21h57m` | Scheduled backups, with `FAILED <ago>: <why>` when the last attempt failed; from 0.12.0 `OLDER ONES NOT REMOVED: <why>` when the newest backup is good and only the removal of older ones failed |
 | `quality people mail-format: 12 entities fail (error)` | Failing data-quality checks |
 | `view people: 3 quarantined (exports held back by a failing rule)` | Quarantined entities, followed by up to 20 of them with the rule and its error (see [Quarantined entities](#quarantined-entities)) |
 | `view people: unmatched: N records waiting to join (...)` | Records that joined no entity, and how many are older than the view's alert age |
 | `leavers: N to disable, N to strip of groups, N to move, N to delete` | Under a publication: leavers by the stage ahead of them |
 | `unmanaged: N of M entries (K ignored); privileged: N members of N groups no rule accounts for (K ignored); checked 3h ago` | Under a publication: the last [unmanaged-entries pass](#unmanaged-entries), with `(stopped: ...)` when it could not finish. New in 0.5.0 |
-| `held: N changes (...): N window, N modifications; oldest ...` | Under a publication: [held changes](#held-changes) by reason, when the change window opens, a canary soaking, and `release with syncd approve "publication <name>"` when an approval is needed |
+| `held: N changes (...): N window, N modifications; oldest ...` | Under a publication: [held changes](#held-changes) by reason, when the change window opens, a canary soaking, and `release with syncd approve "publication <name>"` when an approval is needed; from 0.11.0 `N held as unusual: approve or reject their decision`, which a plain approval does not release |
 | `report mode: N adds, N modifies, N moves, N deletes would be sent` | Under a publication in report mode |
+
+From 0.12.0 a DN built from a sensitive attribute reads `<hidden>` in the status, the lists and
+the reports, with the entity's id beside it. A source line's `warning: N entries have no <anchor>
+(the anchor): they were not read, and nothing unseen is deleted until they have one` is new in
+0.11.0 (see [Troubleshooting](troubleshooting.md#the-engine-at-work)).
+
+### The engine's health
+
+From 0.11.0 the engine gives its health in one word, first in `syncd status`, on the console's
+engine page (a banner above the sources) and as a badge on the dashboard's card. From 0.12.0 the
+metric `syncd_health_state` has it too, and `SyncdNeedsOperator` fires after ten minutes of
+`needs an operator`. An older engine sends none, and the console then shows none.
+
+```text
+health: catching up
+  publication people_out: 3 dead letters to retry
+  target ldap is down
+```
+
+| Health | Means | Do |
+|---|---|---|
+| `healthy` | Nothing waits for anyone | Nothing |
+| `catching up` | The engine is behind and gets back by itself: a source starting or retrying, exports waiting for a first read, dead letters it retries, a closed change window, a target down, a passive engine's late snapshot, a full source queue | Watch it get shorter. A reason that stays has its entry in [Troubleshooting](troubleshooting.md) |
+| `held: waits for an approval` | Changes a threshold or `anomaly` holds | Look at them, then approve or reject ([Held changes](#held-changes)) |
+| `needs an operator` | Something the engine does not clear by itself: a source that failed for good, a source that needs recovery, a write of unknown outcome | The reason names it |
+
+On a pair each engine has a health of its own. A passive engine is `healthy` while its snapshots
+are current: it learns that the active engine died only when the lease runs out.
 
 ## Logs
 
@@ -377,6 +443,8 @@ Useful engine log messages:
 | `the directory cannot be reached; starting with it down` | An LDAP or Active Directory target did not answer when the engine started or reloaded; it starts anyway and connects later (new in 0.5.1) |
 | `connected to the directory again` | It came back |
 | `exceeds the deletion threshold` | A deletion threshold holds deletes back |
+| `an operator asked for the source to be read in full again` | New in 0.11.0: `syncd approve "reread <connector>/<object>"`, or **Read in full again** in the console |
+| `cannot record the result of an export to ...`, `cannot record the held changes`, `cannot record what was held and written`, `cannot plan what follows a change` | The store did not take what the engine had to write down (a full disk, usually), and the engine stopped rather than go on without it (from 0.11.0, the last two from 0.12.0). See [Troubleshooting](troubleshooting.md#the-engine-at-work) |
 | A rule's failure (`export mapping failed; the exported value is kept`, `publication filter failed; the entry is left as it is`, `DN value failed`, a computed attribute's or a join rule's) | The entity keeps its previous values, and `syncd_rule_errors_total` counts it. From 0.10.0 each rule's first 10 failures a minute are warned of, and the next warning after those carries `not_logged`, how many were not; `RUST_LOG=info,syncd_engine=debug` logs every one. Up to 0.9.4 every failure was logged |
 | `thresholds: carrying on with the last run's window (an approval given in it is not kept)` (with `publication`, `deletes`, `modifications`, `adds`) | New in 0.9.3: a start carried on with the thresholds' counts of the last run, which changed less than an hour before (see [Start, stop and status](#start-stop-and-status)) |
 | `an entry missing from the target was added again` | New in 0.9.2: on an LDAP or Active Directory target, a modify, rename, enable or disable met an entry the target lost, and added it again whole. `a leaver's entry is not in the target; it is not added again` is the same for a leaver's entry deleted by hand |
@@ -450,7 +518,10 @@ again before trying it once more.` Downloads (exports, reports) are the browser'
 such limit. A PDF report holds at most 20,000 rows: a download of a larger one is refused (`a PDF
 holds at most 20000 rows, and this report has N: download it as CSV or Excel, or one publication
 at a time`), and a scheduled PDF report is cut there, with its mail saying so. CSV and Excel files
-have no such limit.
+have no such limit. From 0.12.0 governance reports have the same PDF limit, and every scheduled
+file ends at 15 MB ([Scheduled reports](reports-and-data-quality.md#scheduled-reports)). Also from
+0.12.0, validating, saving and publishing a configuration wait at most 45 seconds for other checks
+to end, a preview of a rule at most 30, and then answer `503`: try again.
 
 ## The syncd command line
 
@@ -489,8 +560,15 @@ Running the engine:
 | `syncd check-drift [--publication P]` | Reads a publication's entries (or every checked publication's) back from the target now, and acts on drift by its `drift` policy | Yes |
 | `syncd unmanaged [--publication P] [--last]` | Looks in a publication's target (or every one's) for [unmanaged entries](#unmanaged-entries) and for members of privileged groups no rule accounts for, and prints them; `--last` prints the last pass's result without reading the target. Writes nothing to the target. New in 0.5.0 | Yes |
 | `syncd adopt --publication P --dn DN --entity ID` | Makes an entry already in the target the entry of an entity that has none in the publication yet: moved to the entity's DN when it is elsewhere, given the exported attributes, and managed from then on. LDAP and Active Directory targets. New in 0.5.0 | Yes |
-| `syncd held PUBLICATION [--kind K] [--reason R] [--limit N]` | Lists a publication's [held changes](#held-changes), one per line: entity id, reason, kinds of change, `since=`, DN and a summary without values. `--kind`: `add`, `modify`, `move`, `delete`, `disable`, `strip_groups`, `password`. `--reason`: `window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed`, `report`, `expired`. 100 by default. New in 0.4.0 | Yes |
-| `syncd approve "<scope>"` | Releases what waits for an approval, with the scope exactly as `syncd status` shows it. `syncd approve "publication people_out"` plans every held change of the publication again from the entity's current state and applies it once: changes held by a threshold, an overdue window or a failed canary, and deletes over the deletion threshold. Before 0.4.0 it let deletes through only. See [Approving](change-safety.md#approving) | Yes |
+| `syncd held PUBLICATION [--kind K] [--reason R] [--limit N]` | Lists a publication's [held changes](#held-changes), one per line: entity id, reason, kinds of change, `since=`, DN and a summary without values. `--kind`: `add`, `modify`, `move`, `delete`, `disable`, `strip_groups`, `password`. `--reason`: `window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed`, `report`, `expired`, and from 0.11.0 `unusual` (the command's help does not list it). 100 by default. New in 0.4.0 | Yes |
+| `syncd approve "<scope>" [--decision ID]` | Releases what waits for an approval, with the scope exactly as `syncd status` shows it. `syncd approve "publication people_out"` plans every held change of the publication again from the entity's current state and applies it once: changes held by a threshold, an overdue window or a failed canary, and deletes over the deletion threshold. Before 0.4.0 it let deletes through only. From 0.11.0 `--decision ID` approves [unusual changes](change-safety.md#a-decision), which a plain approval leaves held, and the scope `"recovery <connector>/<object>"` says that a source sent its data again ([Failover](#failover)), and `"reread <connector>/<object>"` reads a source in full again (below). From 0.12.0 an approval is refused while [exports wait](change-safety.md#exports-wait). See [Approving](change-safety.md#approving) | Yes |
+| `syncd approve "reread <connector>/<object>"` | From 0.11.0. Forgets the source's position and reads it in full once, at once. The deletion thresholds judge what the read finds gone, so a large difference waits for an approval. For a stream or a delta source that may have missed changes. Refused for `mode: scrape`, which reads in full anyway, for Debezium, for a source that is being reread or was not read yet, and for one that receives signed packages (`syncd reconcile` on the sending side writes a snapshot, with `full_snapshots: true`). The console's **Read in full again** on the source's row does the same. Audited as `engine.approve_deletions` | Yes |
+| `syncd reject "<scope>" --decision ID [--reason R] [--withdraw]` | From 0.11.0. Rejects held unusual changes: they stay held until the source or the rules change them. `--withdraw` takes the rejection back. See [A decision](change-safety.md#a-decision) | Yes |
+| `syncd replay coverage\|start\|show\|list\|cancel\|expire\|explain` | From 0.11.0. What the engine did over a past interval, what another configuration would have done, and why a person was in or out of scope. See [Replaying and explaining the past](replay.md) | Yes |
+| `syncd assess FILE [--format F] [--as-of T] [--people V] [--scratch-dir DIR] [--min-free-mb MIB]` | From 0.11.0. A [read-only assessment](assessment.md#with-syncd-assess) of the sources a file names, in this process. Writes nothing to any system | No |
+| `syncd assessment start\|show\|list\|findings\|cancel\|expire` | From 0.11.0. The same [on a running engine](assessment.md#on-a-running-engine), whose configuration has an `assessment` section | Yes |
+| `syncd transfer new-generation --connector C --reason R` | From 0.11.0. Starts a new generation of a signed DSML target's packages, after a restore, a takeover or a lost package. See [Signed packages](air-gap.md#signed-packages) | No: with the engine stopped |
+| `syncd transfer report --side outbound\|inbound [--connector C] [--json]` | From 0.11.0. One side's acceptance report of the signed transfers. Exits 0 when the side is verified, 1 when it is not, 2 when there is no report | Yes |
 | `syncd report [--publication P] [--format text\|csv\|json] [--out FILE]` | The reconciliation report: per publication, a summary (entities, exported, the last drift check, held changes by reason, dead letters, leavers, would-dos, groups), then one row per entry with a difference. Reads nothing from the targets. New in 0.4.0. See [syncd report](reports-and-data-quality.md#syncd-report) | Yes |
 | `syncd lineage VIEW ENTITY [--format text\|json] [--reveal] [--out FILE]` | From 0.9.0 also `syncd lineage VIEW --key KEY`, the entity of an identity key (a MUID), and each value's survivorship strategy. Everything the engine knows about one entity: each attribute with the source record and rule that produced it, its source records and joins, what each publication exported for it over time, its password events (times and outcomes) and its history. The entity id is 32 hex characters, as `syncd report` and the console's explorer show it. Sensitive values only with `--reveal`. New in 0.4.0. From 0.10.0 a history change recorded by its values (a large group's members) reads `member: removed <values>, added <values>`, and has `"partial": true` in the JSON. See [Lineage export](reports-and-data-quality.md#lineage-export) | Yes |
 | `syncd history prune --now` | Prunes entity history now, as the engine does every hour (see [Entity history](#entity-history)). New in 0.4.0 | Yes |
@@ -499,7 +577,9 @@ Running the engine:
 | `syncd correlation suggest --view V [--source S] [--above X] [--limit N] [--json]` | Scored suggestions for a view's records that joined no entity. New in 0.4.0. See [Correlation assistance](reports-and-data-quality.md#correlation-assistance) | Yes |
 | `syncd correlation accept --view V [--source S] [--above X \| --from FILE] [--limit N] [--yes] [--reason R]` | Joins the records whose best suggestion scores at least `--above` (the view's `correlation.accept_at` by default), or the decisions in a file `suggest --json` wrote. A dry run unless `--yes`. From 0.9.0 `--reason`, needed where the view requires one; refused on a view with `correlation.four_eyes` (propose in the console) | Yes |
 | `syncd correlation waiting --view V [--source S] [--reason R] [--limit N]` | From 0.9.0. The records waiting to join, with why each waits: `no-match`, `ambiguous`, `conflict`, `registry`, `reused`, `duplicate` or `require:<name>` (`--reason require` for any requirement). 100 by default | Yes |
-| `syncd correlation explain --view V --source C/O --anchor A [--anchor-key HEX] [--reveal] [--json]` | From 0.9.1. Explains one record, changing nothing: whether it is staged, which arguments of each `resolve` are NULL, whether it has an answer for its current values (its age, known or unknown), where it is in the resolvers' queue, and in the view the entity it is joined to or why it waits, with how many entities each join rule finds now. `--anchor-key` in place of `--anchor` for an anchor that is not text. Values only with `--reveal`. The `read` tier (`operate` to reveal). See [Master user record](master-user-record.md#health-and-what-to-do-when-it-fails) | Yes |
+| `syncd correlation explain --view V --source C/O --anchor A [--anchor-key HEX] [--reveal] [--json]` | From 0.9.1. Explains one record, changing nothing: whether it is staged, which arguments of each `resolve` are NULL, whether it has an answer for its current values (its age, known or unknown), where it is in the resolvers' queue, and in the view the entity it is joined to or why it waits, with how many entities each join rule finds now. From 0.10.1 it also names a candidate that already holds a record of this source, and the `must_agree` attributes on which record and entity differ. `--anchor-key` in place of `--anchor` for an anchor that is not text. Values only with `--reveal`. The `read` tier (`operate` to reveal). See [Master user record](master-user-record.md#health-and-what-to-do-when-it-fails) | Yes |
+| `syncd correlation profile --view V [--observed-at A] [--stale-after-days N] [--as-of T] [--exclude ...] [--weak ...] [--max-fields N] [--max-values N] [--refresh]` | From 0.11.0. Measures which attributes of the view's sources could serve as join keys: how often each is filled, unique and shared. Changes nothing. Needs the `operate` tier. See the [correlation workbench](master-user-record.md#correlation-workbench) | Yes |
+| `syncd correlation compare FILE --view V [--distinct-on A] [--labels FILE] [--observed-at A] [--samples N]` | From 0.11.0. Compares the join rules of a file with the running ones over the records the engine holds, and against pairs you labelled. Changes nothing. Needs the `operate` tier | Yes |
 | `syncd correlation rebuild --view V [--yes]` | From 0.9.3. Rebuilds a view's correlation from scratch, after its `join`, `require` or `resolve` rules or its registry changed: the engine restarts and, before its views load, forgets the view's entities, links, joins and unjoins made by hand, waiting records, quarantine and quality findings, `unique()` claims and identity ledger, and the registry's answers for its sources; a full sync with the sources stopped then correlates every record again. An entity keeps its id when the record that made it projects again. Every publication of the view holds its deletes until approved (`syncd approve "publication <name>"`) or a reconciliation finds none. It says what it does and asks first; without a terminal it needs `--yes`. Cannot be undone: take a backup first. Refused while a rebuild of the view is under way, and for a view whose source with `resolve` another view reads too. Needs the `configure` tier. The console's **Rebuild view** on the Correlation page does the same, for configuration editors. See [Rebuilding a view's correlation](master-user-record.md#rebuilding-a-views-correlation) | Yes |
 | `syncd correlation new-identity --view V --source C/O --anchor-key HEX [--reason R]` | From 0.9.0. Gives an ambiguous or conflicting record of a projecting source an entity of its own (not one held for its resolver or a requirement). Refused under four-eyes | Yes |
 | `syncd correlation unjoin --view V --source C/O --anchor-key HEX [--new-identity] [--reason R]` | From 0.9.0. Takes a record off its entity: it correlates anew, or with `--new-identity` is split off as an entity of its own, pinned. Refused under four-eyes | Yes |
@@ -508,7 +588,8 @@ Running the engine:
 | `syncd resolver call [--bulk] CONNECTOR/NAME ARG...` | From 0.9.0. Calls a resolver's stored procedure from this host, with the engine's configuration and credentials, and prints the answer or the error (`NULL` passes NULL; with `--bulk`, one group of arguments per request, in one bulk call) | No |
 | `syncd resolver ask CONNECTOR/OBJECT [--unknown \| --all]` | From 0.9.1. Has the registry asked again about one source's records, with no restart, full sync or change of the source's mode: its staged records are looked through and those with no answer for their current values are asked about; `--unknown` also asks now about the records the registry did not know, `--all` about every record (one call per record). A record keeps its answer meanwhile. Returns at once; `syncd status` shows the progress. Needs the `operate` tier. See [syncd resolver ask](master-user-record.md#syncd-resolver-ask) | Yes |
 | `syncd resolver drift CONNECTOR/NAME [--view V] [--limit N] [--format text\|json\|csv]` | From 0.9.0. Asks the registry again about every answer the engine keeps and lists those that differ now; changes nothing. One at a time; fails when calls failed. Needs the `operate` tier | Yes |
-| `syncd mismatches VIEW [--attribute A] [--limit N] [--format text\|json] [--reveal]` | From 0.9.0. The source mismatch report: entities whose records give an attribute different values, with the value kept and the strategy that chose it. 1,000 entities by default | Yes |
+| `syncd registry init\|create\|proposals\|decide\|backfill\|show\|reviews\|gaps\|retention\|steward\|compare\|activate\|suspend\|reconcile\|status --resolver CONNECTOR/NAME` | From 0.11.0. Sets up and looks after syncd's own identity registry, in your PostgreSQL. See [syncd's own registry](master-user-record.md#own-registry) | No |
+| `syncd mismatches VIEW [--attribute A] [--entity ID] [--limit N] [--format text\|json] [--reveal]` | From 0.9.0. The source mismatch report: entities whose records give an attribute different values, with the value kept and the strategy that chose it. 1,000 entities by default. From 0.11.0 `--entity ID` (not with `--limit`) lists everything one entity's records give, with each record's rank and why the value was kept | Yes |
 | `syncd dry-run first-load FILE [--format text\|json] [--sample N] [--skip-targets] [--engine] [--scratch-dir DIR] [--max-records N] [--min-free-mb MIB] [--registry-connections N]` | From 0.9.0. What the first load of a configuration would do, read-only: every source read, the registry asked once per record, the joins, what would wait and why, and the entries adopted or created. Runs in this process, or with `--engine` in the running engine. Exits non-zero when it stopped early. See [The first-load dry run](master-user-record.md#the-first-load-dry-run) | No (`--engine`: yes) |
 | `syncd dry-run existing [FILE] [--engine] [--json \| --format text\|json] [--sample N] [--no-registry] [--max-seconds N] [--registry-connections N] [--scratch-dir DIR] [--max-records N] [--min-free-mb MIB]` | From 0.9.1. The rehearsal: what a configuration would do to the records already loaded, on a copy of the store (hard links), changing nothing. For a `resolve` added to loaded sources or changed, and before the first start of a new version. It asks the registry about the staged records with no answer (read-only; `--no-registry` only counts them), applies the answers on the copy, and reports the entities merged, what newly waits and what each publication would add, modify, rename and remove, beside its thresholds. Without `--engine` it runs in this process on a stopped engine's store or a restored backup, and refuses while an engine runs on the store; with it, the running engine rehearses (`operate`; `configure` for a `FILE`). Exits non-zero when the report is not complete. See [The rehearsal](master-user-record.md#the-rehearsal-for-sources-already-loaded) | No (`--engine`: yes) |
 | `syncd backup --to DIR\|s3://... [--keep N] [...]` | An [off-host backup](#off-host-backups) of the running engine, without stopping it, with the password keys as they are on disk (sealed or not). From 0.5.1, in strict access on an engine that holds password keys, only through the control socket or a certificate listed under `api.access.passwords`. New in 0.4.0 | Yes |
@@ -536,7 +617,8 @@ Configuring and testing (mostly for designers):
 | `syncd config render FILE --env ENV.yaml` | Prints a configuration rendered for an environment. New in 0.4.0 | No |
 | `syncd config promote ENGINE/vN --to ENV --console URL --token-file FILE [--ticket T] [--note N] [--ca FILE]` | Publishes a version to every engine of another environment, through the console's API with an API token that has `configs:publish`, and from 0.4.1 prints each engine's diff summary (`changes: ...`). The golden tests in Git gate it, as any publish. New in 0.4.0. See [Configuration as code](config-as-code.md) | No (needs the console) |
 | `syncd apply-config FILE [--version LABEL]` | Sends a new configuration to the engine, which validates it, saves it over its file and reloads, then runs a full sync. The label is shown by `syncd status` (default: the time). Refused in strict [control API access](#control-api-access) (`ApplyConfig needs the configure tier ...`) unless the certificate is listed under `configure`, and with `engine.require_signed_config` whoever sends it: configurations then go through the console | Yes |
-| `syncd simulate FILE [--samples N] [--reveal]` | What applying a configuration would send each target, without applying it: the engine dry-runs it on a copy of its state. Lists `N` operations per publication (default 20) | Yes |
+| `syncd migrate mim inventory\|translate`, `migrate compare`, `migrate cutover check` | From 0.11.0. Reads an export of Microsoft Identity Manager's configuration, drafts what can be translated, compares the two systems' results and checks a cutover plan. Works on files; `cutover check` exits 0 when nothing stands in the way, 1 when something does, 2 on an error. See [Migrating from MIM](migrating-from-mim.md) | No |
+| `syncd simulate FILE [--samples N] [--reveal]` | From 0.11.0 this needs the `operate` tier (`read` before). What applying a configuration would send each target, without applying it: the engine dry-runs it on a copy of its state. Lists `N` operations per publication (default 20) | Yes |
 | `syncd preview FILE [--view V] [--samples N] [--random] [--live] [--reveal]` | Runs a configuration over a sample of source records (default 10, at most 100, of each view's first source) in a scratch store, and shows the entities and what each publication would write. `--live` reads the sources now instead of the engine's copies | Yes |
 | `syncd test-connection CONNECTOR` | Connects with a connector (and binds, for a directory) and shows what answered. From 0.6.0, for a `dsml` connector, signs in to the SFTP server and lists the directory, with how many files are there. Writes nothing | No |
 | `syncd discover CONNECTOR [CONTAINER] [--object O] [--samples N] [--random] [--reveal]` | Lists what a connector holds (tables, collections, directory entries); with a container (`schema.table`, a collection, a DN), its fields and a few records (default 5, at most 100). `--object` reads a configured object's records as the engine reads them. Writes nothing | No |
@@ -606,7 +688,8 @@ For every command that needs the running engine (`status`, `reconcile`, `full-sy
 `backup`, `support-bundle`, `license show`, `password set`, `password change`, `password queue`,
 `password rotate-key`, `password rotate-agent-ca`, `password agent add`, `bind`, `list` and
 `revoke`, and `config diff --running`; from 0.7.0 also `grants`, `inventory`, `password reset`,
-`password unlock` and `password policy`):
+`password unlock` and `password policy`; from 0.11.0 `reject`, `replay`, `assessment` and `transfer
+report`):
 
 | Option | Variable | Meaning |
 |---|---|---|
@@ -644,8 +727,8 @@ New in 0.5.0. Every call of the control API has a tier, each including the one b
 
 | Tier | What it allows |
 |---|---|
-| `read` | The status, the lists (dead letters, held changes, quarantine, data quality, unjoined records, queued passwords, agents), the running configuration, simulations, the reconciliation report |
-| `operate` | Runs (`reconcile`, `full-sync`, `check-drift`, `unmanaged`), `approve`, `retry`, `discard`, joins, `adopt`, group reviews, a person's own password change, revoking an agent, backups and HA snapshots of an engine that holds no password keys, connector checks and discovery, previews, and `--reveal` |
+| `read` | The status, the lists (dead letters, held changes, quarantine, data quality, unjoined records, queued passwords, agents), the running configuration, the reconciliation report; up to 0.10.2 also simulations |
+| `operate` | Runs (`reconcile`, `full-sync`, `check-drift`, `unmanaged`), `approve`, `retry`, `discard`, joins, `adopt`, group reviews, a person's own password change, revoking an agent, backups and HA snapshots of an engine that holds no password keys, connector checks and discovery, previews, and `--reveal`; from 0.11.0 also simulations, rejecting a decision, replays, assessments and the correlation workbench |
 | `operate` and `passwords` | Setting passwords and deciding who else can: `syncd password set`, `password agent add` and `bind`, `password rotate-key` and `rotate-agent-ca`, and the passive engine of a pair forwarding what agents sent it. From 0.5.1, on an engine that holds password keys (a password key or the agents' CA on disk), also what hands them out: backups, HA snapshots and following the password queue (`Backup`, `PullSnapshot`, `PullSnapshotFiles`, `FollowPasswordQueue`; `SnapshotManifest`, a list of files, stays at `operate`) |
 | `configure` | Applying a configuration (`ApplyConfig`: the console's publish, `syncd apply-config`) and installing a license on an engine; from 0.7.0 also the console's grants (`ApplyGrants`, `syncd grants --apply`) |
 
@@ -676,6 +759,23 @@ tier: on a strict host the command line's certificate cannot rebuild a view unle
 under `configure`; the console's can. Its `DiscardDeadLetterRequest` gains `all` and
 `error_contains` (`syncd discard --all`), still `operate`. 0.9.4's `ListQualityRequest` gains
 `after` and `QualityPage` gains `next`, at `read`. An older client works as before with each.
+
+0.11.0 moves `SimulateConfig` from `read` to `operate`: a simulation reads the files, environment
+variables and secrets a candidate names. A monitoring certificate listed under `read` only can no
+longer simulate; the console's and the command line's can. Its new calls are at `read`
+(`GetReplayCoverage`, `ExplainEntity`, `GetAssessment`, `ListAssessments`, `ListAssessmentFindings`,
+`GetRegistryRecord`, `ListRegistryReviews`, `ListRelationships`, `PreviewRelationshipEnd`), at `operate` (`RejectDecision`, `StartReplay`,
+`GetReplay`, `ListReplays`, `CancelReplay`, `ExpireReplay`, `StartAssessment`, `CancelAssessment`,
+`ExpireAssessment`, `ProfileKeys`, `CompareJoinRules`, `ApplyRegistryDecision`) and at `configure`
+(`EndRelationship`).
+
+Two settings narrow what a caller at `operate` can do. `api.access.approvers` names the
+certificates whose approvals count toward a decision's two
+([Approvers](configuration.md#approvers)). From 0.12.0 a connector check, a discovery, a live
+preview or a dry run of a configuration that is not applied yet reads files only in the directories
+the running configuration reads from, and in those `api.probe_paths` lists
+([Probe paths](configuration.md#probe-paths)). And from 0.11.0 such a configuration sends a secret
+the engine holds only where the running one sends it.
 
 `api.access` in the host's `engine.yaml` says which client certificate (by common name, or
 `uri:` and a URI subject alternative name, or `*`) has which tier:
@@ -761,7 +861,7 @@ Environment variables it reads:
 
 | Variable | Default | |
 |---|---|---|
-| `SYNCD_HEALTH_TIMEOUT` | 120 | Seconds to wait for both services to be healthy. Raise it for an upgrade that migrates a very large store |
+| `SYNCD_HEALTH_TIMEOUT` | 120; from 0.12.0, 600 for a new release and 120 for a service that stopped or is only restarted | Seconds to wait for both services to be healthy. Raise it for an upgrade that migrates a very large store or console database (`sudo SYNCD_HEALTH_TIMEOUT=3600 syncdctl upgrade <bundle>`, or before `apt` or `dnf`); a value sets both. The new release's `syncdctl` does the waiting, so an upgrade to 0.12.0 already has the longer one. After 30 seconds it says `still waiting for the ...` and which log to follow |
 | `SYNCD_KEEP_BACKUPS` | 3 | Host-local backups kept after an upgrade. From 0.5.5 the newest, taken by the upgrade itself, is always kept (0 counts as 1) |
 | `SYNCD_SKIP_DB_BACKUP` | | `1` in the package manager's environment (`sudo SYNCD_SKIP_DB_BACKUP=1 apt install ...`) leaves the console's database out of the backup a package upgrade takes. New in 0.5.1 |
 | `SYNCD_PG_SOCKET`, `SYNCD_PG_PORT` | `/var/run/postgresql`, 5432 | Where `--local-database` reaches PostgreSQL |
@@ -779,6 +879,15 @@ again enables and starts those that were enabled and running when it was removed
 firewall ports. The join file holds the CA's private key, the lease database's URL and, when the
 keys are sealed, the password-key passphrase: copy it as a secret and delete it on both hosts
 afterwards. `syncdctl license` was not run on a packaged host before the release.
+
+From 0.12.0:
+
+- **A background task that does not work no longer undoes an upgrade.** `syncdctl` asks the
+  console's `/livez` rather than `/healthz`, and names tasks that do not work in a warning, before
+  the upgrade and after it (`the console serves, but not all of its background tasks work: ...`).
+- **A restore whose database part fails says where things stand**: what is restored already, that
+  the services are stopped, and `To try again: syncdctl restore <dir>`. Before, it ended with only
+  the message of PostgreSQL's tool.
 
 ### Finishing an installation
 
@@ -814,7 +923,8 @@ errors are shown, followed by `openssl could not make <what> (above)`. See
 
 New in 0.4.0. A publication can hold changes rather than apply them at once: outside its change
 window, over a modification, add or deletion threshold, while a canary soaks or after it failed,
-in report mode, or for an expired group. A held change is never replayed: when its hold ends, the
+in report mode, for an expired group, or, from 0.11.0 with `anomaly`, because it is far more than
+usual. A held change is never replayed: when its hold ends, the
 entity is planned again from its current state. How each guard rail works is in
 [Change safety and lifecycle](change-safety.md#held-changes).
 
@@ -830,7 +940,10 @@ The reasons `window` and `canary` clear by themselves, and `report` until the pu
 switched to `mode: apply`. `overdue`, `modifications`, `additions`, `deletions` and
 `canary_failed` need an approval: find out why first (a source read that changed a column for
 everyone, a rule with wider effect than meant), then `syncd approve "publication <name>"`, or
-**Approve and apply** in the console. `expired` clears with `syncd group review`. See
+**Approve and apply** in the console. `expired` clears with `syncd group review`. `unusual` (from
+0.11.0) waits for a decision of its own, `syncd approve "<scope>" --decision <id>` or `syncd
+reject`, which `syncd status` lists under `baselines:`; a plain approval does not release it (see
+[Holding unusual changes](change-safety.md#holding-unusual-changes)). See
 [Troubleshooting](troubleshooting.md#held-changes-and-change-safety).
 
 From 0.5.0 held changes are kept in the store and only counted in memory, and a reconciliation or
@@ -867,7 +980,8 @@ publications:
   one (the attribute is named: `lastLogonTimestamp` is a sign-in, `pwdChangedTime` only a password
   change) and whether it is enabled; each unaccounted member with its group (nested groups are
   resolved in Active Directory). The list stops at 200 entries and 200 members (`and N more`);
-  the counts are whole. Entries `ignore` matches (a DN pattern with `*`, or an LDAP filter in
+  the counts are whole. From 0.12.0 a member whom a grant of the console in effect accounts for
+  is not listed. Entries `ignore` matches (a DN pattern with `*`, or an LDAP filter in
   parentheses) are counted as ignored, not listed. A result marked `stopped` could not finish,
   and its counts are of what was read. An Entra ID target skips users synchronised from
   on-premises AD and counts them.
@@ -1010,7 +1124,7 @@ order:
 
 1. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (with `AWS_SESSION_TOKEN` for temporary ones);
 2. a web identity token, `AWS_WEB_IDENTITY_TOKEN_FILE` with `AWS_ROLE_ARN`, exchanged with STS
-   (what IRSA and EKS Pod Identity set on a pod);
+   (what IRSA, an IAM role for the service account, sets on a pod);
 3. the shared credentials file (`AWS_SHARED_CREDENTIALS_FILE` or `~/.aws/credentials`, profile
    `AWS_PROFILE` or `default`);
 4. from 0.5.0, the role of the EC2 instance it runs on (the instance metadata service, version
@@ -1020,6 +1134,21 @@ Off EC2 with none of the first three, the `no AWS credentials` error now comes a
 for the metadata service: set `AWS_EC2_METADATA_DISABLED=true` in `engine.env` to skip it.
 Requests are signed with SigV4, with the FIPS provider in FIPS mode. A large archive goes up as a
 multipart upload.
+
+**EKS Pod Identity does not work**, though this page said it did up to 0.11.0: with only a Pod
+Identity association the engine finds no credentials of its own and goes on to the node's role. Use
+IRSA. From 0.12.0 the engine asks the metadata service directly even with `HTTP_PROXY` set; before,
+it asked the proxy unless `NO_PROXY` named `169.254.169.254`.
+
+From 0.12.0 a request to S3 that fails for a passing reason is made up to five times, and a role's
+credentials are looked up again when they expire during an upload. An archive may be about 250 GiB
+(156 before). No upload of that size, and none to a real S3 service, was tried.
+
+**Give the bucket a lifecycle rule for incomplete multipart uploads**
+(`AbortIncompleteMultipartUpload`, a few days). Backups that a release before 0.12.0 cut off left
+uploads that S3 still stores and bills, and an engine that is killed can still leave one. In a
+directory there is nothing to do: from 0.12.0 the next backup of the same host removes leftovers
+older than a day.
 
 ### Scheduled backups
 
@@ -1040,11 +1169,18 @@ restart does not take one at once; the first after a start waits a minute unless
 A scheduled backup holds the engine's part only: the console's database and `/etc/syncd` are not
 in it. Back those up with `syncdctl backup --to`, or your database's own backups.
 
+From 0.12.0 a scheduled backup that failed is taken again after 10 minutes, then after 20, 40 and so
+on, up to the interval; each failed try raises `backup.failed`. When the backup is good and only the
+removal of older ones fails, it counts as taken: the status says `OLDER ONES NOT REMOVED`, and
+`SyncdBackupPruneFailed` fires. Before, such a backup counted as failed. A backup does not go on
+across a reload, so frequent publishing can keep a long one from ending.
+
 | Where | Shows |
 |---|---|
 | `syncd status`, the console's engine page | `backups: to ... every ..., last ... ago (...), next in ...`, with `FAILED <ago>: <why>` after a failure |
-| Metrics | `syncd_backup_last_success_timestamp_seconds`, `syncd_backup_interval_seconds`, `syncd_backup_last_bytes`, `syncd_backup_last_failure_timestamp_seconds`, `syncd_backup_pruned_total` |
+| Metrics | `syncd_backup_last_success_timestamp_seconds`, `syncd_backup_interval_seconds`, `syncd_backup_last_bytes`, `syncd_backup_last_failure_timestamp_seconds`, `syncd_backup_pruned_total`; from 0.12.0 `syncd_backup_prune_failed` |
 | Alert `SyncdBackupStale` | No scheduled backup has succeeded for two intervals |
+| Alert `SyncdBackupPruneFailed` | From 0.12.0. Backups are taken, but older ones beyond `keep` could not be removed for 30 minutes |
 | Webhook `backup.failed` | An attempt failed |
 | The log | `backup written`, `backup failed` |
 
@@ -1108,7 +1244,15 @@ sudo -u syncd syncd restore --from s3://backups/syncd/prod --replace
   format the installed release cannot read (install that release first), and checks every file
   against the manifest before it puts anything in place. An archive without a manifest is not
   listed or restored (from 0.5.1). From 0.5.5 `--replace` fetches and checks the backup before it
-  moves the store in place aside.
+  moves the store in place aside. From 0.12.0 it also refuses while a process has the store open,
+  whether or not its control API answers, and names the process.
+- **Large backups in S3.** From 0.12.0 the download may take as long as data keeps coming, and goes
+  on where it broke off. Up to 0.11.0 it ends after ten minutes, however often it is tried: fetch
+  the backup's files (`syncd-<host>-<time>.*`) into a directory with another S3 client, and restore
+  `--from` that directory.
+- **The console's settings come back too.** `syncdctl restore` puts `/etc/syncd` back, with
+  `console.env` in it: what was changed there since the backup is as it was. An
+  [assistant](assistant.md) that was stopped since is allowed again: stop it again at once.
 - **After the restore** (from 0.5.5), the snapshots an engine of a pair received or took of the
   old store are dropped, so the next start does not swap one in over the restored store, and that
   start reads PostgreSQL replication streams in full, since their slots have moved past the
@@ -1126,7 +1270,8 @@ sudo -u syncd syncd restore --from s3://backups/syncd/prod --replace
 - **Catching up.** The restored engine resumes its sources from the checkpoints in the backup, so
   changes since are read again where the source still has them, and its next reconciliation brings
   the targets in line (`syncd reconcile` runs one now). Password changes delivered after the backup
-  are not sent again. A `dsml` target's file numbers go back with the store, and the far side
+  are not sent again. Debezium does not send again what it sent after the backup: from 0.11.0 such a
+  source is listed as `recovery required` (see [Failover](#failover)). A `dsml` target's file numbers go back with the store, and the far side
   passes over numbers it has read: see [When the connected side's numbers go back](air-gap.md#when-the-connected-sides-numbers-go-back).
 
 On Kubernetes, see [Backups on Kubernetes](availability-and-sizing.md#backups-on-kubernetes).
@@ -1246,7 +1391,8 @@ standard error, for `kubectl exec` (see [The command line](#the-command-line) on
 | What `syncdctl` adds | The console's version, the installed and previous releases, the console's schema and migration state, `console.env` with every value that may hold a secret redacted, the console's journal, `systemctl status` of both services, and the certificates' expiry |
 | The console's (`GET /api/v1/admin/support-bundle`; from 0.4.1 the **Download support bundle** link on the **Users** page) | For a console you reach but whose host you don't: its version and settings (secrets redacted), migrations, and each registered engine's address, environment, certificate expiry and whether it answers. Administrators with a session only (API tokens are refused), recorded as `support.bundle-exported` |
 
-No attribute values, DNs, anchors, certificates or keys are collected. The one part that may name
+From 0.11.0 error texts and reasons have `<dn>` and `<value>` in place of names and values, and from
+0.12.0 the assistant's endpoint and model are redacted too. No attribute values, DNs, anchors, certificates or keys are collected. The one part that may name
 an entry is the journal, when the log did (a failed export names its DN): `journalctl -u syncd -n
 10000` shows what goes in. Look inside before sending it if that matters.
 
@@ -1317,6 +1463,9 @@ one.
   first. A pod that has just started waits one lease duration before it takes over a lease whose
   holder is gone; from 0.5.1 it measures that on a clock NTP cannot step. It was tested in kind
   (the release's CI), not on a cloud cluster.
+- **From 0.12.0** a renewal of a `file` lease that stalled storage held up does nothing when it runs
+  late. Before, it could shorten the lease or take it again after an orderly stop. Tested without a
+  real stalled network mount.
 - **Renewal.** The holder renews every third of `ttl_secs` (15 by default). An engine with
   `role: passive` never takes it. An engine that starts to a free lease waits a third of the TTL
   before it takes it (from 0.5.0), so that after a clean handover the other engine takes it first;
@@ -1368,8 +1517,9 @@ its restart, by systemd or Kubernetes, swaps the snapshot in. From 0.9.4 a takeo
 waits for a snapshot pull in flight to finish. From 0.9.2 an engine that lost the lease stops a
 long pass (a push, a reconciliation, a full sync, a drift check) at its next page; before, the
 pass went on, and its sources acknowledged positions the new active engine then missed. The
-thresholds' counts (from 0.9.3 kept across a restart) are not carried over a takeover: the
-engine that takes over counts from zero. After a failover:
+thresholds' counts (from 0.9.3 kept across a restart) are not carried over a takeover up to
+0.10.2: the engine that takes over counts from zero. From 0.11.0 it carries on with the counts in
+the snapshot. After a failover:
 
 1. Find out why the old active engine stopped: its host, its log, or `the pair's lease is lost`
    (it was cut off from the lease for longer than the TTL).
@@ -1383,7 +1533,12 @@ engine that takes over counts from zero. After a failover:
    snapshot is not sent again. The log names them (`taking the pair over: changes the other engine
    took from Debezium after its last snapshot are not sent again; ...`, from 0.5.5). Have Debezium
    send the tables again with an incremental snapshot (`execute-snapshot` through its signal
-   table); the engine skips what it already has. A `dsml` target goes back to the snapshot's
+   table); the engine skips what it already has. **From 0.11.0** the engine keeps a list of these
+   sources, after a restore as well: `syncd status` says `needs an operator` and `recovery required:
+   <connector>/<object>`, and the engine's page shows them. Once the incremental snapshot is
+   through, run `syncd approve "recovery <connector>/<object>"`, or press **Mark recovered**, then
+   look at the deletes the publications hold. From 0.12.0 `syncd_source_recovery_required{source}`
+   is 1 meanwhile. A `dsml` target goes back to the snapshot's
    sequence number too: see [When the connected side's numbers go back](air-gap.md#when-the-connected-sides-numbers-go-back).
 3. Bring the old engine back. It starts passive, pulls a snapshot, and is ready to take over
    again.
@@ -1430,6 +1585,7 @@ stops the engine from starting. The passive engine of a pair serves its metrics 
 
 | Metric | Meaning |
 |---|---|
+| `syncd_health_state{state}` | From 0.12.0. 1 for [the engine's health](#the-engines-health): `healthy`, `catching_up`, `held` or `manual` (`needs an operator`) |
 | `syncd_source_up{source,mode}` | 1 while a source reads, streams or waits for its next read |
 | `syncd_source_state{source,state}` | 1 for the source's current state (`retrying` after a failure) |
 | `syncd_source_restarts_total{source,mode}` | Restarts after failures |
@@ -1438,6 +1594,7 @@ stops the engine from starting. The passive engine of a pair serves its metrics 
 | `syncd_source_last_checkpoint_timestamp_seconds{source,mode}` | When its position was last committed |
 | `syncd_source_rows_skipped_total{source,mode}` | Rows a full read skipped as bad (CSV sources with `on_error: skip`). New in 0.4.0 |
 | `syncd_source_failures_total` | Source failures |
+| `syncd_source_recovery_required{source}` | From 0.12.0. 1 while a source has to send its data again after a takeover or a restore |
 | `syncd_source_throttled_total{source,mode}` | Requests a REST source's service throttled (429, 503), each waited for and tried again. New in 0.5.0 |
 | `syncd_target_up{target}` | 0 from an export that failed for lack of a connection until the target answers again |
 | `syncd_target_down_since_timestamp_seconds{target}` | When an unreachable target went down |
@@ -1445,7 +1602,7 @@ stops the engine from starting. The passive engine of a pair serves its metrics 
 | `syncd_target_unmanaged{publication}`, `syncd_target_unmanaged_ignored`, `syncd_target_unmanaged_privileged`, `syncd_target_unmanaged_checked_timestamp_seconds`, `syncd_target_unmanaged_failed` | The last [unmanaged-entries pass](#unmanaged-entries): entries no publication exported, those `ignore` hides, members of privileged groups no rule accounts for, when it ended, and 1 when it could not finish. New in 0.5.0 |
 | `syncd_deletes_held{scope}` | Deletes held back by a threshold, waiting for approval |
 | `syncd_threshold_blocks_total` | Threshold holds started (a hold still in place is not counted again) |
-| `syncd_held_changes{publication,reason}` | Changes planned but not applied, by reason (`window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed`, `expired`). New in 0.4.0 |
+| `syncd_held_changes{publication,reason}` | Changes planned but not applied, by reason (`window`, `overdue`, `modifications`, `additions`, `deletions`, `canary`, `canary_failed`, `expired`, and from 0.11.0 `unusual`). New in 0.4.0 |
 | `syncd_window_opens_timestamp_seconds{publication}` | When a closed change window next opens. New in 0.4.0 |
 | `syncd_canary_failed{publication}` | 1 while a canary failed and the rest of its change waits. New in 0.4.0 |
 | `syncd_shadow_planned{publication,kind}` | What a publication in report mode would send, by kind. New in 0.4.0 |
@@ -1461,7 +1618,7 @@ stops the engine from starting. The passive engine of a pair serves its metrics 
 | `syncd_identity_keys{view}`, `syncd_identity_held`, `syncd_identity_fingerprint_unknown`, `syncd_identity_other_key` | The identity ledger: keys, entities held for an operator, retired identities whose fingerprint is not compared, records of an earlier key attribute. From 0.9.0 |
 | `syncd_source_duplicates{view,source,action}`, `syncd_source_duplicate_groups` | Records of one source sharing a join key with another, and their groups. From 0.9.0 |
 | `syncd_history_entries`, `syncd_history_pruned_total`, `syncd_history_oldest_timestamp_seconds`, `syncd_history_last_prune_timestamp_seconds` | Entity history kept, pruned, its oldest entry and the last prune. New in 0.4.0 |
-| `syncd_backup_interval_seconds`, `syncd_backup_last_success_timestamp_seconds`, `syncd_backup_last_bytes`, `syncd_backup_last_failure_timestamp_seconds`, `syncd_backup_pruned_total` | Scheduled backups. New in 0.4.0 |
+| `syncd_backup_interval_seconds`, `syncd_backup_last_success_timestamp_seconds`, `syncd_backup_last_bytes`, `syncd_backup_last_failure_timestamp_seconds`, `syncd_backup_pruned_total` | Scheduled backups. New in 0.4.0. From 0.12.0 `syncd_backup_prune_failed` is 1 while backups are taken but older ones cannot be removed |
 | `syncd_ha_active{pair,name}`, `syncd_ha_snapshot_age_seconds`, `syncd_ha_snapshot_interval_seconds`, `syncd_ha_lease_expires_timestamp_seconds` | An HA pair. New in 0.4.0 |
 | `syncd_ha_snapshot_size_bytes`, `syncd_ha_snapshot_shipped_bytes`, `syncd_ha_snapshot_files`, `syncd_ha_snapshot_files_reused`; `syncd_ha_password_follower_connected`, `syncd_ha_password_changes_unreplicated_total` | The newest snapshot's size, what was sent of it, its files and those not sent again; on the active engine, whether the passive one follows the password queue, and the changes accepted without its acknowledgement. New in 0.5.0 |
 | `syncd_password_deliveries_total{publication,outcome}` | Captured password changes since the engine started, per publication: `delivered`, `failed` (refused by the target, or expired), `dropped` (the publication is in report mode). A failure no publication can be named for (a change that does not open) has an empty `publication`. New in 0.4.1 |
@@ -1479,7 +1636,7 @@ stops the engine from starting. The passive engine of a pair serves its metrics 
 | `syncd_store_block_cache_usage_bytes`, `syncd_store_block_cache_pinned_bytes`, `syncd_store_block_cache_capacity_bytes` | From 0.10.0. The block cache (`engine.cache_mb`) and the index and filter blocks pinned in it |
 | `syncd_view_quarantined{view}` | Entities whose exports a failing rule holds back, per view (0 for a view with none) |
 | `process_resident_memory_bytes`, `syncd_memory_limit_bytes` | Resident memory, and the cgroup's limit (`MemoryMax`, or a container's memory limit) when one is set |
-| `process_cpu_seconds_total`, `process_threads`, `process_open_fds` | CPU time used, user and system (its rate is the CPUs in use), threads and open files |
+| `process_cpu_seconds_total`, `process_threads`, `process_open_fds` | CPU time used, user and system (its rate is the CPUs in use), threads and open files. From 0.12.0 `process_max_fds` is how many files the engine may have open |
 | `syncd_export_operations_total`, `syncd_export_failures_total` | Export results |
 | `syncd_entities_changed_total`, `syncd_entities_deleted_total`, `syncd_records_joined_total`, `syncd_records_projected_total`, `syncd_records_unchanged_total`, `syncd_ambiguous_joins_total`, `syncd_rule_errors_total`, `syncd_orphans` | Pipeline counters. `syncd_ambiguous_joins_total` counts evaluations of joins (or references) that match several entities; from 0.5.2 a full read evaluates a record waiting for review again only when what its keys find changed, so it grows more slowly than in 0.5.1 |
 | `syncd_build_info`, `syncd_config_info`, `syncd_start_time_seconds` | The version, the configuration version, and when the engine started |
@@ -1502,7 +1659,8 @@ their time to the response's headers), `syncd_console_db_connections{state}` and
 `syncd_console_db_max_connections` (the database pool, `CONSOLE_DB_MAX_CONNECTIONS`; requests the
 pool cannot serve wait 15 s and are answered 503, so `in_use` at the maximum is the sign), and
 `syncd_console_task_up` and `syncd_console_task_restarts_total` (the background tasks `/healthz`
-reports). Every response carries `x-request-id`, which each log line of the request names, and
+reports). From 0.12.0 the metrics of the [assistant](assistant.md) are there too
+(`syncd_console_assistant_*`). Every response carries `x-request-id`, which each log line of the request names, and
 `CONSOLE_ACCESS_LOG=true` logs every request. The console shows the engine's CPU and
 memory live, from the engine's status: on each engine's card on the engines dashboard, with a
 sparkline of the last minute (amber at 90% of the CPUs the engine may use, or of its memory
@@ -1515,20 +1673,39 @@ send the same state changes to chat and paging tools (see [Webhooks](webhooks.md
 Release bundles and packages ship Prometheus alerting rules in
 `/opt/syncd/current/share/monitoring/syncd-alerts.yaml`. Load the file from your Prometheus
 configuration's `rule_files`, and check it with `promtool check rules syncd-alerts.yaml`. Only
-`SyncdEngineDown` assumes the scrape job is called `syncd` (`up{job="syncd"}`); change it there if
-yours is not. Before 0.4.0, `SyncdMemoryNearLimit` selected the job too; it no longer does. The
+`SyncdEngineDown`, and from 0.12.0 `SyncdEngineMissing`, assume the scrape job is called `syncd`
+(`up{job="syncd"}`); change it there if yours is not. Before 0.4.0, `SyncdMemoryNearLimit` selected the job too; it no longer does. The
 other rules select on the engine's own metrics.
+
+**The rules changed in 0.12.0: load the new file.** Where your Prometheus reads a copy, copy it
+again.
+
+- `SyncdChangesNeedApproval`, `SyncdPasswordDeliveryFailures` and `SyncdPasswordChangesDropped` fire
+  for each engine, and also carry `job`, `instance` and, where the scrape has it, `namespace`;
+  `SyncdHaNoActive` also carries `namespace`. Check inhibition rules, grouping, message templates
+  and silences that name the old labels.
+- **Load the rules only where an engine is scraped.** A Prometheus with no target of the job `syncd`
+  raises the critical `SyncdEngineMissing` after five minutes. It is silent while the job has any
+  target left: with several installs under one job name, or a pair, watch the StatefulSets' ready
+  replicas too.
+- **Several installs in one Prometheus** no longer hide each other's alerts. Two pairs scraped
+  without a `namespace` label need different pair names (`engine.ha.name`, `syncdctl ha init
+  --name`).
+- **The console's two alerts** need its metrics to be on (`CONSOLE_METRICS_LISTEN`) and scraped by a
+  job called `syncd-console`. Without them neither can fire.
 
 | Alert | Severity | Fires when |
 |---|---|---|
 | `SyncdEngineDown` | critical | The engine has not answered scrapes for 5 minutes |
+| `SyncdEngineMissing` | critical | Prometheus has had no engine to scrape for 5 minutes: none runs, a pod is `Pending`, or the scrape configuration no longer finds it (new in 0.12.0) |
+| `SyncdNeedsOperator` | warning | [The engine's health](#the-engines-health) has been `needs an operator` for 10 minutes. `syncd status` starts with the reason (new in 0.12.0) |
 | `SyncdSourceDown` | critical | A source has not been running for 10 minutes |
 | `SyncdSourceFlapping` | warning | A source restarted more than 3 times in an hour |
 | `SyncdSourceStalled` | critical | A source sent changes, but nothing has been committed for 15 minutes (full reads aside) |
-| `SyncdTargetDown` | critical | An export target has been unreachable for 5 minutes |
+| `SyncdTargetDown` | critical | An export target has been unreachable for 5 minutes. From 0.12.0 also a REST, SCIM or Entra ID service that throttles, or whose token service does not answer: see [Troubleshooting](troubleshooting.md#the-engine-at-work) |
 | `SyncdDeadLetters` | warning | Failed exports have been waiting for 30 minutes |
 | `SyncdDeletesHeld` | warning | A deletion threshold holds deletes back |
-| `SyncdChangesNeedApproval` | warning | A publication's changes wait for `syncd approve`: a modification or add threshold was crossed, a canary failed, or changes outlived the change window's `max_delay` (new in 0.4.0) |
+| `SyncdChangesNeedApproval` | warning | A publication's changes wait for `syncd approve`: a modification or add threshold was crossed, a canary failed, or changes outlived the change window's `max_delay` (new in 0.4.0). From 0.12.0 also changes held as unusual, which wait for a decision; with 0.11.0's rules nothing tells of them |
 | `SyncdCanaryFailed` | critical | The entries a canary sent first ended in the dead-letter queue or drifted; the rest of the change is held (new in 0.4.0) |
 | `SyncdGroupsExpired` | warning | A publication's computed groups passed their expiry (new in 0.4.0) |
 | `SyncdGroupReviewsDue` | warning | A computed group's review (`review_every`) has been due for a day (new in 0.5.0) |
@@ -1551,22 +1728,27 @@ other rules select on the engine's own metrics.
 | `SyncdStoreBackgroundErrors` | critical | A flush or compaction of the store failed (a full disk, usually); RocksDB may refuse writes until the engine restarts (new in 0.10.0) |
 | `SyncdStoreWritesSlowed` | warning | RocksDB has slowed or stopped writes for 15 minutes: compaction is behind (new in 0.10.0) |
 | `SyncdBackupStale` | warning | No scheduled backup (`engine.backup`) has succeeded for two intervals, or none yet, for 30 minutes (new in 0.4.0) |
+| `SyncdBackupPruneFailed` | warning | Backups are taken, but the ones beyond `engine.backup.keep` could not be removed for 30 minutes: let the credentials delete at the destination, or remove them another way (new in 0.12.0) |
 | `SyncdHaNoActive` | critical | Neither engine of an HA pair has held the lease for 2 minutes: nothing is exported (new in 0.4.0) |
 | `SyncdHaSnapshotStale` | warning | An HA engine's newest store snapshot (taken when active, received when passive) is older than three intervals, for 15 minutes (new in 0.4.0) |
 | `SyncdPasswordDeliveryFailures` | warning | Captured password changes failed for a publication in the last 15 minutes: a target refused them, they expired before their account existed, or they could not be opened (new in 0.4.1) |
+| `SyncdPasswordChangesUnreplicated` | warning | The active engine of a pair took password changes in the last 15 minutes that the passive one has not confirmed: they are delivered, but one still queued would be lost with this engine. Bring the passive engine back (new in 0.12.0) |
 | `SyncdPasswordChangesDropped` | warning | Captured password changes were thrown away in the last hour because the publication that delivers them is in report mode (new in 0.4.1) |
 | `SyncdUnmanagedEntriesGrew` | warning | A publication's target holds more [unmanaged entries](#unmanaged-entries) than a day earlier (no `for:`; it clears by itself after a day, or once the entries are adopted, removed or ignored) (new in 0.5.0) |
 | `SyncdUnmanagedPrivilegedMembersGrew` | critical | More members of privileged groups that no rule accounts for than a day earlier (new in 0.5.0) |
 | `SyncdPasswordAgentCertExpiring` | warning | A capture agent's certificate expires within 14 days, for an hour: the agent is down, cannot reach the engine, or does not renew by itself (new in 0.5.0) |
 | `SyncdPasswordKeyOld` | warning | The password key is more than a year old, for an hour (new in 0.5.0) |
 | `SyncdMemoryNearLimit` | warning | Resident memory has been above 90% of the cgroup's limit for 10 minutes |
+| `SyncdOpenFilesNearLimit` | warning | More than 80% of the files the engine may open have been in use for 10 minutes. The store keeps its files open, about 16 for each gigabyte; at the limit it cannot write, and the next start fails. The systemd unit allows 65,536; a container often 1,024: raise it in the nodes' container runtime. The engine warns at its start when the limit is below 8,192 (new in 0.12.0) |
+| `SyncdConsoleDown` | warning | The console has not answered scrapes for 5 minutes. The engine goes on without it (new in 0.12.0) |
+| `SyncdConsoleTaskDown` | warning | A background task of the console (mail, webhooks, reports, audit outputs) has been stopped, or has kept stopping, for 10 minutes: `/healthz` says why (new in 0.12.0) |
 | `SyncdLicenseWarning` | warning | The license expires within 30 days, the managed identities are near its tier, or the evaluation is ending, for an hour (new in 0.5.0) |
 | `SyncdLicenseGracePeriod` | warning | The license is in its 30-day grace period, for 10 minutes (new in 0.5.0) |
 | `SyncdLicensePublishingBlocked` | critical | Publishing configuration changes is blocked by the license, for 10 minutes; sync keeps running (new in 0.5.0) |
 | `SyncdLicenseDevelopmentKey` | warning | The build accepts the development license key, or the license was signed with it, for an hour (new in 0.5.0) |
 
 The file holds 30 rules up to 0.8.1, and 38 from 0.9.0, which adds the eight marked
-0.9.0 for the [master user record](master-user-record.md#metrics-and-alerts); 0.9.1's file holds 39, with `SyncdRegistryHeldNotAsked`; 0.9.2, 0.9.3 and 0.9.4 change no rule; 0.10.0's holds 44, with the five marked 0.10.0. 0.4.0 added the
+0.9.0 for the [master user record](master-user-record.md#metrics-and-alerts); 0.9.1's file holds 39, with `SyncdRegistryHeldNotAsked`; 0.9.2, 0.9.3 and 0.9.4 change no rule; 0.10.0's holds 44, with the five marked 0.10.0; 0.10.2 and 0.11.0 change no rule; 0.12.0's holds 51, with the seven marked 0.12.0. 0.4.0 added the
 eight rules marked 0.4.0 (its release notes said seven; 0.4.1's correct it), 0.4.1 the two
 password rules, and 0.5.0 the nine marked 0.5.0: copy the file again after upgrading, or upgrade
 the chart with the PrometheusRule on. The file and the chart's
@@ -1842,7 +2024,7 @@ pods, and Helm installs, upgrades and removes them.
 | Ports | 7443 control API (mutual TLS), 9464 metrics (plain HTTP); Service `syncd-engine`, and the headless `syncd-engine-peers` for a pair. With `engine.passwordIngest.enabled` (0.4.1), the ingest port (7445) on the Service `syncd-engine-ingest`; from 0.5.0 both pods of a pair answer on it | 8080, HTTP or HTTPS with `console.tls`; Service `syncd-console` |
 | Probes | Startup: the control API accepts connections (every 5 s, up to 10 minutes, for opening a large store; from chart 0.5.5 `engine.startupProbe.periodSeconds` and `failureThreshold`, 5 and 120). Readiness: the same. Liveness: `GET /metrics` on 9464. From chart 0.5.5 `engine.minReadySeconds` (0) makes a new engine pod stay ready that long before it counts as available | `GET /livez`, readiness and liveness (from chart 0.5.5; `/healthz` before, which now answers 503 while a background task cannot work) |
 | Volumes | `data` (the PersistentVolumeClaim) at `/var/lib/syncd`; the `syncd-pki` Secret at `/etc/syncd/pki`; `/run/syncd` (memory) for the control socket; `/tmp`; with `engine.passwordKeyPassphrase`, its Secret at `/run/secrets/syncd-password-key`; `engine.extraVolumes` | `/var/lib/syncd/console` and `/tmp`, both `emptyDir`; `console.extraVolumes` |
-| Stopping | 90 s to finish its batch (`engine.terminationGracePeriodSeconds`) | |
+| Stopping | 90 s to finish its batch (`engine.terminationGracePeriodSeconds`) | From chart 0.12.0, 45 s (`console.terminationGracePeriodSeconds`) |
 
 ### The command line
 
@@ -1930,7 +2112,9 @@ engine:
   alert rules, rendered with the same job, so every rule fires on Kubernetes as on a host. Before
   0.4.0, `SyncdEngineDown` and `SyncdMemoryNearLimit` could never fire with the ServiceMonitor.
   The labels are what your Prometheus's `ruleSelector` looks for. With several releases scraped by
-  one Prometheus, enable it on one release only.
+  one Prometheus, enable it on one release only; `SyncdEngineDown` and `SyncdEngineMissing` then
+  watch all of them only when they have the same `engine.metrics.job`. From chart 0.12.0 turn it on
+  only together with the ServiceMonitor: without an engine to scrape, `SyncdEngineMissing` fires.
 
 The pod's memory limit (`engine.resources.limits.memory`, 4Gi by default) is the engine's
 `syncd_memory_limit_bytes`, so `SyncdMemoryNearLimit` works as on a host, and a CPU limit, if you
@@ -1939,7 +2123,9 @@ requests that memory (512Mi before), so it is scheduled only where the memory is
 sizes it by entity count (see [Sizing on Kubernetes](availability-and-sizing.md#sizing-on-kubernetes)).
 The console's own metrics (from 0.10.0) are off in the chart unless `console.env` sets
 `CONSOLE_METRICS_LISTEN` (`0.0.0.0:9464` in the pod, scraped by a job of your own); the chart
-makes no ServiceMonitor for them.
+makes no ServiceMonitor for them. Call that job `syncd-console`, the name `SyncdConsoleDown` looks
+for, and with `networkPolicy.enabled` set `networkPolicy.console.metricsPort` (from chart 0.12.0) to
+admit the scrape.
 
 ### Upgrades
 
@@ -1970,11 +2156,16 @@ run published is in [Getting the release](install.md#getting-the-release). Where
     0.7.0`). CI has not run that combination: its kind tests install the chart from the checkout.
 
 Back up first: the chart takes no backup. The engine migrates its store when it starts, if the new
-release changed its format (0.7.0 to 0.10.0 do not), and the console migrates its database (0.7.0:
-schema 33 to 52; 0.8.0: 52 to 58; 0.10.0: 62 to 66), which an older console refuses. From chart
+release changed its format (0.7.0 to 0.12.0 do not), and the console migrates its database (0.7.0:
+schema 33 to 52; 0.8.0: 52 to 58; 0.10.0: 62 to 66; 0.11.0: 66 to 75; 0.12.0: 75 to 112), which an older console refuses. From chart
 0.10.0 the console has a startup probe (`console.startupProbe`, an hour), since it listens only
 once its database is migrated. `helm rollback` restores no data
 (see [Rollback](install.md#on-kubernetes)).
+
+Always name the chart's version, also when you change only a setting: `helm upgrade` without
+`--version` takes the newest chart, and with it the newest engine and console. For an upgrade use
+`--reset-then-reuse-values` (Helm 3.14 or newer) rather than `--reuse-values`: it keeps your values
+and takes the new chart's defaults for the rest.
 
 ### Certificates on Kubernetes
 
@@ -2047,6 +2238,8 @@ way. `console.newMasterKey` below is for the chart's own Secret.
 | `/etc/syncd-keys/` | Where this guide and the source repository's runbook keep the password keys' passphrase, outside the backups of `/etc/syncd`. You create it |
 | `/etc/syncd.previous/` | `/etc/syncd` as it was before `syncdctl restore --from` |
 | `/var/lib/syncd/engine/` | The engine's store, with `password.key`, `password-agent-ca.key` and `password-agent-ca.crt` when passwords are on (the keys sealed with a passphrase, or in the clear: see [The password keys](#the-password-keys)); from 0.5.0 `password.key.<id>` for keys a rotation replaced, and the previous agent CA during a rotation |
+| `/var/lib/syncd/engine/replay/bases/` | With `engine.replay`, copies of the store that a [replay](replay.md#recording) starts from (the journal of changes is in the store). Not in backups. New in 0.11.0 |
+| `/var/lib/syncd/engine/registry/` | The highest identifiers this engine was given by syncd's [own registry](master-user-record.md#own-registry), so that none is given twice. Not in the engine's backup. New in 0.11.0 |
 | `/var/lib/syncd/engine/backups/` | A store checkpoint, only while a backup is taken |
 | `/var/lib/syncd/engine/restore/`, `replaced-<time>/`, `engine.restored.yaml` | Left by `syncd restore`: the download, the store it moved aside, and the backed-up configuration |
 | `/var/lib/syncd/engine/ha/` | `swap.json` and `old-store`, only while an engine of a pair swaps a snapshot in; the received snapshot. From 0.5.0, on the active engine, `snapshots/` (the newest two snapshots as hard links to the store's files; `snapshot.tar.zst` only for a whole pull), and on the passive one `password-queue.replica` |
@@ -2058,7 +2251,8 @@ way. `console.newMasterKey` below is for the chart's own Secret.
 | `/opt/syncd/current/share/config/console.env`, `engine.env` | The release's templates, with every setting commented (from 0.4.1, notes on lines of their own). Upgrades don't change yours |
 | `/opt/syncd/current/share/nginx/syncd.conf` | An nginx configuration for HTTPS in front of the console |
 | `/opt/syncd/current/share/monitoring/syncd-alerts.yaml` | Prometheus alerting rules |
-| `/opt/syncd/current/share/doc/INSTALL.md` | The installation notes shipped with the release |
+| `/opt/syncd/current/share/doc/INSTALL.md` | The installation notes shipped with the release. From 0.12.0 `RUNBOOK.md`, which the alerts refer to, `SUPPORT.md` and `LICENSING.md` are beside it |
+| `/opt/syncd/current/share/demo/`, `share/examples/` | The [demonstration](assessment.md#the-demonstration) and its sample files. New in 0.11.0 |
 | `/etc/systemd/system/syncd*.service` (bundle), `/usr/lib/systemd/system/syncd*.service` (package) | The units. Change them with `systemctl edit`, not in place |
 | `/etc/systemd/system/syncd.service.d/ha-lease.conf` | The drop-in that lets the engine write a pair's lease file's directory, written by `syncdctl ha init --lease-path` and `ha join`. New in 0.5.1 |
 | `/var/log/syncd/` | The console's log directory, for an audit file (`ENS_AUDIT_FILE=/var/log/syncd/audit.jsonl`): created by its unit, owner `syncd-console`, mode 0750. New in 0.5.1 |
@@ -2071,7 +2265,8 @@ configuration in the console by importing the running one, which copies them.
 
 ## Routine checklist
 
-- **Daily:** `sudo syncd status`, or the console's engine page: no source `RETRYING` or `FAILED`,
+- **Daily:** `sudo syncd status`, or the console's engine page: from 0.11.0 `health: healthy` first;
+  no source `RETRYING` or `FAILED`,
   no unreachable target, no deletes or changes held for approval, no failed canary, no entities
   quarantined, dead letters not growing, no password failures or drops, `backups:` not `FAILED`,
   `password keys: sealed with the passphrase`, no agent bound to no source, `license:` not in
@@ -2132,6 +2327,25 @@ configuration in the console by importing the running one, which copies them.
   `governance.system.updated`; update scripts that read entity history's `before` and `after` to
   honour `partial`; and keep the store's pre-upgrade backup until you are sure you will not go
   back to 0.9.4 ([Upgrading from 0.9.4 to 0.10.0](install.md#upgrading-from-094-to-0100)).
+- **Once, when upgrading to 0.10.2:** look at the streaming sources that have a `deletion_threshold`:
+  their held deletes now wait for an approval
+  ([Upgrading from 0.10.0 to 0.10.2](install.md#upgrading-from-0100-to-0102)).
+- **Once, when upgrading to 0.11.0:** give the `operate` tier to certificates listed under `read`
+  that simulate; set `deletion_threshold: { percent: 100 }` where a source empties on purpose,
+  since 50% is now the default for full reads
+  ([Every full read has a guard](change-safety.md#every-full-read-has-a-guard)); run `syncd
+  check-drift` before the upgrade where groups keep members added by hand; and run `syncd reconcile`
+  afterwards, which finds deletes that 0.10.0 and 0.10.1 stopped and forgot
+  ([Upgrading from 0.10.2 to 0.11.0](install.md#upgrading-from-0102-to-0110)).
+- **Once, when upgrading to 0.12.0:** load the new alert rules, and give the console's metrics a
+  scrape job called `syncd-console`; look for sources that never had a full read, whose exports
+  would wait ([Change safety](change-safety.md#exports-wait)); give an S3 bucket
+  for backups a lifecycle rule for incomplete uploads; and upgrade `syncd-capture` on the directory
+  servers before the next `syncd password rotate-key`
+  ([Upgrading from 0.11.0 to 0.12.0](install.md#upgrading-from-0110-to-0120)).
+- **Before going back** from 0.11.0 or later to 0.10.2 or earlier with the store kept, approve
+  the changes held as unusual, or put their source right until `syncd held` lists none: the earlier
+  release refuses a store that holds one. A rejected change stays held.
 - **Once, after upgrading from 0.6.1:** change scripts that match the evaluation's whole
   `license:` line (it now ends with `governance`); before using **My password** or reset links,
   list the console's certificate under `api.access.passwords` on the self-service engine's host

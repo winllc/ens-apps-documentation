@@ -14,11 +14,18 @@ system's done states are the table's own unless set (see
 adds [escalation tickets](#escalation-tickets-from-090): syncd opening tickets
 in the service desk for the records it cannot join. 0.9.1 (tag `v0.9.1`, commit `7919791`),
 0.9.2 (tag `v0.9.2`, commit `fb61cab`), 0.9.3 (tag `v0.9.3`, commit `5379f8b`) and 0.9.4 (tag
-`v0.9.4`, commit `d124a62`) change nothing here. 0.10.0 (tag `v0.10.0`, commit `987581d`, the
-latest release) changes one answer, for a token whose creator is a governance administrator on a
+`v0.9.4`, commit `d124a62`) change nothing here. 0.10.0 (tag `v0.10.0`, commit `987581d`)
+changes one answer, for a token whose creator is a governance administrator on a
 scope: an `on_behalf_of` login outside that scope is answered as a login nobody has, also when
 the beneficiary is named by id (before, the answer showed whether the login existed). Through a
-token whose creator governs everything, nothing changes.
+token whose creator governs everything, nothing changes. 0.10.2 (tag `v0.10.2`, commit `021e3bd`)
+answers the second of two identical requests sent at the same moment 409 (before, both were
+accepted). 0.11.0 (tag `v0.11.0`, commit `feca3d6`, the latest release published) changes nothing
+here. 0.12.0 (commit `aab2c74`, not yet tagged or published at the time of writing, 26 December
+2026) refuses to add access for a terminated person, lets nobody approve what they submitted from
+another account, tells a ticket when its task is withdrawn
+([The tasks a person carries out](#the-tasks-a-person-carries-out-from-0120)), and asks ServiceNow
+for an existing record before every ticket it opens.
 
 A service-desk tool can take access requests in its own forms and hand them to syncd, which
 runs the approvals, the policy checks and the provisioning, and tells the tool when it is
@@ -56,9 +63,13 @@ reading a request back does not.
     without one is refused (400). The request's `source` is recorded from who calls (`api`);
     `source: "dsp"` is refused (400), as only the Directory Services Portal's
     `governance:delegate` token may send it. The person who submits a request on someone's
-    behalf is never asked to approve it. From 0.10.0, when the token's creator is a governance
+    behalf is never asked to approve it, from 0.12.0 also not under another account linked to them. A
+    request submitted with a token counts as the token's: whoever created the token may still
+    approve it. From 0.10.0, when the token's creator is a governance
     administrator on a scope, an `on_behalf_of` login outside the scope is answered as a login
-    nobody has.
+    nobody has. A request for access that the person has or that waits already is answered 409, from
+    0.10.2 also when both arrive at the same moment. From 0.12.0 a request to add access for a
+    [terminated](governance.md#emergency-termination) person is answered 409 as well.
 3. **Follow it.** Either poll `GET /api/v1/governance/requests/{id}` (its `state`; each
    item's `approvals` so far and `policy_hits`; a request token reads only the requests it
    made) or subscribe a [webhook](webhooks.md) to the governance events. From 0.8.0 the
@@ -99,6 +110,31 @@ This is an outline for a ServiceNow administrator, not code syncd ships.
 - **Without inbound access:** a scheduled job polls `GET /api/v1/governance/requests/{id}`
   for open items instead.
 
+## The tasks a person carries out (from 0.12.0)
+
+Access in a system that syncd does not write to becomes a task for somebody, and a
+[ticket adapter](governance.md#ticket-systems) can open a ticket for it in the service desk
+(from 0.7.0). From 0.12.0:
+
+- **A ticket is told when its task ends first.** When a request is cancelled, a person is terminated,
+  or the work is recorded as done in the console, ServiceNow's record is closed, Jira's issue gets a
+  comment, and a webhook receiver gets a `governance.fulfilment-task-withdrawn` for a task that was
+  cancelled. Up to 0.11.0 such a ticket stayed open, and the help desk could give access that had been
+  withdrawn.
+- **The adapter's account needs the right** to change ServiceNow records, or to comment on Jira
+  issues (and to move them, with `mapping.close_transition`).
+- **A webhook receiver must look at `type`**: one that takes every post for a new task would open a
+  second ticket. The bodies are under
+  [Fulfilment tasks](webhooks.md#fulfilment-tasks-of-a-ticket-adapter).
+- **Do not close a withdrawn ServiceNow or Jira ticket as done unless the access was given.** Closed as
+  done, the console makes a task to take the access away again.
+- **The ticket says when the access starts**: `from YYYY-MM-DD` at the end of the title, "Not before"
+  and "Until" in the text, `task.starts_at` and `task.ends_at` for a webhook. Closing the ticket early
+  makes the access active early.
+
+[Ticket systems](governance.md#ticket-systems) has the states and settings. It was tested against
+simulated ticket systems, not against a real ServiceNow or Jira.
+
 ## Escalation tickets (from 0.9.0)
 
 New in 0.9.0. The other way round: syncd opens a ticket
@@ -129,7 +165,9 @@ curl -s -b jar -X POST https://syncd.example.com/api/v1/escalation-routes \
   comment, then the adapter's `close_transition` when it names one; a webhook adapter a signed
   `correlation.escalation-resolved` (see [Webhooks](webhooks.md#escalation-tickets)).
 - A ticket system that fails is retried after a minute, doubling to 6 hours, and holds back only
-  its own tickets. `GET /api/v1/engines/{id}/correlation/escalations` lists each record's ticket,
+  its own tickets. From 0.12.0 ServiceNow is asked for a record that an earlier try made before every
+  ticket, one more read request each.
+  `GET /api/v1/engines/{id}/correlation/escalations` lists each record's ticket,
   attempts and last error.
 
 The whole is described in [Master user record](master-user-record.md#tickets). It was tested
