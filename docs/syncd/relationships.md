@@ -127,6 +127,10 @@ relationships(e).filter(r, r.persona == "military").map(r, r.account)  # the mil
 relationships(e).filter(r, r.account == "u_shared").map(r, r.id)       # what justifies u_shared
 ```
 
+`syncd validate` warns that a rule which uses `r.id` "reads id of view relationships's entities, which
+no flow or computed attribute of that view sets; it reads as absent". For `r.id` you can ignore the
+warning: the ID is there.
+
 Give each persona a publication of its own, and let each computed group say which relationships
 justify its members:
 
